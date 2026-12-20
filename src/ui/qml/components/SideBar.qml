@@ -39,7 +39,10 @@ Rectangle {
 
     onSideChanged: sideFade.restart()
 
-    implicitWidth: bar.compact ? Style.px(64) : Math.round(Math.max(Style.px(248), Math.min(Style.px(340), bar.room * 0.22)))
+    // The width open, which the dock's app switch follows even while the bar is compact.
+    readonly property real openWidth: Math.round(Math.max(Style.px(248), Math.min(Style.px(340), bar.room * 0.22)))
+
+    implicitWidth: bar.compact ? Style.px(64) : bar.openWidth
     // A touch lighter at the top, settling to the bar's own shade at the foot.
     gradient: Gradient {
         GradientStop {

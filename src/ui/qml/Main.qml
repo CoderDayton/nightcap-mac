@@ -551,6 +551,7 @@ QQC2.ApplicationWindow {
             backend: window.backend
             side: window.side
             narrow: window.width < Style.px(820)
+            sideWidth: sideBar.openWidth
             home: window.view === "home"
             onSideRequested: side => window.switchSide(side)
             fill: window.panelFill

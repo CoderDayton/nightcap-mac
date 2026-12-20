@@ -20,6 +20,8 @@ Rectangle {
     readonly property bool player: dock.side === "player"
     readonly property StudioController studio: dock.backend.studio
     property bool narrow: false
+    // The open sidebar's width, which the app switch lines up with.
+    property real sideWidth: Style.px(248)
     // Home shows the download's own meter, so the dock keeps only its line.
     property bool home: false
     // How solid the background is, from launcher.window_opacity.
@@ -201,10 +203,12 @@ Rectangle {
             id: appSwitch
 
             objectName: "appSwitch"
+            // As wide as the open sidebar, shrinking only when the row runs out of room. The status elides here
+            // and reads in full in the menu.
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            Layout.maximumWidth: appSwitch.implicitWidth
-            implicitWidth: switchRow.implicitWidth + leftPadding + rightPadding
+            Layout.maximumWidth: dock.sideWidth - Style.unit * 6.5 - 1
+            implicitWidth: Layout.maximumWidth
             implicitHeight: Style.px(54)
             leftPadding: Style.unit * 4
             rightPadding: Style.unit * 4
@@ -249,7 +253,8 @@ Rectangle {
                         visible: !dock.narrow || dock.tone !== "good"
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
-                        text: dock.line(dock.shown)
+                        // Pending restarts read in the menu.
+                        text: dock.player && dock.status === "running" ? qsTr("Nightcap is running") : dock.line(dock.shown)
                         elide: Text.ElideRight
                         maximumLineCount: 1
                         font.pixelSize: Style.textSmall
