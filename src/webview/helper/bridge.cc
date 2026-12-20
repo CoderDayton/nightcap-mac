@@ -17,12 +17,14 @@ namespace {
 constexpr char kBridgeWorld[] = "nightcap-bridge";
 constexpr char kAdHandlerName[] = "RobloxAdPlayer";
 
-// The page's window.webkit.messageHandlers; %s adds RobloxAdPlayer when the client registered it.
+// The page's window.webkit.messageHandlers; %s adds RobloxAdPlayer when the client registered it. It must stay
+// extensible, as Studio adds a roblox handler; ours are read-only.
 constexpr char kTopFrameRelay[] =
     "(()=>{const post=(m)=>{document.dispatchEvent(new CustomEvent('nightcap-hybrid',"
     "{detail:(m&&typeof m.command==='string')?m.command:null}));};"
     "const ad=(m)=>{document.dispatchEvent(new CustomEvent('nightcap-ad',{detail:typeof m==='string'?m:null}));};"
-    "const handlers=Object.freeze({RobloxWKHybrid:Object.freeze({postMessage:post})%s});"
+    "const handlers=Object.defineProperties({},Object.fromEntries(Object.entries({"
+    "RobloxWKHybrid:Object.freeze({postMessage:post})%s}).map(([k,v])=>[k,{value:v,enumerable:true}])));"
     "Object.defineProperty(window,'webkit',{value:Object.freeze({messageHandlers:handlers}),"
     "configurable:false,writable:false});})();";
 constexpr char kAdEntry[] = ",RobloxAdPlayer:Object.freeze({postMessage:ad})";

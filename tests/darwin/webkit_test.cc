@@ -455,7 +455,7 @@ TEST_F(DarwinWebKit, AnAdPageKeepsNothingAndPostsBackItsOrigin) {
     EXPECT_TRUE(ad.private_data);
     EXPECT_TRUE(ad.autoplay);
     EXPECT_TRUE(ad.ad_messages);
-    EXPECT_FALSE(ad.hidden) << "not in a window yet";
+    EXPECT_TRUE(ad.hidden) << "in no window, so nothing shows yet";
     EXPECT_EQ(ad.sign_in, SignIn::kRetain) << "the ad page never gets the sign-in";
     EXPECT_TRUE(ad.page_cookies.empty());
 

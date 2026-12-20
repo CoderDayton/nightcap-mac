@@ -15,6 +15,7 @@ bool asks_host(const AskInput& input) {
     std::transform(host.begin(), host.end(), host.begin(),
                    [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
     if (host == "arkoselabs.roblox.com") return false;
+    if (input.client_message) return true;
     switch (input.type) {
     case NavigationType::kLinkClicked:
     case NavigationType::kFormSubmitted: return true;

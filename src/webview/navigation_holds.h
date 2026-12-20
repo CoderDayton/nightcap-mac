@@ -25,6 +25,8 @@ struct AskInput {
     NavigationType type = NavigationType::kOther;
     bool user_gesture = false;
     bool redirect = false;
+    // Its query starts with msg0=: Studio's page sends its client messages as these frame loads.
+    bool client_message = false;
 };
 
 bool asks_host(const AskInput& input);

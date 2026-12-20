@@ -99,7 +99,8 @@ bool hold_for_host(Surface& surface, WebKitPolicyDecision* decision, const char*
         context.terminating,
         type_of(webkit_navigation_action_get_navigation_type(action)),
         webkit_navigation_action_is_user_gesture(action) != FALSE,
-        webkit_navigation_action_is_redirect(action) != FALSE};
+        webkit_navigation_action_is_redirect(action) != FALSE,
+        url && url->query && url->query->starts_with("msg0=")};
     if (!always_ask && !asks_host(ask)) return false;
     const std::string shown = host_token(uri);
     const auto id = context.holds.hold(Clock::now());

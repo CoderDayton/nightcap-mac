@@ -32,6 +32,9 @@ TEST(NavigationHoldsTest, AsksTheHostOnlyAboutNavigationsThePersonStarted) {
     EXPECT_FALSE(asks_host(other));
     other.user_gesture = true;
     EXPECT_TRUE(asks_host(other));
+    other.user_gesture = false;
+    other.client_message = true;
+    EXPECT_TRUE(asks_host(other)) << "Studio's page messages are frame loads with no gesture";
     for (auto change : std::initializer_list<void (*)(AskInput&)>{
              [](AskInput& a) { a.host_decides = false; }, [](AskInput& a) { a.access = PageAccess::kAllowed; },
              [](AskInput& a) { a.access = PageAccess::kBlocked; }, [](AskInput& a) { a.terminating = true; },

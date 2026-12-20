@@ -180,6 +180,8 @@ struct WebView {
     bool inert = false;
     // Its browser window is shown in place of its AppKit window and holds the game's pointer.
     bool shown = false;
+    // Opened while in no window: its browser window stays hidden until the view moves into one.
+    bool windowless = false;
 };
 
 std::mutex g_lock;
@@ -1045,6 +1047,12 @@ bool is_ad_page(const WebView* view) {
     return controller_handler(configuration->controller, constant_string("RobloxAdPlayer")) != nullptr;
 }
 
+// A view inside a Qt window (Studio's panels) can't be drawn there, and a free window over the editor would end
+// the page when closed, so it stays hidden.
+bool in_qt_window(Id window) {
+    return is_kind(window, objc::class_named("QNSWindow")) || is_kind(window, objc::class_named("QNSPanel"));
+}
+
 Id web_load(Id self, Sel, Id request) {
     WebView* view = view_made(self);
     Id url = request != nullptr ? msg(request, "URL") : nullptr;
@@ -1079,9 +1087,12 @@ Id web_load(Id self, Sel, Id request) {
     drop_page(view);
     webview::Start start{.url = text, .host_decides_navigation = client_decides(view)};
     view->private_data = false;
-    // A window showing only this view waits for orderFront:, which places the page and shows it.
+    // A window showing only this view waits for orderFront:, which places the page and shows it. A view in no
+    // window shows nothing, as on a Mac, until it moves into one.
     Id window = msg(self, "window");
-    start.hidden = window != nullptr && msg(window, "contentView") == self;
+    const bool hosted = window != nullptr && msg(window, "contentView") == self;
+    start.hidden = window == nullptr || hosted || in_qt_window(window);
+    view->windowless = window == nullptr;
     if (view->configuration != nullptr) {
         const Configuration* configuration = state<Configuration>(view->configuration);
         view->private_data = start.private_data = is_private(configuration->store);
@@ -1121,7 +1132,6 @@ Id web_load(Id self, Sel, Id request) {
                          cookie.name.c_str(), cookie.domain.c_str());
         }
     }
-    const bool hosted = start.hidden;
     Result<std::unique_ptr<webkit::Page>> opened =
         opener ? opener(std::move(start)) : fail("no browser window could be opened");
     view->page_generation = ++g_page_generations;
@@ -1137,8 +1147,19 @@ Id web_load(Id self, Sel, Id request) {
 }
 
 void web_moved_to_window(Id self, Sel) {
-    const WebView* moved = view_of(self);
-    if (moved == nullptr || moved->page == nullptr || msg(self, "window") != nullptr) return;
+    WebView* moved = view_of(self);
+    if (moved == nullptr || moved->page == nullptr) return;
+    if (Id window = msg(self, "window"); window != nullptr) {
+        if (!moved->windowless) return;
+        moved->windowless = false;
+        if (msg(window, "contentView") != self && !in_qt_window(window)) {
+            if (!moved->page->send(Control::show_window(true)))
+                std::fputs("[nightcap] web view: the browser window could not be shown or hidden\n", stderr);
+        } else if (msg<signed char>(window, "isVisible") != 0) {
+            msg<void>(window, "orderFront:", nullptr);
+        }
+        return;
+    }
     queue_async_f(main_queue_object(), objc::retain(self), [](void* raw) {
         Id web = static_cast<Id>(raw);
         WebView* view = view_of(web);
