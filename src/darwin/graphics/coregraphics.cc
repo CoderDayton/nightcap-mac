@@ -6,6 +6,7 @@
 #include <pwd.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
@@ -41,6 +42,7 @@ struct Rect {
     Size size;
 };
 
+// Display N is NSScreen N-1 (NSScreenNumber); the backend lists the main display first, at the origin.
 constexpr std::uint32_t kMainDisplay = 1;
 constexpr Size kPixels = {1920, 1080};
 // Games take NSScreen's width over CGDisplayScreenSize as the dpi that picks their UI layout,
@@ -52,7 +54,12 @@ Size g_size_zero{};
 Rect g_rect_zero{};
 
 std::uint32_t main_display() { return kMainDisplay; }
-Rect display_bounds(std::uint32_t) { return {{0, 0}, kPixels}; }
+Rect display_bounds(std::uint32_t display) {
+    const std::vector<appkit::Display> displays = ak::screen_displays();
+    if (display < 1 || display > displays.size()) return display == kMainDisplay ? Rect{{0, 0}, kPixels} : Rect{};
+    const appkit::Display& d = displays[display - 1];
+    return {{d.x, d.y}, {d.width, d.height}};
+}
 Size display_screen_size(std::uint32_t display) {
     const std::vector<appkit::Display> displays = ak::screen_displays();
     if (displays.empty()) return {kPixels.width * 25.4 / kDesktopDpi, kPixels.height * 25.4 / kDesktopDpi};
@@ -63,19 +70,32 @@ Size display_screen_size(std::uint32_t display) {
 std::uint32_t display_opengl_mask(std::uint32_t) { return 1; }
 std::uint32_t display_service_port(std::uint32_t display) { return display == kMainDisplay ? kDisplayService : 0; }
 bool display_is_main(std::uint32_t display) { return display == kMainDisplay; }
+bool display_is_online(std::uint32_t display) {
+    return display >= 1 && display <= std::max<std::size_t>(ak::screen_displays().size(), 1);
+}
 bool display_is_asleep(std::uint32_t) { return false; }
 std::uint32_t display_mirrors(std::uint32_t) { return 0; }
 // Displays never change, so a registered callback is never called.
 int display_reconfiguration_callback(void*, void*) { return 0; }
-// Stable per display, since Qt matches its screens on it.
+// One object per display, as CFUUIDs are uniqued: Qt matches its screens by comparing these pointers.
 Id display_create_uuid(std::uint32_t display) {
-    std::uint8_t bytes[16] = {0x6e, 0x69, 0x67, 0x68, 0x74, 0x63, 0x61, 0x70, 0x2d, 0x64, 0x69, 0x73};
-    std::memcpy(bytes + 12, &display, sizeof display);
-    return fnd::msg(fnd::cmsg(fnd::g_classes.uuid, "alloc"), "initWithUUIDBytes:", bytes);
+    static std::mutex mutex;
+    static std::map<std::uint32_t, Id> made;
+    const std::lock_guard lock(mutex);
+    Id& uuid = made[display];
+    if (uuid == nullptr) {
+        std::uint8_t bytes[16] = {0x6e, 0x69, 0x67, 0x68, 0x74, 0x63, 0x61, 0x70, 0x2d, 0x64, 0x69, 0x73};
+        std::memcpy(bytes + 12, &display, sizeof display);
+        uuid = fnd::msg(fnd::cmsg(fnd::g_classes.uuid, "alloc"), "initWithUUIDBytes:", bytes);
+    }
+    // A Create call: the caller owns the reference it gets.
+    return fnd::msg(uuid, "retain");
 }
 int online_displays(std::uint32_t max, std::uint32_t* displays, std::uint32_t* count) {
-    if (displays != nullptr && max > 0) displays[0] = kMainDisplay;
-    if (count != nullptr) *count = 1;
+    const auto total = static_cast<std::uint32_t>(std::max<std::size_t>(ak::screen_displays().size(), 1));
+    std::uint32_t n = 0;
+    for (; displays != nullptr && n < max && n < total; ++n) displays[n] = n + 1;
+    if (count != nullptr) *count = displays != nullptr ? n : total;
     return 0;
 }
 double rect_width(Rect rect) { return rect.size.width < 0 ? -rect.size.width : rect.size.width; }
@@ -127,10 +147,10 @@ fnd::Class g_event_class;
 fnd::Class g_display_mode_class;
 
 Id display_copy_mode(std::uint32_t display) {
-    if (display != kMainDisplay) return nullptr;
     const std::vector<appkit::Display> displays = ak::screen_displays();
+    if (display < 1 || display > std::max<std::size_t>(displays.size(), 1)) return nullptr;
     Id self = fnd::make_instance(g_display_mode_class);
-    fnd::state_slot(self) = new double(displays.empty() ? 60 : displays.front().refresh_hz);
+    fnd::state_slot(self) = new double(display <= displays.size() ? displays[display - 1].refresh_hz : 60);
     return self;
 }
 double display_mode_refresh(Id mode) { return mode != nullptr ? *fnd::state<double>(mode) : 0; }
@@ -195,10 +215,17 @@ std::uint32_t display_vendor(std::uint32_t) { return 0x756e6b6e; }
 std::uint32_t display_model(std::uint32_t) { return 0x717; }
 std::uint32_t display_serial(std::uint32_t) { return 0; }
 int displays_with_rect(Rect rect, std::uint32_t max, std::uint32_t* displays, std::uint32_t* count) {
-    const bool hit = rect.origin.x < kPixels.width && rect.origin.y < kPixels.height &&
-                     rect.origin.x + rect.size.width > 0 && rect.origin.y + rect.size.height > 0;
-    if (hit && displays != nullptr && max > 0) displays[0] = kMainDisplay;
-    if (count != nullptr) *count = hit ? 1 : 0;
+    const std::vector<appkit::Display> screens = ak::screen_displays();
+    std::uint32_t hits = 0;
+    for (std::uint32_t i = 0; i < screens.size(); ++i) {
+        const appkit::Display& d = screens[i];
+        const bool hit = rect.origin.x < d.x + d.width && rect.origin.y < d.y + d.height &&
+                         rect.origin.x + rect.size.width > d.x && rect.origin.y + rect.size.height > d.y;
+        if (!hit) continue;
+        if (displays != nullptr && hits < max) displays[hits] = i + 1;
+        ++hits;
+    }
+    if (count != nullptr) *count = displays != nullptr ? std::min(hits, max) : hits;
     return 0;
 }
 Id display_create_image_for_rect(std::uint32_t, Rect) { return nullptr; }
@@ -248,7 +275,7 @@ loader::HostLibrary make_coregraphics() {
     define(library, "_CGDisplayIDToOpenGLDisplayMask", &display_opengl_mask);
     define(library, "_CGDisplayIOServicePort", &display_service_port);
     define(library, "_CGGetOnlineDisplayList", &online_displays);
-    define(library, "_CGDisplayIsOnline", &display_is_main);
+    define(library, "_CGDisplayIsOnline", &display_is_online);
     define(library, "_CGDisplayIsMain", &display_is_main);
     define(library, "_CGDisplayIsAsleep", &display_is_asleep);
     define(library, "_CGDisplayMirrorsDisplay", &display_mirrors);

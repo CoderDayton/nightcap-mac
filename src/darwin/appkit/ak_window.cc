@@ -98,7 +98,9 @@ public:
     int create_window(const WindowSpec& spec) override {
         window::WindowOptions options;
         options.title = spec.title;
-        options.x = spec.x, options.y = spec.y, options.width = spec.width, options.height = spec.height;
+        const SDL_Point origin = desktop_origin();
+        options.x = spec.x + origin.x, options.y = spec.y + origin.y;
+        options.width = spec.width, options.height = spec.height;
         options.resizable = spec.resizable;
         options.borderless = spec.borderless;
         options.surface = spec.surface == Surface::kOpenGl   ? window::Surface::kOpenGl
@@ -136,12 +138,15 @@ public:
         // Moving a fullscreen window commits its surface.
         const nightcap::graphics::SurfaceCommits::Hold commits = nightcap::graphics::WindowSurfaceCommits().ForCommit();
         SDL_SetWindowSize(w, width, height);
-        SDL_SetWindowPosition(w, x, y);
+        const SDL_Point origin = desktop_origin();
+        SDL_SetWindowPosition(w, x + origin.x, y + origin.y);
     }
     void get_frame(int window, int& x, int& y, int& width, int& height) override {
         x = y = width = height = 0;
         if (SDL_Window* w = find(window)) {
             SDL_GetWindowPosition(w, &x, &y);
+            const SDL_Point origin = desktop_origin();
+            x -= origin.x, y -= origin.y;
             SDL_GetWindowSize(w, &width, &height);
         }
     }
@@ -176,15 +181,26 @@ public:
         return w != nullptr ? static_cast<double>(SDL_GetWindowPixelDensity(w)) : 1.0;
     }
 
+    // Mac global space starts at the main display's top-left, SDL's at the desktop's: the main display goes first,
+    // and every position crossing this backend is moved by the main display's origin.
+    static SDL_Point desktop_origin() {
+        SDL_Rect bounds{};
+        if (!SDL_GetDisplayBounds(SDL_GetPrimaryDisplay(), &bounds)) return {0, 0};
+        return {bounds.x, bounds.y};
+    }
     std::vector<Display> displays() override {
         std::vector<Display> out;
         int count = 0;
         SDL_DisplayID* ids = SDL_GetDisplays(&count);
+        const SDL_DisplayID primary = SDL_GetPrimaryDisplay();
+        if (ids != nullptr)
+            std::stable_partition(ids, ids + count, [primary](SDL_DisplayID id) { return id == primary; });
+        const SDL_Point origin = desktop_origin();
         for (int i = 0; ids != nullptr && i < count; ++i) {
             SDL_Rect bounds{};
             SDL_GetDisplayBounds(ids[i], &bounds);
             Display d;
-            d.x = bounds.x, d.y = bounds.y, d.width = bounds.w, d.height = bounds.h;
+            d.x = bounds.x - origin.x, d.y = bounds.y - origin.y, d.width = bounds.w, d.height = bounds.h;
             d.scale = static_cast<double>(SDL_GetDisplayContentScale(ids[i]));
             if (const platform::DisplayRefreshCapabilities refresh =
                     platform::QuerySdlDisplayRefreshCapabilities(ids[i]);
@@ -201,6 +217,8 @@ public:
     void mouse_position(double& x, double& y) override {
         float fx = 0, fy = 0;
         SDL_GetGlobalMouseState(&fx, &fy);
+        const SDL_Point origin = desktop_origin();
+        fx -= static_cast<float>(origin.x), fy -= static_cast<float>(origin.y);
         if (SDL_GetMouseFocus() != nullptr) {
             pointer_x_.store(fx, std::memory_order_relaxed);
             pointer_y_.store(fy, std::memory_order_relaxed);
@@ -355,7 +373,8 @@ private:
             }
         } else if (const auto* moved = std::get_if<platform::WindowMovedEvent>(&event.payload)) {
             r.kind = EventKind::kWindowMoved;
-            r.x = moved->x, r.y = moved->y;
+            const SDL_Point origin = desktop_origin();
+            r.x = moved->x - origin.x, r.y = moved->y - origin.y;
         } else if (const auto* minimized = std::get_if<platform::WindowMinimizedEvent>(&event.payload)) {
             r.kind = minimized->minimized ? EventKind::kWindowMinimized : EventKind::kWindowRestored;
         } else if (const auto* focus = std::get_if<platform::WindowFocusEvent>(&event.payload)) {
