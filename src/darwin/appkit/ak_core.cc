@@ -16,7 +16,6 @@
 
 #include "graphics/metal.h"
 #include "ak.h"
-#include "nightcap/darwin/coregraphics.h"
 #include "nightcap/darwin/dispatch.h"
 #include "nightcap/graphics/present_mode_policy.h"
 
@@ -28,11 +27,9 @@ constexpr double kTitleBar = 28;
 constexpr std::uint64_t kStyleTitled = 1;
 constexpr std::uint64_t kStyleFullSizeContentView = 1ULL << 15;
 
-// In Studio a full-size content view fills the frame, title bar strip included. The Player keeps the strip, which
-// its clicks are mapped against.
+// A full-size content view fills the frame, title bar strip included.
 double title_bar_height(std::uint64_t mask) {
-    if ((mask & kStyleTitled) == 0) return 0;
-    return (mask & kStyleFullSizeContentView) != 0 && host_displays() ? 0 : kTitleBar;
+    return (mask & kStyleTitled) != 0 && (mask & kStyleFullSizeContentView) == 0 ? kTitleBar : 0;
 }
 
 std::map<Sel, const char*>& keys() {
