@@ -101,6 +101,27 @@ extern "C" int probe_throw_objc_object_caught_as_id() {
     return 0;
 }
 
+namespace {
+struct CppBase {
+    virtual ~CppBase() {}
+};
+}  // namespace
+
+// A C++ class handler tests the thrown type with dynamic_cast, which reads the type_info of its vtable.
+extern "C" int probe_objc_object_passes_cpp_class_catch() {
+    @try {
+        try {
+            @throw [Oops new];
+        } catch (const CppBase&) {
+            return 1;
+        }
+    } @catch (Oops* exception) {
+        [exception release];
+        return 4;
+    }
+    return 0;
+}
+
 extern "C" int probe_cleanup_count() { return g_cleanups; }
 
 int main() { return 0; }

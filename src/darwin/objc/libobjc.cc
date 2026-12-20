@@ -206,6 +206,12 @@ struct EhType {
 };
 
 void catch_noop() {}
+// The vtable's type_info: a class with no bases, made a libc++ __class_type_info once libc++ loads. libc++abi
+// dynamic_casts a thrown type to test it against a C++ class handler, and a null type_info faults there.
+struct {
+    const void* vtable;
+    const char* name;
+} g_ehtype_class{nullptr, "N9nightcap11objc_ehtypeE"};
 bool catch_can_catch(const EhType* catch_type, const void* thrown_type, void** adjusted);
 void* g_ehtype_vtable[16] = {
     nullptr,
@@ -403,6 +409,11 @@ void map_images(loader::Linker& linker, std::span<const loader::ImageInfo> image
         }
         if (const auto address = cxx("___gxx_personality_v0")) {
             g_cxx.personality = reinterpret_cast<int (*)(int, int, std::uint64_t, void*, void*)>(*address);
+        }
+        if (const auto address = cxx("__ZTVN10__cxxabiv117__class_type_infoE");
+            address && g_ehtype_vtable[1] == nullptr) {
+            g_ehtype_class.vtable = reinterpret_cast<void* const*>(*address) + 2;
+            g_ehtype_vtable[1] = &g_ehtype_class;
         }
         const auto section = [&](std::uintptr_t header, const char* name) {
             for (const char* segment : {"__DATA", "__DATA_CONST", "__DATA_DIRTY"}) {
