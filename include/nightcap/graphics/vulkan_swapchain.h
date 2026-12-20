@@ -68,7 +68,16 @@ public:
         std::uint64_t generation = 0;
     };
 
-    static Result<std::unique_ptr<VulkanSwapchain>> Create(const VulkanDevice& device, SDL_Window* window);
+    // A wl_surface inside the window to present on in place of the window's own, at its own pixel size.
+    struct WaylandTarget {
+        void* display = nullptr;
+        void* surface = nullptr;
+        std::uint32_t width = 0;
+        std::uint32_t height = 0;
+    };
+
+    static Result<std::unique_ptr<VulkanSwapchain>> Create(const VulkanDevice& device, SDL_Window* window,
+                                                           const WaylandTarget* target = nullptr);
     ~VulkanSwapchain();
 
     VulkanSwapchain(const VulkanSwapchain&) = delete;
@@ -118,6 +127,7 @@ private:
 
     const VulkanDevice& device_;
     SDL_Window* window_;
+    std::optional<WaylandTarget> target_;
     VkSurfaceKHR surface_ = VK_NULL_HANDLE;
     VkSwapchainKHR swapchain_ = VK_NULL_HANDLE;
     VkSurfaceFormatKHR format_{};

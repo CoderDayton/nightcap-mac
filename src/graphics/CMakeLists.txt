@@ -93,8 +93,9 @@ add_library(nightcap_vulkan STATIC
   overlay_compositor.cc
   present_scaler.cc
   vulkan_device.cc
-  vulkan_swapchain.cc)
+  vulkan_swapchain.cc
+  wayland_subsurfaces.cc)
 add_library(Nightcap::Vulkan ALIAS nightcap_vulkan)
 target_link_libraries(nightcap_vulkan
   PUBLIC Nightcap::VulkanPresentMode Nightcap::VulkanGpus Vulkan::Vulkan SDL3::SDL3 nightcap_vma
-  PRIVATE Nightcap::Trace Nightcap::CompileOptions)
+  PRIVATE Nightcap::Trace ${CMAKE_DL_LIBS} Nightcap::CompileOptions)

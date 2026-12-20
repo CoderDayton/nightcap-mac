@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <map>
@@ -21,6 +22,7 @@
 #include "nightcap/darwin/appkit.h"
 #include "nightcap/darwin/dispatch.h"
 #include "nightcap/darwin/libsystem.h"
+#include "nightcap/graphics/wayland_subsurfaces.h"
 #include "nightcap/metal/command.h"
 #include "nightcap/metal/upscale.h"
 
@@ -39,6 +41,9 @@ struct LayerState {
     std::shared_ptr<Layer> layer;
     int window = 0;
     std::shared_ptr<metal::Texture> offscreen;
+    graphics::WaylandSubsurfaces::Child* child = nullptr;
+    // Its surface could not be made: it stays offscreen.
+    bool stuck = false;
 };
 struct DrawableState {
     Retained layer;
@@ -56,6 +61,9 @@ std::map<Id, LayerState>& g_layers = *new std::map<Id, LayerState>;
 // VR's desktop view while the client draws only to the headset. It gives
 // the window up when the client makes a layer of its own there.
 LayerState& g_mirror = *new LayerState;
+// Windows on Wayland whose layers each present on a surface of their own, at their view's place.
+std::map<int, std::unique_ptr<graphics::WaylandSubsurfaces>>& g_split =
+    *new std::map<int, std::unique_ptr<graphics::WaylandSubsurfaces>>;
 
 // Set when the process starts to exit. The Vulkan libraries were loaded
 // after Nightcap's statics were made, so their exit handlers run first and
@@ -83,14 +91,72 @@ std::map<Id, LayerState>::iterator presenter(int window) {
     });
 }
 
+void ensure_exit_handler() {
+    static std::once_flag once;
+    std::call_once(once, [] { std::atexit(close_layers_at_exit); });
+}
+
+void place(graphics::WaylandSubsurfaces& surfaces, graphics::WaylandSubsurfaces::Child& child, const ak::Rect& at) {
+    surfaces.Place(child, static_cast<int>(std::lround(at.origin.x)), static_cast<int>(std::lround(at.origin.y)),
+                   static_cast<int>(std::lround(at.size.width)), static_cast<int>(std::lround(at.size.height)));
+}
+
+// In a split window: a surface of its own at its view's place, or offscreen while the view doesn't show.
+LayerState* realize_child(Id self, Id device, int window, graphics::WaylandSubsurfaces& surfaces, SDL_Window* sdl) {
+    const auto keep = [&](LayerState held) { return &g_layers.emplace(self, std::move(held)).first->second; };
+    ak::Rect at;
+    if (!ak::layer_place(self, at) || shown_area(self) <= 0) return keep({nullptr, window, nullptr});
+    graphics::WaylandSubsurfaces::Child* child = surfaces.Add();
+    if (child == nullptr) return keep({nullptr, window, nullptr, nullptr, true});
+    place(surfaces, *child, at);
+    surfaces.Refresh();
+    const ak::Slot& size = ak::slot(self, "drawableSize");
+    const graphics::VulkanSwapchain::WaylandTarget target{
+        surfaces.display(), graphics::WaylandSubsurfaces::surface(*child), std::max(pixels(size.v[0]), 1u),
+        std::max(pixels(size.v[1]), 1u)};
+    auto layer = Layer::Create(device_of(device), sdl, &target);
+    if (!layer) {
+        std::fprintf(stderr, "  [metal] layer surface: %s\n", layer.error().message.c_str());
+        surfaces.Remove(child);
+        return keep({nullptr, window, nullptr, nullptr, true});
+    }
+    ensure_exit_handler();
+    return keep({std::move(*layer), window, nullptr, child});
+}
+
+void drop_child(Id self, LayerState& held) {
+    if (held.layer != nullptr) held.layer->Close();
+    if (held.child != nullptr) {
+        if (const auto split = g_split.find(held.window); split != g_split.end()) split->second->Remove(held.child);
+    }
+    g_layers.erase(self);
+}
+
 // The layer's swapchain, made when its first drawable is asked for: only
 // then is the layer sure to be on a view in a window.
 LayerState* realize(Id self, Id device) {
     if (const auto it = g_layers.find(self); it != g_layers.end()) return &it->second;
     const int window = ak::layer_backend_window(self);
-    // Wayland allows one swapchain per surface (a second tearing-control object is a fatal protocol error), so
-    // the window's largest visible layer presents and the others draw offscreen.
+    auto* sdl = static_cast<SDL_Window*>(appkit_backend().vulkan_window(window));
+    if (const auto split = g_split.find(window); split != g_split.end()) {
+        return realize_child(self, device, window, *split->second, sdl);
+    }
     if (const auto shown = presenter(window); shown != g_layers.end()) {
+        if (auto surfaces = graphics::WaylandSubsurfaces::Open(sdl)) {
+            std::fputs("  [metal] the window's layers each present at their view's place\n", stderr);
+            for (auto it = g_layers.begin(); it != g_layers.end();) {
+                if (it->second.window != window) {
+                    ++it;
+                    continue;
+                }
+                if (it->second.layer != nullptr) it->second.layer->Close();
+                it = g_layers.erase(it);
+            }
+            auto& held = *g_split.emplace(window, std::move(surfaces)).first->second;
+            return realize_child(self, device, window, held, sdl);
+        }
+        // Elsewhere one swapchain per surface (a second tearing-control object is a fatal Wayland protocol
+        // error), so the window's largest visible layer presents and the others draw offscreen.
         static std::once_flag said;
         std::call_once(said, [] { std::fprintf(stderr, "  [metal] a second layer in one window draws offscreen\n"); });
         if (shown_area(self) <= shown_area(shown->first)) {
@@ -103,14 +169,12 @@ LayerState* realize(Id self, Id device) {
         g_mirror.layer->Close();
         g_mirror = {};
     }
-    auto* sdl = static_cast<SDL_Window*>(appkit_backend().vulkan_window(window));
     auto layer = Layer::Create(device_of(device), sdl);
     if (!layer) {
         std::fprintf(stderr, "  [metal] nextDrawable: %s\n", layer.error().message.c_str());
         return nullptr;
     }
-    static std::once_flag once;
-    std::call_once(once, [] { std::atexit(close_layers_at_exit); });
+    ensure_exit_handler();
     const ak::Slot& size = ak::slot(self, "drawableSize");
     if (size.v[0] > 0 && size.v[1] > 0) (*layer)->SetDrawableSize(pixels(size.v[0]), pixels(size.v[1]));
     return &g_layers.emplace(self, LayerState{std::move(*layer), window, nullptr}).first->second;
@@ -141,12 +205,28 @@ std::shared_ptr<metal::Texture> offscreen_target(Id self, Id device, LayerState&
     return held.offscreen;
 }
 
+// A split window's layer keeps to its view: moved with it, and given up while it doesn't show.
+LayerState* follow_view(Id self, Id device, LayerState* held) {
+    const auto split = g_split.find(held->window);
+    if (split == g_split.end() || held->stuck) return held;
+    ak::Rect at;
+    const bool shows = ak::layer_place(self, at) && shown_area(self) > 0;
+    if (shows != (held->child != nullptr)) {
+        drop_child(self, *held);
+        return realize(self, device);
+    }
+    if (held->child != nullptr) place(*split->second, *held->child, at);
+    split->second->Refresh();
+    return held;
+}
+
 Id layer_next_drawable(Id self, Sel) {
     Id device = ak::object_prop(self, "device");
     if (device_of(device) == nullptr) return nullptr;
     texture_overrides_new_frame();
     const std::lock_guard guard(g_lock);
     LayerState* held = realize(self, device);
+    if (held != nullptr) held = follow_view(self, device, held);
     if (held == nullptr) return nullptr;
     if (held->layer == nullptr) {
         std::shared_ptr<metal::Texture> target = offscreen_target(self, device, *held);
@@ -179,6 +259,7 @@ void layer_set_drawable_size(Id self, Sel, ak::Size size) {
         it->second.layer->SetDrawableSize(pixels(size.width), pixels(size.height));
         return;
     }
+    if (g_split.contains(it->second.window)) return;
     // Grown past the presenting layer: it takes the window on its next drawable.
     const auto shown = presenter(it->second.window);
     if (shown != g_layers.end() && shown_area(self) <= shown_area(shown->first)) return;
@@ -192,7 +273,9 @@ void layer_set_drawable_size(Id self, Sel, ak::Size size) {
 void layer_dealloc(Id self, Sel) {
     {
         const std::lock_guard guard(g_lock);
-        if (const auto it = g_layers.find(self); it != g_layers.end()) {
+        if (const auto it = g_layers.find(self); it != g_layers.end() && g_split.contains(it->second.window)) {
+            drop_child(self, it->second);
+        } else if (it != g_layers.end()) {
             const int window = it->second.window;
             const bool presented = it->second.layer != nullptr;
             if (presented) it->second.layer->Close();
@@ -282,6 +365,19 @@ void close_layers(int window) {
     const std::lock_guard guard(g_lock);
     for (auto& [layer, held] : g_layers) {
         if ((window == 0 || held.window == window) && held.layer != nullptr) held.layer->Close();
+    }
+    // Their surfaces go before SDL destroys the window's.
+    for (auto split = g_split.begin(); split != g_split.end();) {
+        if (window != 0 && split->first != window) {
+            ++split;
+            continue;
+        }
+        for (auto& [layer, held] : g_layers) {
+            if (held.window != split->first || held.child == nullptr) continue;
+            split->second->Remove(held.child);
+            held.child = nullptr;
+        }
+        split = g_split.erase(split);
     }
     if (g_mirror.layer != nullptr && (window == 0 || g_mirror.window == window)) {
         g_mirror.layer->Close();

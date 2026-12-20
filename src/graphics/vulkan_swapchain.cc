@@ -6,6 +6,7 @@
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_video.h>
 #include <SDL3/SDL_vulkan.h>
+#include <vulkan/vulkan_wayland.h>
 
 #include <algorithm>
 #include <chrono>
@@ -90,13 +91,18 @@ std::optional<std::uint64_t> PresentWatch::TakeStall(std::uint64_t now_ns) {
     return now_ns - started;
 }
 
-Result<std::unique_ptr<VulkanSwapchain>> VulkanSwapchain::Create(const VulkanDevice& device, SDL_Window* window) {
+Result<std::unique_ptr<VulkanSwapchain>> VulkanSwapchain::Create(const VulkanDevice& device, SDL_Window* window,
+                                                                 const WaylandTarget* target) {
     std::unique_ptr<VulkanSwapchain> out(new VulkanSwapchain(device, window));
+    if (target != nullptr) out->target_ = *target;
     NIGHTCAP_TRY_VOID(out->OpenSurface());
 
     int width = 0;
     int height = 0;
-    if (!SDL_GetWindowSizeInPixels(window, &width, &height)) {
+    if (target != nullptr) {
+        width = static_cast<int>(target->width);
+        height = static_cast<int>(target->height);
+    } else if (!SDL_GetWindowSizeInPixels(window, &width, &height)) {
         return fail(std::string("SDL_GetWindowSizeInPixels failed: ") + SDL_GetError());
     }
     out->SetPixelSize(static_cast<std::uint32_t>(std::max(width, 0)), static_cast<std::uint32_t>(std::max(height, 0)));
@@ -106,7 +112,18 @@ Result<std::unique_ptr<VulkanSwapchain>> VulkanSwapchain::Create(const VulkanDev
 }
 
 Result<void> VulkanSwapchain::OpenSurface() {
-    if (!SDL_Vulkan_CreateSurface(window_, device_.instance(), nullptr, &surface_)) {
+    if (target_) {
+        const auto create = reinterpret_cast<PFN_vkCreateWaylandSurfaceKHR>(
+            vkGetInstanceProcAddr(device_.instance(), "vkCreateWaylandSurfaceKHR"));
+        if (create == nullptr) return fail("the Vulkan instance has no Wayland surfaces");
+        VkWaylandSurfaceCreateInfoKHR info{};
+        info.sType = VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR;
+        info.display = static_cast<wl_display*>(target_->display);
+        info.surface = static_cast<wl_surface*>(target_->surface);
+        if (const VkResult result = create(device_.instance(), &info, nullptr, &surface_); result != VK_SUCCESS) {
+            return VulkanFail("vkCreateWaylandSurfaceKHR", result);
+        }
+    } else if (!SDL_Vulkan_CreateSurface(window_, device_.instance(), nullptr, &surface_)) {
         return fail(std::string("SDL_Vulkan_CreateSurface failed: ") + SDL_GetError());
     }
     VkBool32 can_present = VK_FALSE;

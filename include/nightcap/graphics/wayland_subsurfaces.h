@@ -1,0 +1,46 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#ifndef NIGHTCAP_GRAPHICS_WAYLAND_SUBSURFACES_H_
+#define NIGHTCAP_GRAPHICS_WAYLAND_SUBSURFACES_H_
+
+#include <memory>
+
+struct SDL_Window;
+
+namespace nightcap::graphics {
+
+// Surfaces placed inside an SDL window on Wayland, one for each view that presents on its own. Pointer input passes
+// through them to the window. While a window has them, its own surface shows a plain fill so they stay mapped.
+// Not thread-safe: callers serialise.
+class WaylandSubsurfaces {
+public:
+    struct Child;
+    struct Impl;
+
+    // Null unless SDL runs on Wayland and the compositor offers subsurfaces.
+    static std::unique_ptr<WaylandSubsurfaces> Open(SDL_Window* window);
+    explicit WaylandSubsurfaces(std::unique_ptr<Impl> impl);
+    ~WaylandSubsurfaces();
+    WaylandSubsurfaces(const WaylandSubsurfaces&) = delete;
+    WaylandSubsurfaces& operator=(const WaylandSubsurfaces&) = delete;
+
+    void* display() const;
+    static void* surface(const Child& child);
+
+    // Placed with `Place` before its first present. Null if the compositor refused.
+    Child* Add();
+    // Only after the Vulkan surface made on it is gone.
+    void Remove(Child* child);
+    // In points from the window's top-left. The position shows from the next `Refresh`.
+    void Place(Child& child, int x, int y, int width, int height);
+    // Commits the window's surface when a placement changed or the window was resized.
+    void Refresh();
+
+private:
+    std::unique_ptr<Impl> impl_;
+};
+
+}
+
+#endif

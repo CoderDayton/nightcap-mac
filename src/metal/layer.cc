@@ -252,9 +252,10 @@ void Layer::DrainFrames() {
 }
 void Layer::AwaitTaken(const Drawable& drawable) { Presenter::Get().AwaitTaken(drawable); }
 
-Result<std::shared_ptr<Layer>> Layer::Create(std::shared_ptr<Device> device, SDL_Window* window) {
+Result<std::shared_ptr<Layer>> Layer::Create(std::shared_ptr<Device> device, SDL_Window* window,
+                                             const graphics::VulkanSwapchain::WaylandTarget* target) {
     if (window == nullptr) return fail("a Metal layer needs a window");
-    NIGHTCAP_TRY(swapchain, graphics::VulkanSwapchain::Create(device->vulkan(), window));
+    NIGHTCAP_TRY(swapchain, graphics::VulkanSwapchain::Create(device->vulkan(), window, target));
     if (!FindMetalFormat(swapchain->format())) {
         return fail("the window's surface format " + std::to_string(swapchain->format()) +
                     " has no Metal pixel format");
@@ -264,6 +265,7 @@ Result<std::shared_ptr<Layer>> Layer::Create(std::shared_ptr<Device> device, SDL
     out->device_ = std::move(device);
     swapchain->SetSubmitLock(&out->device_->queue_lock());
     out->swapchain_ = std::move(swapchain);
+    if (target != nullptr) return out;
     graphics::WindowSurfaceCommits().SetSettler(
         [](void* context, std::uint64_t timeout_ns) {
             return static_cast<graphics::VulkanSwapchain*>(context)->SettleDrawn(timeout_ns);
