@@ -325,7 +325,16 @@ TEST_F(DarwinAppKit, ClicksPassThroughAViewWhoseHitTestDeclines) {
     EXPECT_EQ(call("_probe_overlay_downs"), 0);
     EXPECT_EQ(call("_probe_mouse_downs"), 1);
 }
-TEST_F(DarwinAppKit, FullSizeContentViewsFillTheFrame) { EXPECT_EQ(call("_probe_full_size_content_view"), 1); }
+TEST_F(DarwinAppKit, FullSizeContentViewsFillTheFrameInStudio) {
+    nightcap::darwin::use_host_displays(true);
+    const int result = call("_probe_full_size_content_view");
+    nightcap::darwin::use_host_displays(false);
+    EXPECT_EQ(result, 1);
+}
+// The Player's clicks map against the title bar strip, so its content view keeps out of it.
+TEST_F(DarwinAppKit, PlayerFullSizeContentViewsKeepTheTitleBar) {
+    EXPECT_EQ(call("_probe_full_size_content_view"), -3);
+}
 TEST_F(DarwinAppKit, PlayerIgnoresWindowSystemMaximize) {
     const int window = call("_probe_open_zoom_window");
     backend()->set_maximized(window, true);
