@@ -213,7 +213,15 @@ Id image_init_cg(Id self, Sel, Id cg_image, Size size) {
     set_object_prop(self, "cgImage", cg_image);
     return image_init_size(self, nullptr, size);
 }
-void image_add_rep(Id self, Sel, Id rep) { set_object_prop(self, "rep", rep); }
+// An image made without a size takes its first rep's.
+void image_add_rep(Id self, Sel, Id rep) {
+    set_object_prop(self, "rep", rep);
+    const Size size = image_size(self, nullptr);
+    if (rep != nullptr && size.width == 0 && size.height == 0) {
+        const Size from = msg<Size>(rep, "size");
+        image_init_size(self, nullptr, from);
+    }
+}
 
 struct Bitmap : State {
     std::vector<unsigned char> pixels;
@@ -234,13 +242,39 @@ Id bitmap_init(Id self, Sel, unsigned char**, std::int64_t width, std::int64_t h
     set_number_prop(self, "bytesPerRow", static_cast<double>(row));
     return self;
 }
+// The image's pixels as RGBA bytes, the layout the other initializer and the cursor read.
+Id bitmap_init_cg(Id self, Sel, Id cg_image) {
+    const cg::Pixels* source = cg_image != nullptr ? cg::image_pixels(cg_image) : nullptr;
+    if (source == nullptr || source->width == 0 || source->height == 0) return nullptr;
+    auto* bitmap = new Bitmap;
+    bitmap->pixels.resize(source->width * source->height * 4);
+    for (std::size_t i = 0; i < source->width * source->height; ++i) {
+        const std::uint32_t argb = source->argb[i];
+        unsigned char* p = bitmap->pixels.data() + i * 4;
+        p[0] = static_cast<unsigned char>(argb >> 16), p[1] = static_cast<unsigned char>(argb >> 8);
+        p[2] = static_cast<unsigned char>(argb), p[3] = static_cast<unsigned char>(argb >> 24);
+    }
+    bitmap->plane = bitmap->pixels.data();
+    state_slot(self) = static_cast<Obj*>(bitmap);
+    set_number_prop(self, "pixelsWide", static_cast<double>(source->width));
+    set_number_prop(self, "pixelsHigh", static_cast<double>(source->height));
+    set_number_prop(self, "bytesPerRow", static_cast<double>(source->width * 4));
+    return self;
+}
 unsigned char* bitmap_data(Id self, Sel) {
     auto* bitmap = dynamic_cast<Bitmap*>(static_cast<Obj*>(state_slot(self)));
     return bitmap != nullptr ? bitmap->plane : nullptr;
 }
 std::int64_t bitmap_wide(Id self, Sel) { return static_cast<std::int64_t>(number_prop(self, "pixelsWide")); }
 std::int64_t bitmap_high(Id self, Sel) { return static_cast<std::int64_t>(number_prop(self, "pixelsHigh")); }
-Size bitmap_size(Id self, Sel) { return Size{number_prop(self, "pixelsWide"), number_prop(self, "pixelsHigh")}; }
+Size bitmap_size(Id self, Sel) {
+    if (const Slot& size = slot(self, "size"); size.v[0] != 0 || size.v[1] != 0) return Size{size.v[0], size.v[1]};
+    return Size{number_prop(self, "pixelsWide"), number_prop(self, "pixelsHigh")};
+}
+void bitmap_set_size(Id self, Sel, Size size) {
+    slot(self, "size").v[0] = size.width;
+    slot(self, "size").v[1] = size.height;
+}
 
 // The bitmap rep's pixels (premultiplied RGB or RGBA, AppKit's default layout), else a clear image of the image's size.
 Id image_cg(Id self, Sel, Rect*, Id, Id) {
@@ -456,6 +490,8 @@ Id running_current(Class cls, Sel) {
     static Id app = objc::retain(fresh(cls));
     return app;
 }
+// The client is the only Mac app running.
+Id workspace_frontmost(Id, Sel) { return running_current(objc::class_named("NSRunningApplication"), nullptr); }
 std::int32_t running_pid(Id, Sel) { return getpid(); }
 Id running_bundle_id(Id, Sel) { return msg(cmsg(g_classes.bundle, "mainBundle"), "bundleIdentifier"); }
 Id running_name(Id, Sel) {
@@ -826,6 +862,8 @@ void define_misc() {
             "colorSpaceName:"
             "bitmapFormat:bytesPerRow:bitsPerPixel:",
             bitmap_init)
+        .method("initWithCGImage:", bitmap_init_cg, "@24@0:8^{CGImage=}16")
+        .method("setSize:", bitmap_set_size, "v32@0:8{CGSize=dd}16")
         .method("bitmapData", bitmap_data)
         .method("pixelsWide", bitmap_wide)
         .method("pixelsHigh", bitmap_high)
@@ -890,7 +928,8 @@ void define_misc() {
         .method("iconForFile:", workspace_icon)
         .method("isFilePackageAtPath:", workspace_is_package)
         .method("openFile:", workspace_open_file)
-        .method("notificationCenter", workspace_center);
+        .method("notificationCenter", workspace_center)
+        .method("frontmostApplication", workspace_frontmost);
     workspace.finish();
 
     Builder tile = value_class("NSDockTile");

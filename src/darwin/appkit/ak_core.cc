@@ -149,6 +149,25 @@ Id next_responder_of(Id self) {
 
 Id responder_next(Id self, Sel) { return next_responder_of(self); }
 // Walks the responder chain to the first object that implements the action.
+// Without key bindings or input methods: a key's printable text goes to insertText:, the rest is left to the caller.
+void responder_interpret(Id self, Sel, Id events) {
+    const std::vector<Id>* list = array_items(events);
+    if (list == nullptr) return;
+    const bool ranged = responds(self, "insertText:replacementRange:");
+    if (!ranged && !responds(self, "insertText:")) return;
+    for (Id event : *list) {
+        std::u16string chars = utf16_of(msg(event, "characters"));
+        const bool printable = !chars.empty() && std::all_of(chars.begin(), chars.end(), [](char16_t c) {
+            return c >= 0x20 && c != 0x7f && (c < 0xf700 || c > 0xf8ff);
+        });
+        if (!printable) continue;
+        Id text = string_from(std::move(chars));
+        if (ranged)
+            msg<void>(self, "insertText:replacementRange:", text, NSRange{0x7fffffffffffffff, 0});
+        else
+            msg<void>(self, "insertText:", text);
+    }
+}
 signed char responder_try_to_perform(Id self, Sel, Sel action, Id argument) {
     for (Id target = self; target != nullptr; target = next_responder_of(target)) {
         if (responds(target, action)) {
@@ -1142,6 +1161,7 @@ void define_core() {
     responder.method("nextResponder", responder_next)
         .method("setNextResponder:", responder_set_next)
         .method("tryToPerform:with:", responder_try_to_perform)
+        .method("interpretKeyEvents:", responder_interpret)
         .method("acceptsFirstResponder", responder_no)
         .method("becomeFirstResponder", responder_yes)
         .method("resignFirstResponder", responder_yes);
@@ -1225,6 +1245,7 @@ void define_core() {
         .method("displayLinkWithTarget:selector:", view_display_link);
     define_props(view, {{"hidden", 'b', "isHidden"},
                         {"wantsLayer", 'b'},
+                        {"clipsToBounds", 'b'},
                         {"layer", '@'},
                         {"autoresizingMask", 'i'},
                         {"autoresizesSubviews", 'b'},
