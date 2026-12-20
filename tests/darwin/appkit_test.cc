@@ -312,6 +312,18 @@ TEST_F(DarwinAppKit, CapturedMotionKeepsThePointerWhereTheCaptureBegan) {
     EXPECT_EQ(call("_probe_moved_y"), 250);
 }
 
+TEST_F(DarwinAppKit, ClicksPassThroughAViewWhoseHitTestDeclines) {
+    ASSERT_EQ(call("_probe_add_declining_overlay"), 1);
+    appkit::RawEvent down;
+    down.kind = appkit::EventKind::kMouseDown;
+    down.x = 100;
+    down.y = 50;
+    deliver(down);
+    EXPECT_EQ(call("_probe_overlay_downs"), 0);
+    EXPECT_EQ(call("_probe_mouse_downs"), 1);
+}
+TEST_F(DarwinAppKit, FullSizeContentViewsFillTheFrame) { EXPECT_EQ(call("_probe_full_size_content_view"), 1); }
+TEST_F(DarwinAppKit, FlippedViewsCountFromTheTop) { EXPECT_EQ(call("_probe_flipped_conversion"), 1); }
 TEST_F(DarwinAppKit, BuildsAMouseEventForAWindowDrag) { EXPECT_EQ(call("_probe_built_mouse_event"), 1); }
 TEST_F(DarwinAppKit, MenusKeepTheirItemTreeForSubclassedItems) { EXPECT_EQ(call("_probe_menu_tree"), 0x1f); }
 TEST_F(DarwinAppKit, WindowsOpenThroughTheScreenInitializer) { EXPECT_EQ(call("_probe_window_on_screen"), 1); }

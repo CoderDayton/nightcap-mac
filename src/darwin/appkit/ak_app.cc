@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "ak.h"
+#include "libsystem/images.h"
 #include "nightcap/darwin/coregraphics.h"
 #include "nightcap/darwin/dispatch.h"
 #include "nightcap/perf/trace.h"
@@ -132,7 +133,9 @@ void window_send_event(Id window, Sel, Id event) {
         target = s.first_responder != nullptr ? s.first_responder : window;
     } else if (s.content_view != nullptr) {
         const Point at = Point{slot(event, "locationInWindow").v[0], slot(event, "locationInWindow").v[1]};
-        target = view_hit_test(s.content_view, at);
+        // Through -hitTest:, which views like Studio's title bar overlay override to let clicks through.
+        target = msg<Id, Point>(s.content_view, "hitTest:", at);
+        if (target == nullptr) target = s.content_view;
         Id* held = drag_slot(type);
         if (type == kLeftDown || type == kRightDown || type == kOtherDown) {
             *held = target;
@@ -400,8 +403,21 @@ Id event_description(Id self, Sel) {
 
 // ---- NSApplication.
 
+// No Mac menu bar is shown here, so a Qt app draws its QMenuBar inside the window instead. Qt reads the
+// attribute as each menu bar is made; Qt's Cocoa plugin asks for the application before making any.
+void draw_qt_menu_bars_in_windows() {
+    constexpr int kDontUseNativeMenuBar = 6;
+    bool known = false;
+    const auto set_attribute =
+        find_loaded_symbol("__ZN16QCoreApplication12setAttributeEN2Qt20ApplicationAttributeEb", &known);
+    if (!set_attribute) return;
+    reinterpret_cast<void (*)(int, bool)>(*set_attribute)(kDontUseNativeMenuBar, true);
+    std::fputs("[nightcap] AppKit: Qt menu bars draw inside their windows\n", stderr);
+}
+
 Id app_shared(Class cls, Sel) {
     if (g_app == nullptr) {
+        draw_qt_menu_bars_in_windows();
         Class principal = cls;
         if (!objc::class_inherits(principal, objc::class_named("NSApplication")))
             principal = objc::class_named("NSApplication");
@@ -592,6 +608,8 @@ void app_update_windows(Id, Sel) {}
 float event_rotation(Id self, Sel) { return static_cast<float>(number_prop(self, "rotation")); }
 float event_tangential_pressure(Id self, Sel) { return static_cast<float>(number_prop(self, "tangentialPressure")); }
 std::uint64_t event_pressed_buttons(Class, Sel) { return g_pressed_buttons; }
+// macOS's default.
+double event_double_click_interval(Class, Sel) { return 0.5; }
 // Global monitors watch other processes' events, which never reach this one; the token only has to be removable.
 Id event_add_global_monitor(Class, Sel, std::uint64_t, const void*) { return make_instance(&objc::g_nsobject_class); }
 Id event_touches(Id, Sel, std::uint64_t, Id) { return cmsg(objc::class_named("NSSet"), "set"); }
@@ -859,6 +877,7 @@ void define_app() {
         .cmethod("removeMonitor:", event_remove_monitor)
         .cmethod("addGlobalMonitorForEventsMatchingMask:handler:", event_add_global_monitor)
         .cmethod("pressedMouseButtons", event_pressed_buttons)
+        .cmethod("doubleClickInterval", event_double_click_interval)
         .cmethod(
             "enterExitEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:"
             "trackingNumber:userData:",

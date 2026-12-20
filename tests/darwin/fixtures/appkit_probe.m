@@ -737,6 +737,49 @@ int probe_hit_test(void) {
     return [[parent trackingAreas] count] == 1 ? 1 : -6;
 }
 
+// Studio's title bar overlay covers the window and declines clicks outside its drag strip.
+static int g_overlay_downs;
+@interface Declining : NSView
+@end
+@implementation Declining
+- (id)hitTest:(NSPoint)point {
+    return nil;
+}
+- (void)mouseDown:(id)event {
+    g_overlay_downs++;
+}
+@end
+
+int probe_add_declining_overlay(void) {
+    NSView* content = [g_window contentView];
+    [content addSubview:[[Declining alloc] initWithFrame:[content bounds]]];
+    return 1;
+}
+int probe_overlay_downs(void) { return g_overlay_downs; }
+
+@interface Flipped : NSView
+@end
+@implementation Flipped
+- (BOOL)isFlipped {
+    return YES;
+}
+@end
+
+// A flipped view counts y down from its top edge.
+int probe_flipped_conversion(void) {
+    NSView* parent = [[NSView alloc] initWithFrame:(NSRect){{0, 0}, {200, 300}}];
+    Flipped* flipped = [[Flipped alloc] initWithFrame:(NSRect){{0, 200}, {100, 100}}];
+    NSView* corner = [[NSView alloc] initWithFrame:(NSRect){{0, 0}, {20, 20}}];
+    [parent addSubview:flipped];
+    [flipped addSubview:corner];
+    NSPoint up = [flipped convertPoint:(NSPoint){10, 10} toView:parent];
+    if (up.x != 10 || up.y != 290) return -1;
+    NSPoint down = [flipped convertPoint:(NSPoint){10, 290} fromView:parent];
+    if (down.x != 10 || down.y != 10) return -2;
+    if ([parent hitTest:(NSPoint){5, 295}] != corner) return -3;
+    return [parent hitTest:(NSPoint){5, 205}] == flipped ? 1 : -4;
+}
+
 @interface NSWindow (State)
 - (long)depthLimit;
 - (void)setDepthLimit:(long)limit;
@@ -761,6 +804,26 @@ int probe_window_state(void) {
     if (![window isDocumentEdited] || [window isSheet] || [window toolbar] != nil) return -3;
     [window setTitleWithRepresentedFilename:@"/home/user/place.rbxl"];
     return [[window title] length] == 10 && [[window title] characterAtIndex:0] == 'p' ? 1 : -4;
+}
+
+@interface NSWindow (StyleMask)
+- (void)setStyleMask:(NSUInteger)mask;
+- (NSRect)contentRectForFrameRect:(NSRect)frame;
+@end
+
+// Studio draws its own title bar in a full-size content view that fills the frame.
+int probe_full_size_content_view(void) {
+    NSWindow* window = [[NSWindow alloc] initWithContentRect:(NSRect){{0, 0}, {200, 100}}
+                                                   styleMask:1
+                                                     backing:2
+                                                       defer:NO];
+    [window setContentView:[[NSView alloc] initWithFrame:(NSRect){{0, 0}, {200, 100}}]];
+    const double titled = [window frame].size.height;
+    if ([[window contentView] frame].size.height != 100 || titled <= 100) return -1;
+    [window setStyleMask:1 | (1 << 15)];
+    if ([window frame].size.height != titled) return -2;
+    if ([[window contentView] frame].size.height != titled) return -3;
+    return [window contentRectForFrameRect:[window frame]].size.height == titled ? 1 : -4;
 }
 
 typedef struct {

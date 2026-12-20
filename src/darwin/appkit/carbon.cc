@@ -72,6 +72,8 @@ Id copy_input_source() {
 
 Id tis_copy_current_keyboard_input_source() { return copy_input_source(); }
 Id tis_copy_current_keyboard_layout_input_source() { return copy_input_source(); }
+// No input method is active, so there is no override; Qt falls back to the current layout.
+Id tis_copy_input_method_keyboard_layout_override() { return nullptr; }
 
 Id tis_get_input_source_property(Id source, Id key) {
     return source != nullptr ? fnd::msg<Id>(source, "objectForKey:", key) : nullptr;
@@ -108,6 +110,7 @@ loader::HostLibrary make_carbon() {
     define(library, "_kTISNotifySelectedKeyboardInputSourceChanged", &g_changed_notification);
     define(library, "_TISCopyCurrentKeyboardInputSource", &tis_copy_current_keyboard_input_source);
     define(library, "_TISCopyCurrentKeyboardLayoutInputSource", &tis_copy_current_keyboard_layout_input_source);
+    define(library, "_TISCopyInputMethodKeyboardLayoutOverride", &tis_copy_input_method_keyboard_layout_override);
     define(library, "_TISGetInputSourceProperty", &tis_get_input_source_property);
     define(library, "_LMGetKbdType", &lm_get_kbd_type);
     define(library, "_LMGetKbdLast", &lm_get_kbd_last);

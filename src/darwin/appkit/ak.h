@@ -131,6 +131,8 @@ void tell_delegate(Id owner, const char* selector, Id argument);
 Id window_for_backend(int backend_id);
 // The backend window of the view `layer` is set on; 0 when it has none.
 int layer_backend_window(Id layer);
+// Where that view shows in its window's content area, in points from the top-left; false while it doesn't show.
+bool layer_place(Id layer, Rect& out);
 Id main_window();
 Id key_window();
 const std::vector<Id>& open_windows();
@@ -158,7 +160,6 @@ void text_input_follow_text_box();
 void text_input_caret_moved(Id view);
 void text_input_forget(Id object);
 void text_input_deliver(Id window, const appkit::RawEvent& event);
-Id view_hit_test(Id view, Point in_view);
 Point window_to_screen(Id window, Point p);
 double screen_height();
 // The host's displays, main first, refreshed at most once a second.

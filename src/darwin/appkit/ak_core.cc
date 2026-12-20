@@ -25,6 +25,12 @@ namespace {
 
 constexpr double kTitleBar = 28;
 constexpr std::uint64_t kStyleTitled = 1;
+constexpr std::uint64_t kStyleFullSizeContentView = 1ULL << 15;
+
+// A full-size content view fills the frame, title bar strip included.
+double title_bar_height(std::uint64_t mask) {
+    return (mask & kStyleTitled) != 0 && (mask & kStyleFullSizeContentView) == 0 ? kTitleBar : 0;
+}
 
 std::map<Sel, const char*>& keys() {
     static std::map<Sel, const char*> table;
@@ -125,14 +131,9 @@ bool contains(Rect r, Point p) {
            p.y < r.origin.y + r.size.height;
 }
 
-Point origin_in_window(Id view) {
-    Point sum;
-    for (Id v = view; v != nullptr && S(v).superview != nullptr; v = S(v).superview) {
-        sum.x += S(v).frame.origin.x;
-        sum.y += S(v).frame.origin.y;
-    }
-    return sum;
-}
+bool is_flipped(Id view) { return view != nullptr && msg<signed char>(view, "isFlipped") != 0; }
+// A view whose y axis runs the other way from its superview's (the window's runs up) counts from the top.
+bool flips_from_super(Id view) { return is_flipped(view) != is_flipped(S(view).superview); }
 
 Id top_view(Id view) {
     while (S(view).superview != nullptr) view = S(view).superview;
@@ -288,13 +289,27 @@ void view_add_subview_positioned(Id self, Sel, Id sub, std::int64_t position, Id
 
 void view_remove(Id self, Sel) { view_detach(self); }
 
+// The top view sits at the window's origin.
 Point to_window(Id view, Point p) {
-    const Point o = origin_in_window(view);
-    return Point{p.x + o.x, p.y + o.y};
+    for (Id v = view; v != nullptr; v = S(v).superview) {
+        const Rect& f = S(v).frame;
+        if (flips_from_super(v)) p.y = f.size.height - p.y;
+        if (S(v).superview == nullptr) break;
+        p.x += f.origin.x;
+        p.y += f.origin.y;
+    }
+    return p;
 }
 Point from_window(Id view, Point p) {
-    const Point o = origin_in_window(view);
-    return Point{p.x - o.x, p.y - o.y};
+    if (view == nullptr) return p;
+    const Rect& f = S(view).frame;
+    if (S(view).superview != nullptr) {
+        p = from_window(S(view).superview, p);
+        p.x -= f.origin.x;
+        p.y -= f.origin.y;
+    }
+    if (flips_from_super(view)) p.y = f.size.height - p.y;
+    return p;
 }
 Point view_convert_point_from(Id self, Sel, Point p, Id from) {
     return from_window(self, from == nullptr ? p : to_window(from, p));
@@ -355,7 +370,8 @@ Id view_hit_test_message(Id self, Sel, Point p) {
     if (p.x < f.origin.x || p.y < f.origin.y || p.x >= f.origin.x + f.size.width || p.y >= f.origin.y + f.size.height) {
         return nullptr;
     }
-    const Point local{p.x - f.origin.x + s.bounds.origin.x, p.y - f.origin.y + s.bounds.origin.y};
+    const double y = flips_from_super(self) ? f.origin.y + f.size.height - p.y : p.y - f.origin.y;
+    const Point local{p.x - f.origin.x + s.bounds.origin.x, y + s.bounds.origin.y};
     const std::vector<Id> subviews = s.subviews;
     for (auto it = subviews.rbegin(); it != subviews.rend(); ++it) {
         if (Id hit = msg<Id, Point>(*it, "hitTest:", local)) return hit;
@@ -569,21 +585,24 @@ int layer_backend_window(Id layer) {
     Id window = view != nullptr ? S(view).window : nullptr;
     return window != nullptr ? S(window).backend_id : 0;
 }
+bool layer_place(Id layer, Rect& out) {
+    Id view = S(layer).layer_host;
+    if (view == nullptr || S(view).window == nullptr || view_hidden_or_ancestor(view, nullptr) != 0) return false;
+    // to_window takes points from the frame's corner, without the bounds origin.
+    const Size size = S(view).frame.size;
+    const Point a = to_window(view, {0, 0});
+    const Point b = to_window(view, {size.width, size.height});
+    // to_window counts up from the top view's bottom edge.
+    const double height = S(top_view(view)).frame.size.height;
+    out.origin = {std::min(a.x, b.x), height - std::max(a.y, b.y)};
+    out.size = {std::abs(b.x - a.x), std::abs(b.y - a.y)};
+    return out.size.width > 0 && out.size.height > 0;
+}
 Id main_window() { return g_main_window; }
 Id key_window() { return g_key_window; }
 const std::vector<Id>& open_windows() { return all_windows(); }
 bool any_window_visible() {
     return std::any_of(all_windows().begin(), all_windows().end(), [](Id window) { return S(window).visible; });
-}
-
-Id view_hit_test(Id view, Point p) {
-    const State& s = S(view);
-    for (auto it = s.subviews.rbegin(); it != s.subviews.rend(); ++it) {
-        const State& sub = S(*it);
-        if (number_prop(*it, "hidden") != 0 || !contains(sub.frame, p)) continue;
-        return view_hit_test(*it, Point{p.x - sub.frame.origin.x, p.y - sub.frame.origin.y});
-    }
-    return view;
 }
 
 std::vector<appkit::Display> screen_displays() {
@@ -615,11 +634,11 @@ Point window_to_screen(Id window, Point p) {
 namespace {
 
 Rect content_rect_for(Rect frame, std::uint64_t mask) {
-    if ((mask & kStyleTitled) != 0) frame.size.height -= kTitleBar;
+    frame.size.height -= title_bar_height(mask);
     return frame;
 }
 Rect frame_rect_for(Rect content, std::uint64_t mask) {
-    if ((mask & kStyleTitled) != 0) content.size.height += kTitleBar;
+    content.size.height += title_bar_height(mask);
     return content;
 }
 
@@ -643,8 +662,7 @@ namespace {
 void sync_backend(Id self) {
     const State& s = S(self);
     const Rect content = content_rect_for(s.frame, s.style_mask);
-    const double top = screen_height() - (s.frame.origin.y + s.frame.size.height) +
-                       ((s.style_mask & kStyleTitled) != 0 ? kTitleBar : 0);
+    const double top = screen_height() - (s.frame.origin.y + s.frame.size.height) + title_bar_height(s.style_mask);
     appkit_backend().set_frame(s.backend_id, static_cast<int>(content.origin.x), static_cast<int>(top),
                                static_cast<int>(content.size.width), static_cast<int>(content.size.height));
 }
@@ -1028,8 +1046,7 @@ double view_refresh_hz(Id view) {
 
 // Puts the content's top-left at backend point (x, y).
 void place_content_at(State& s, double x, double y) {
-    s.frame.origin =
-        Point{x, screen_height() - y - s.frame.size.height + ((s.style_mask & kStyleTitled) != 0 ? kTitleBar : 0)};
+    s.frame.origin = Point{x, screen_height() - y - s.frame.size.height + title_bar_height(s.style_mask)};
 }
 
 // SDL can move a window without a move event: on Wayland, fullscreen puts it at 0,0 and leaving puts it back.
@@ -1060,7 +1077,7 @@ void window_deliver(Id window, const appkit::RawEvent& event) {
     State& s = S(window);
     switch (event.kind) {
     case EventKind::kWindowResized: {
-        const double h = event.dy + ((s.style_mask & kStyleTitled) != 0 ? kTitleBar : 0);
+        const double h = event.dy + title_bar_height(s.style_mask);
         s.frame.origin.y += s.frame.size.height - h;
         s.frame.size = Size{event.dx, h};
         follow_backend_position(s);
