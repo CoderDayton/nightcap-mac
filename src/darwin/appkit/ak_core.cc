@@ -729,6 +729,9 @@ void window_set_content_size(Id self, Sel, Size size) {
 }
 Rect window_content_for_frame(Id, Sel, Rect frame, std::uint64_t mask) { return content_rect_for(frame, mask); }
 Rect window_frame_for_content(Id, Sel, Rect content, std::uint64_t mask) { return frame_rect_for(content, mask); }
+// The one-argument forms use the window's own style mask.
+Rect window_own_content_for_frame(Id self, Sel, Rect frame) { return content_rect_for(frame, S(self).style_mask); }
+Rect window_own_frame_for_content(Id self, Sel, Rect content) { return frame_rect_for(content, S(self).style_mask); }
 Rect window_class_content_for_frame(Class, Sel, Rect frame, std::uint64_t mask) {
     return content_rect_for(frame, mask);
 }
@@ -1236,8 +1239,8 @@ void define_core() {
         .method("setFrame:display:animate:", window_set_frame_animate)
         .method("setFrameOrigin:", window_set_origin)
         .method("setContentSize:", window_set_content_size)
-        .method("contentRectForFrameRect:", window_content_for_frame)
-        .method("frameRectForContentRect:", window_frame_for_content)
+        .method("contentRectForFrameRect:", window_own_content_for_frame)
+        .method("frameRectForContentRect:", window_own_frame_for_content)
         .method("contentRectForFrameRect:styleMask:", window_content_for_frame)
         .method("frameRectForContentRect:styleMask:", window_frame_for_content)
         .cmethod("contentRectForFrameRect:styleMask:", window_class_content_for_frame)
