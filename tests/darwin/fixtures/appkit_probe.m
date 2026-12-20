@@ -29,6 +29,16 @@ typedef struct {
 + (id)alloc;
 + (id)new;
 - (id)init;
+- (id)methodSignatureForSelector:(SEL)selector;
+@end
+
+@interface NSInvocation : NSObject
++ (id)invocationWithMethodSignature:(id)signature;
+- (void)setTarget:(id)target;
+- (void)setSelector:(SEL)selector;
+- (void)setArgument:(void*)value atIndex:(NSInteger)index;
+- (void)getReturnValue:(void*)value;
+- (void)invoke;
 @end
 
 @interface NSEvent : NSObject
@@ -195,6 +205,22 @@ int probe_setup(void) {
     [g_window setDelegate:[Watcher new]];
     [g_window makeKeyAndOrderFront:nil];
     return (int)[g_window windowNumber];
+}
+
+// Qt's backing store probes the window for a private method, then sets its argument by index.
+int probe_unimplemented_method_takes_arguments(void) {
+    SEL selector = @selector(_intersectBottomCornersWithRect:);
+    id signature = [g_window methodSignatureForSelector:selector];
+    if (signature == nil) return -1;
+    id invocation = [NSInvocation invocationWithMethodSignature:signature];
+    [invocation setTarget:g_window];
+    [invocation setSelector:selector];
+    NSRect rect = {{0, 0}, {400, 300}};
+    [invocation setArgument:&rect atIndex:2];
+    [invocation invoke];
+    NSRect overlap = {{0, 0}, {0, 0}};
+    [invocation getReturnValue:&overlap];
+    return overlap.origin.x == 0 && overlap.size.width == 0 ? 1 : 0;
 }
 
 int probe_pump(void) {

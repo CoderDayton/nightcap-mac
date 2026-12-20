@@ -88,6 +88,9 @@ TEST(DarwinConstants, ClientNotificationNamesAndErrorDomainsAreStrings) {
 }
 
 TEST_F(DarwinAppKit, TitledWindowsAddATitleBarToTheFrame) { EXPECT_EQ(call("_probe_frame_height"), 328); }
+TEST_F(DarwinAppKit, UnimplementedMethodsTakeTheirArguments) {
+    EXPECT_EQ(call("_probe_unimplemented_method_takes_arguments"), 1);
+}
 
 TEST_F(DarwinAppKit, DisplayLinksTickOnTheRunLoopUntilInvalidated) { EXPECT_EQ(call("_probe_display_link_ticks"), 1); }
 TEST_F(DarwinAppKit, DelayedPerformsRunOnTheLoopUnlessCancelled) { EXPECT_EQ(call("_probe_perform_after_delay"), 1); }

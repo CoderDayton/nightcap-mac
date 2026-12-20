@@ -111,7 +111,12 @@ Id fallback_signature(Id self, Sel, Sel selector) {
     static const Imp base = objc::find_imp(&objc::g_nsobject_class, objc::sel_register("methodSignatureForSelector:"));
     Id signature =
         reinterpret_cast<Id (*)(Id, Sel, Sel)>(base)(self, objc::sel_register("methodSignatureForSelector:"), selector);
-    return signature != nullptr ? signature : cmsg(g_classes.signature, "signatureWithObjCTypes:", "Q16@0:8");
+    if (signature != nullptr) return signature;
+    // One argument per colon: callers that probe a private method with this then set its arguments by index.
+    std::string types = "Q@:";
+    for (const char* c = selector; *c != '\0'; ++c)
+        if (*c == ':') types += 'Q';
+    return cmsg(g_classes.signature, "signatureWithObjCTypes:", types.c_str());
 }
 
 void fallback_forward(Id self, Sel, Id invocation) {
