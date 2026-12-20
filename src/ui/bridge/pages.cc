@@ -84,14 +84,16 @@ RecordList* BuildCards(const ConfigController& config, const settings::Page& pag
 }
 
 RecordList* BuildPages(const ConfigController& config, QObject* parent, bool app_icon, bool appimage) {
-    auto* pages = new RecordList({"pageId", "title", "subtitle", "glyph", "kind", "cards", "heading"}, parent);
+    // heading: the section, on its first page only; section: on every page.
+    auto* pages =
+        new RecordList({"pageId", "title", "subtitle", "glyph", "kind", "cards", "heading", "section"}, parent);
     std::string_view section;
     for (const settings::Page& page : settings::Layout()) {
         pages->Append(
             {ToQString(page.id), ToQString(page.title), ToQString(page.subtitle), ToQString(page.icon),
              page.kind == settings::PageKind::kFlags ? QStringLiteral("flags") : QStringLiteral("settings"),
              QVariant::fromValue(BuildCards(config, page, app_icon, appimage, pages)),
-             page.section != section ? ToQString(page.section) : QString()});
+             page.section != section ? ToQString(page.section) : QString(), ToQString(page.section)});
         section = page.section;
     }
     return pages;

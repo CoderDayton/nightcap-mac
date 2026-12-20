@@ -14,8 +14,6 @@
 #include <string>
 #include <system_error>
 
-#include "nightcap/platform/application.h"
-
 namespace nightcap::ui {
 namespace {
 
@@ -51,10 +49,6 @@ bool Known(const QString& id) {
     return false;
 }
 
-QString Source(const QString& id) { return QStringLiteral(":/qt/qml/Nightcap/app_icons/%1.svg").arg(id); }
-
-std::string FileName(const char* extension) { return std::string(platform::kApplicationId) + extension; }
-
 bool Save(const std::filesystem::path& path, const QByteArray& bytes) {
     std::error_code ignored;
     std::filesystem::create_directories(path.parent_path(), ignored);
@@ -76,14 +70,23 @@ std::filesystem::path SizeDir(const std::filesystem::path& root, int size) {
 }
 
 AppIconController::AppIconController(std::filesystem::path theme_root, std::filesystem::path choice_file,
-                                     QObject* parent)
-    : QObject(parent), theme_root_(std::move(theme_root)), choice_file_(std::move(choice_file)) {
+                                     std::string icon_name, QString default_source, QObject* parent)
+    : QObject(parent),
+      theme_root_(std::move(theme_root)),
+      choice_file_(std::move(choice_file)),
+      icon_name_(std::move(icon_name)),
+      default_source_(std::move(default_source)) {
     current_ = QLatin1String(kDefault);
     QFile saved(QString::fromStdString(choice_file_.string()));
     if (!saved.open(QIODevice::ReadOnly)) return;
     const QString id = QString::fromUtf8(saved.readAll()).trimmed();
     std::error_code missing;
     if (Known(id) && std::filesystem::exists(theme_root_ / "scalable/apps" / FileName(".svg"), missing)) current_ = id;
+}
+
+QString AppIconController::Source(const QString& id) const {
+    return id == QLatin1String(kDefault) ? default_source_
+                                         : QStringLiteral(":/qt/qml/Nightcap/app_icons/%1.svg").arg(id);
 }
 
 QString AppIconController::source() const { return QStringLiteral("qrc") + Source(current_); }

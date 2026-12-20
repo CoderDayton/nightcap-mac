@@ -107,10 +107,22 @@ void SearchIndex::setQuery(const QString& query) {
     if (query_ == query) return;
     query_ = query;
     emit queryChanged();
-    const QStringList words = query.toLower().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    Run();
+}
+
+void SearchIndex::setPages(const QList<int>& pages) {
+    if (pages_ == pages) return;
+    pages_ = pages;
+    emit pagesChanged();
+    Run();
+}
+
+void SearchIndex::Run() {
+    const QStringList words = query_.toLower().split(QLatin1Char(' '), Qt::SkipEmptyParts);
     std::vector<std::pair<int, const Entry*>> hits;
     if (!words.isEmpty()) {
         for (const Entry& entry : entries_) {
+            if (!pages_.isEmpty() && !pages_.contains(entry.page)) continue;
             if (const int score = Score(entry.title_lower, entry.text_lower, words); score > 0)
                 hits.emplace_back(score, &entry);
         }

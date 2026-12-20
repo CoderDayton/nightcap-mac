@@ -17,6 +17,8 @@ struct CommandLineOptions {
     LauncherPage launcher_page = LauncherPage::kHome;
     // --play: start the game even where a plain `nightcap` would open the launcher.
     bool play = false;
+    // --studio: start the installed Roblox Studio.
+    bool studio = false;
     WindowMode window_mode = WindowMode::kUnspecified;
     VrChoice vr = VrChoice::kUnspecified;
     std::string graphics_backend;
@@ -41,7 +43,7 @@ struct CommandLineParseResult {
 std::string CommandLineUsage();
 CommandLineParseResult ParseCommandLine(int argc, const char* const argv[]);
 bool ApplyCommandLineEnvironment(const CommandLineOptions& options, std::string* error);
-// True for a plain `nightcap` from the app menu: the installed client, no link and no game option. The
+// True for a plain `nightcap` from the app menu: no client chosen, no link and no game option. The
 // caller still checks launcher.open_game_directly.
 bool StartsInLauncher(const CommandLineOptions& options);
 void ScrubCommandLineLaunchArguments(const CommandLineOptions& options, int argc, char* argv[]);

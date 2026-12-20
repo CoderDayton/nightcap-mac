@@ -21,6 +21,10 @@ inline constexpr const char (&kApplicationId)[sizeof(kAppId)] = kAppId;
 // keeps SDL's own order, and a driver the user chose always wins.
 const char* PreferredVideoDrivers(const char* wayland_display, const char* chosen);
 
+// Before StartSdlApplication: Studio's windows carry its own app ID and icon,
+// so they group with the Studio entry.
+void UseStudioIdentity();
+
 Result<void> StartSdlApplication();
 void StopSdlApplication();
 

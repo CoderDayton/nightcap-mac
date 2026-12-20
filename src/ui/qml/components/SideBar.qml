@@ -8,7 +8,7 @@ import QtQuick.Layouts
 import QtQuick.Templates as T
 import org.kde.kirigami as Kirigami
 
-// Home, Servers and the settings pages down the side.
+// Home, Servers and the settings pages down the side; the Studio side has no Servers and only its own pages.
 Rectangle {
     id: bar
 
@@ -18,6 +18,10 @@ Rectangle {
     property int current: 0
     property bool pagesShown: true
     property bool compact: false
+    // "player" or "studio"; the list fades in again when it changes.
+    property string side: "player"
+    // The pageIds to list, each under its own section; empty lists every page.
+    property var only: []
     // The brand row's icon and the version under the name.
     property string iconSource: ""
     property string version: ""
@@ -32,6 +36,8 @@ Rectangle {
     signal serversRequested
     signal searchRequested
     signal aboutRequested
+
+    onSideChanged: sideFade.restart()
 
     implicitWidth: bar.compact ? Style.px(64) : Math.round(Math.max(Style.px(248), Math.min(Style.px(340), bar.room * 0.22)))
     // A touch lighter at the top, settling to the bar's own shade at the foot.
@@ -108,8 +114,11 @@ Rectangle {
 
                         Words {
                             Layout.fillWidth: true
-                            text: "Nightcap"
+                            text: bar.side === "studio" ? "Nightcap Studio" : "Nightcap"
                             font.pixelSize: Style.textTitle
+                            // Shrinks before it cuts "Nightcap Studio" short.
+                            fontSizeMode: Text.HorizontalFit
+                            minimumPixelSize: Style.textBody
                             font.weight: Font.Bold
                             elide: Text.ElideRight
                             Accessible.role: Accessible.Heading
@@ -289,6 +298,17 @@ Rectangle {
                 width: list.width
                 spacing: Style.unit
 
+                NumberAnimation {
+                    id: sideFade
+
+                    target: nav
+                    property: "opacity"
+                    from: 0
+                    to: 1
+                    duration: Style.normal
+                    easing.type: Easing.OutCubic
+                }
+
                 NavItem {
                     objectName: "homeNav"
                     Layout.fillWidth: true
@@ -300,6 +320,7 @@ Rectangle {
                 }
                 NavItem {
                     objectName: "serversNav"
+                    visible: bar.side === "player"
                     Layout.fillWidth: true
                     text: qsTr("Servers")
                     glyph: "servers"
@@ -314,20 +335,24 @@ Rectangle {
                     ColumnLayout {
                         id: entry
 
+                        required property string pageId
                         required property string title
                         required property string glyph
                         required property string heading
+                        required property string section
                         required property int index
+                        readonly property string shownHeading: bar.only.length === 0 ? entry.heading : entry.section
 
+                        visible: bar.only.length === 0 || bar.only.includes(entry.pageId)
                         Layout.fillWidth: true
                         spacing: Style.unit
 
                         Words {
-                            visible: !bar.compact && entry.heading !== ""
+                            visible: !bar.compact && entry.shownHeading !== ""
                             Layout.fillWidth: true
                             Layout.topMargin: Style.unit * 2
                             Layout.leftMargin: Style.unit * 3
-                            text: entry.heading
+                            text: entry.shownHeading
                             font.pixelSize: Style.textSmall
                             font.weight: Font.DemiBold
                             color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
@@ -335,7 +360,7 @@ Rectangle {
                             Accessible.role: Accessible.Heading
                         }
                         Rectangle {
-                            visible: bar.compact && entry.heading !== ""
+                            visible: bar.compact && entry.shownHeading !== ""
                             Layout.fillWidth: true
                             Layout.topMargin: Style.unit
                             Layout.bottomMargin: Style.unit

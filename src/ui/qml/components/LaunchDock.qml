@@ -5,15 +5,20 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
+import QtQuick.Templates as T
 import org.kde.kirigami as Kirigami
 
-// Across the bottom of every page: what Nightcap is doing, "Skip launcher", Play in VR and Play
-// (Restart while a change waits for one, Join game while a start waits for a Roblox update). Before there's a
-// Roblox, Home holds Download and the dock links it.
+// Across the bottom of every page: the app switch (which app, and what Nightcap is doing for it), "Skip launcher"
+// and Play (Restart while a change waits for one, Join game while a start waits for a Roblox update), or Launch on
+// the Studio side. Before there's a Roblox, Home holds Download and the dock links it.
 Rectangle {
     id: dock
 
     required property Backend backend
+    // "player" or "studio".
+    property string side: "player"
+    readonly property bool player: dock.side === "player"
+    readonly property StudioController studio: dock.backend.studio
     property bool narrow: false
     // Home shows the download's own meter, so the dock keeps only its line.
     property bool home: false
@@ -37,6 +42,7 @@ Rectangle {
         : dock.restart.error
     // What the dock reports, most pressing first; every line, the dot and the links follow from it.
     readonly property string status: dock.error !== "" ? "error"
+        : dock.downloading ? "downloading"
         : dock.launch.starting ? "starting"
         : dock.restart.restarting ? "restarting"
         : dock.running ? "running"
@@ -55,7 +61,8 @@ Rectangle {
     readonly property var view: {
         const roblox = dock.updates.newer, have = dock.updates.installedName, latest = dock.nightcap.latest
         switch (dock.status) {
-        case "error": return [dock.error, qsTr("Click to dismiss"), "bad"]
+        case "error": return [dock.error, "", "bad"]
+        case "downloading": return [dock.progressText, dock.updates.progress, "busy"]
         case "starting": return [qsTr("Starting Nightcap…"), "", "busy"]
         case "restarting": return [qsTr("Restarting Nightcap…"), "", "busy"]
         case "running":
@@ -73,21 +80,49 @@ Rectangle {
         case "nightcapRestart": return [qsTr("Nightcap %1 is installed").arg(latest), qsTr("Restart Nightcap to use it"), "warn"]
         case "nightcapInstalling": return [qsTr("Updating Nightcap…"), dock.nightcap.progress, "busy"]
         case "nightcapFailed":
-            return [dock.nightcap.newer ? qsTr("Nightcap %1 is out").arg(latest) : qsTr("Ready to play"),
+            return [dock.nightcap.newer ? qsTr("Nightcap %1 is out").arg(latest) : qsTr("Ready"),
                     qsTr("Nightcap update failed"), dock.nightcap.newer ? "warn" : "good"]
         case "nightcapNew": return [qsTr("Nightcap %1 is out").arg(latest), qsTr("You have %1").arg(dock.nightcap.version), "warn"]
-        default: return [qsTr("Ready to play"), dock.versions, "good"]
+        default: return [qsTr("Ready"), dock.versions, "good"]
         }
     }
-    readonly property string headline: dock.view[0]
-    readonly property string detail: dock.view[1]
-    readonly property string tone: dock.view[2]
-    readonly property string versions: dock.missing || !dock.updates.known
-        ? qsTr("Nightcap %1").arg(dock.nightcap.version)
-        : qsTr("Roblox %1 · Nightcap %2").arg(dock.updates.installedName).arg(dock.nightcap.version)
+    readonly property string progressText: dock.joining
+        ? (dock.updates.percent >= 0 ? qsTr("Updating Roblox, then joining… %1%").arg(dock.updates.percent)
+            : qsTr("Updating Roblox, then joining…"))
+        : dock.updates.percent >= 0 ? qsTr("Downloading Roblox… %1%").arg(dock.updates.percent)
+        : qsTr("Downloading Roblox…")
+    readonly property string studioError: dock.studio.installError !== "" ? dock.studio.installError
+        : dock.studio.launchError
+    readonly property bool studioMissing: dock.studio.known && dock.studio.installed === ""
+    readonly property bool canLaunch: dock.studio.installed !== "" && !dock.studio.starting && !dock.studio.installing
+    // Studio's [headline, second line, dot], as `view` is the game's.
+    readonly property var studioView: dock.studioError !== "" ? [dock.studioError, "", "bad"]
+        : dock.studio.installing ? [dock.studio.percent >= 0
+            ? qsTr("Installing Roblox Studio… %1%").arg(dock.studio.percent) : qsTr("Installing Roblox Studio…"), "", "busy"]
+        : dock.studio.starting ? [qsTr("Starting Roblox Studio…"), "", "busy"]
+        : !dock.studio.known ? [qsTr("Looking for Roblox Studio…"), "", "plain"]
+        : dock.studioMissing ? [qsTr("Not installed"), "", "plain"]
+        : [qsTr("Ready"), qsTr("Studio %1").arg(dock.short(dock.studio.installed)), "good"]
+    readonly property var shown: dock.player ? dock.view : dock.studioView
+    readonly property string tone: dock.shown[2]
+    readonly property bool failed: dock.player ? dock.error !== "" : dock.studioError !== ""
+    // Home and the sidebar carry Nightcap's version.
+    readonly property string versions: dock.missing || !dock.updates.known ? ""
+        : qsTr("Roblox %1").arg(dock.short(dock.updates.installedName))
 
     // The Update link asks for the Updates card.
     signal openUpdates()
+    signal sideRequested(string side)
+
+    // 0.751.0.7511598 as 0.751; Home has the full one.
+    function short(version: string): string {
+        return version.split(".").slice(0, 2).join(".")
+    }
+
+    // The switch and its menu sum a view up in one line.
+    function line(view: var): string {
+        return view[1] !== "" ? view[0] + " · " + view[1] : view[0]
+    }
 
     function toneColor(tone: string): color {
         return tone === "bad" ? Kirigami.Theme.negativeTextColor
@@ -98,6 +133,10 @@ Rectangle {
     }
 
     function dismiss() {
+        if (!dock.player) {
+            dock.studio.dismissErrors()
+            return
+        }
         dock.updates.dismissDownloadError()
         dock.launch.dismissError()
         dock.restart.dismissError()
@@ -108,6 +147,43 @@ Rectangle {
     Accessible.role: Accessible.ToolBar
     Accessible.name: qsTr("Play")
 
+    // A status dot in a soft halo.
+    component Dot: Item {
+        id: dot
+
+        property string tone: "plain"
+        property real size: Style.px(16)
+
+        implicitWidth: dot.size
+        implicitHeight: dot.size
+
+        Rectangle {
+            anchors.fill: parent
+            radius: width / 2
+            color: dock.toneColor(dot.tone)
+            opacity: dot.tone === "plain" ? 0 : 0.18
+
+            Behavior on color {
+                ColorAnimation {
+                    duration: Style.normal
+                }
+            }
+        }
+        Rectangle {
+            anchors.centerIn: parent
+            width: Math.round(dot.size / 2)
+            height: width
+            radius: width / 2
+            color: dock.toneColor(dot.tone)
+
+            Behavior on color {
+                ColorAnimation {
+                    duration: Style.normal
+                }
+            }
+        }
+    }
+
     Rectangle {
         width: parent.width
         height: 1
@@ -116,171 +192,161 @@ Rectangle {
 
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: Style.unit * 5
+        anchors.leftMargin: Style.unit * 3
         anchors.rightMargin: Style.unit * 4
-        spacing: Style.unit * 4
+        spacing: Style.unit * 3
 
-        RowLayout {
-            objectName: "dockStatus"
-            visible: !dock.downloading
+        // Which app the dock is for, and how it stands; opens the menu that switches app.
+        T.Button {
+            id: appSwitch
+
+            objectName: "appSwitch"
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            spacing: Style.unit * 2.5
+            Layout.maximumWidth: appSwitch.implicitWidth
+            implicitWidth: switchRow.implicitWidth + leftPadding + rightPadding
+            implicitHeight: Style.px(54)
+            leftPadding: Style.unit * 4
+            rightPadding: Style.unit * 4
+            hoverEnabled: true
+            Accessible.name: qsTr("%1: %2. Switch app").arg(appName.text).arg(statusLine.text)
+            onClicked: menu.opened ? menu.close() : menu.open()
 
-            // One dot for both apps, in a soft halo.
-            Item {
-                objectName: "dockDot"
-                Layout.alignment: Qt.AlignVCenter
-                implicitWidth: Style.px(16)
-                implicitHeight: Style.px(16)
-                Accessible.role: Accessible.Indicator
-                Accessible.name: dock.versions
+            contentItem: RowLayout {
+                id: switchRow
 
-                Rectangle {
-                    anchors.fill: parent
-                    radius: width / 2
-                    color: dock.toneColor(dock.tone)
-                    opacity: dock.tone === "plain" ? 0 : 0.18
+                spacing: Style.unit * 3
 
-                    Behavior on color {
-                        ColorAnimation {
-                            duration: Style.normal
-                        }
-                    }
+                Dot {
+                    objectName: "dockDot"
+                    Layout.alignment: Qt.AlignVCenter
+                    tone: dock.tone
+                    Accessible.role: Accessible.Indicator
+                    Accessible.name: dock.line(dock.shown)
                 }
-                Rectangle {
-                    anchors.centerIn: parent
-                    width: Style.px(8)
-                    height: width
-                    radius: width / 2
-                    color: dock.toneColor(dock.tone)
-
-                    Behavior on color {
-                        ColorAnimation {
-                            duration: Style.normal
-                        }
-                    }
-                }
-            }
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                spacing: 1
-
-                Words {
-                    objectName: "dockHeadline"
-                    Layout.fillWidth: true
-                    text: dock.headline
-                    elide: Text.ElideRight
-                    maximumLineCount: 1
-                    font.pixelSize: Style.textBody
-                    font.weight: Font.DemiBold
-                    color: dock.error !== "" ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
-                    Accessible.role: Accessible.StatusBar
-                    Accessible.name: dock.headline
-                }
-                RowLayout {
-                    visible: !dock.narrow && (dock.detail !== "" || downloadNow.visible || updateNightcap.visible)
+                ColumnLayout {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    spacing: Style.unit * 2
+                    spacing: 1
 
                     Words {
-                        objectName: "dockDetail"
-                        visible: text !== ""
-                        text: dock.detail
+                        id: appName
+
+                        objectName: "dockApp"
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        text: dock.player ? "Roblox" : "Roblox Studio"
+                        elide: Text.ElideRight
+                        maximumLineCount: 1
+                        font.pixelSize: Style.textBody
+                        font.weight: Font.DemiBold
+                    }
+                    Words {
+                        id: statusLine
+
+                        objectName: "dockHeadline"
+                        // Narrow, the line stays only for what needs you.
+                        visible: !dock.narrow || dock.tone !== "good"
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        text: dock.line(dock.shown)
                         elide: Text.ElideRight
                         maximumLineCount: 1
                         font.pixelSize: Style.textSmall
-                        color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
+                        color: dock.failed ? Kirigami.Theme.negativeTextColor : Qt.alpha(Kirigami.Theme.textColor, Style.muted)
+                        Accessible.role: Accessible.StatusBar
+                        Accessible.name: statusLine.text
                     }
-                    // Hover for why the Nightcap update failed.
-                    Rectangle {
-                        visible: dock.status === "nightcapFailed"
-                        implicitWidth: Style.px(15)
-                        implicitHeight: Style.px(15)
-                        radius: width / 2
-                        color: "transparent"
-                        border.width: 1
-                        border.color: Qt.alpha(Kirigami.Theme.textColor, whyHover.hovered ? 0.7 : Style.muted)
-                        QQC2.ToolTip.visible: whyHover.hovered
-                        QQC2.ToolTip.text: dock.nightcap.error
-                        QQC2.ToolTip.delay: 0
+                }
+                Glyph {
+                    Layout.alignment: Qt.AlignVCenter
+                    Layout.leftMargin: Style.unit
+                    name: "chevron"
+                    size: 14
+                    rotation: menu.opened ? 0 : 180
+                    color: Qt.alpha(Kirigami.Theme.textColor, appSwitch.hovered || menu.opened ? 0.95 : Style.muted)
+                }
+            }
 
-                        Words {
-                            anchors.centerIn: parent
-                            text: "?"
-                            font.pixelSize: Style.px(10)
-                            font.weight: Font.DemiBold
-                            color: parent.border.color
-                        }
-                        HoverHandler {
-                            id: whyHover
-                        }
-                    }
-                    LinkButton {
-                        id: downloadNow
+            background: Rectangle {
+                radius: Style.radius + 2
+                color: Qt.alpha(Kirigami.Theme.textColor, appSwitch.down ? Style.tint
+                    : appSwitch.hovered || menu.opened ? Style.hover : Style.fill)
+                border.width: appSwitch.visualFocus ? 2 : 1
+                border.color: appSwitch.visualFocus || menu.opened ? Kirigami.Theme.highlightColor
+                    : Qt.alpha(Kirigami.Theme.textColor, Style.hairline)
 
-                        objectName: "downloadNow"
-                        visible: ["missing", "tooOld", "robloxNew"].includes(dock.status)
-                        enabled: dock.updates.canDownload
-                        text: qsTr("Download")
-                        onClicked: dock.updates.download()
-                    }
-                    LinkButton {
-                        id: updateNightcap
-
-                        objectName: "updateNightcap"
-                        visible: dock.status === "nightcapNew"
-                                 || dock.status === "nightcapFailed" && dock.nightcap.newer
-                        text: qsTr("Update")
-                        onClicked: dock.openUpdates()
+                Behavior on color {
+                    ColorAnimation {
+                        duration: Style.fast
                     }
                 }
             }
 
-            TapHandler {
-                enabled: dock.error !== ""
-                onTapped: dock.dismiss()
+            HoverHandler {
+                cursorShape: Qt.PointingHandCursor
             }
         }
-        ColumnLayout {
-            objectName: "dockProgress"
-            visible: dock.downloading
-            Layout.fillWidth: true
-            Layout.maximumWidth: dock.narrow ? Style.px(220) : Style.px(360)
-            spacing: Style.unit * 1.5
 
-            Words {
-                Layout.fillWidth: true
-                text: dock.joining
-                    ? (dock.updates.percent >= 0 ? qsTr("Updating Roblox, then joining… %1%").arg(dock.updates.percent)
-                        : qsTr("Updating Roblox, then joining…"))
-                    : dock.updates.percent >= 0 ? qsTr("Downloading Roblox… %1%").arg(dock.updates.percent)
-                    : qsTr("Downloading Roblox…")
-                elide: Text.ElideRight
-                font.pixelSize: Style.textBody
-                font.weight: Font.DemiBold
+        RowLayout {
+            spacing: Style.unit * 2
+
+            // Hover for why the Nightcap update failed.
+            Rectangle {
+                visible: dock.player && dock.status === "nightcapFailed"
+                implicitWidth: Style.px(15)
+                implicitHeight: Style.px(15)
+                radius: width / 2
+                color: "transparent"
+                border.width: 1
+                border.color: Qt.alpha(Kirigami.Theme.textColor, whyHover.hovered ? 0.7 : Style.muted)
+                QQC2.ToolTip.visible: whyHover.hovered
+                QQC2.ToolTip.text: dock.nightcap.error
+                QQC2.ToolTip.delay: 0
+
+                Words {
+                    anchors.centerIn: parent
+                    text: "?"
+                    font.pixelSize: Style.px(10)
+                    font.weight: Font.DemiBold
+                    color: parent.border.color
+                }
+                HoverHandler {
+                    id: whyHover
+                }
             }
-            Meter {
-                objectName: "dockMeter"
-                visible: !dock.home
-                Layout.fillWidth: true
-                percent: dock.updates.percent
-                name: qsTr("Roblox download")
+            LinkButton {
+                objectName: "downloadNow"
+                visible: dock.player && ["missing", "tooOld", "robloxNew"].includes(dock.status)
+                enabled: dock.updates.canDownload
+                text: qsTr("Download")
+                onClicked: dock.updates.download()
             }
-            Words {
-                visible: !dock.home && !dock.narrow && dock.updates.progress !== ""
-                Layout.fillWidth: true
-                text: dock.updates.progress
-                elide: Text.ElideRight
-                maximumLineCount: 1
-                font.pixelSize: Style.textSmall
-                color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
+            LinkButton {
+                objectName: "updateNightcap"
+                visible: dock.player && (dock.status === "nightcapNew"
+                                         || dock.status === "nightcapFailed" && dock.nightcap.newer)
+                text: qsTr("Update")
+                onClicked: dock.openUpdates()
             }
+            LinkButton {
+                objectName: "dismissError"
+                visible: dock.failed
+                text: qsTr("Dismiss")
+                onClicked: dock.dismiss()
+            }
+        }
+
+        // The download's meter, where Home doesn't show its own.
+        Meter {
+            objectName: "dockMeter"
+            visible: dock.player && dock.downloading && !dock.home
+            Layout.fillWidth: true
+            Layout.maximumWidth: dock.narrow ? Style.px(120) : Style.px(240)
+            percent: dock.updates.percent
+            name: qsTr("Roblox download")
         }
         Item {
-            visible: dock.downloading
             Layout.fillWidth: true
         }
 
@@ -306,12 +372,14 @@ Rectangle {
             }
         }
         Rectangle {
+            visible: dock.skip !== null
             implicitWidth: 1
             implicitHeight: Style.px(30)
             color: Qt.alpha(Kirigami.Theme.textColor, 0.12)
         }
         DockButton {
             objectName: "play"
+            visible: dock.player
             Layout.preferredWidth: dock.restartable ? -1 : Style.px(dock.narrow ? 96 : 150)
             primary: true
             glyph: dock.restartable ? "reset" : "play"
@@ -327,6 +395,224 @@ Rectangle {
                     dock.backend.joinNow()
                 else if (dock.canPlay)
                     dock.launch.play()
+            }
+        }
+        DockButton {
+            objectName: "launchStudio"
+            visible: !dock.player
+            Layout.preferredWidth: Style.px(dock.narrow ? 96 : 150)
+            primary: true
+            glyph: "play"
+            text: qsTr("Launch")
+            blocked: dock.studioMissing ? qsTr("Install Roblox Studio first") : ""
+            enabled: dock.canLaunch
+            onClicked: dock.studio.launch()
+        }
+    }
+
+    // Both apps and how each stands; a pick switches the dock, Home and the sidebar to it.
+    QQC2.Popup {
+        id: menu
+
+        objectName: "appMenu"
+        // On the switch, so a press on it toggles the menu rather than closing and reopening it.
+        parent: appSwitch
+        x: 0
+        y: -menu.height - Style.unit * 2 - appSwitch.y
+        width: Math.min(Style.px(320), dock.width - Style.unit * 6)
+        padding: Style.unit * 2
+        topPadding: Style.unit * 3
+        modal: false
+        focus: true
+        closePolicy: QQC2.Popup.CloseOnEscape | QQC2.Popup.CloseOnPressOutsideParent
+
+        background: Rectangle {
+            radius: Style.radius + 4
+            color: Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.textColor, 0.07))
+            border.width: 1
+            border.color: Qt.alpha(Kirigami.Theme.textColor, 0.12)
+        }
+
+        enter: Transition {
+            NumberAnimation {
+                property: "opacity"
+                from: 0
+                to: 1
+                duration: Style.fast
+            }
+        }
+        exit: Transition {
+            NumberAnimation {
+                property: "opacity"
+                from: 1
+                to: 0
+                duration: Style.fast
+            }
+        }
+
+        contentItem: ColumnLayout {
+            spacing: Style.unit
+
+            Words {
+                Layout.leftMargin: Style.unit * 2
+                Layout.bottomMargin: Style.unit
+                text: qsTr("Switch app")
+                font.pixelSize: Style.textSmall
+                font.weight: Font.DemiBold
+                color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
+                Accessible.role: Accessible.Heading
+            }
+            Repeater {
+                model: [
+                    {id: "player", name: "Roblox", view: dock.view},
+                    {id: "studio", name: "Roblox Studio", view: dock.studioView}
+                ]
+
+                T.Button {
+                    id: app
+
+                    required property var modelData
+                    readonly property bool here: dock.side === app.modelData.id
+                    readonly property bool installable: app.modelData.id === "studio" && dock.studioMissing
+                        && !dock.studio.installing
+
+                    objectName: app.modelData.id === "player" ? "pickPlayer" : "pickStudio"
+                    Layout.fillWidth: true
+                    implicitHeight: Style.px(58)
+                    leftPadding: Style.unit * 2
+                    rightPadding: Style.unit * 3
+                    hoverEnabled: true
+                    Accessible.name: app.modelData.name
+                    Accessible.description: dock.line(app.modelData.view)
+                    onClicked: {
+                        dock.sideRequested(app.modelData.id)
+                        menu.close()
+                    }
+
+                    contentItem: RowLayout {
+                        spacing: Style.unit * 3
+
+                        Item {
+                            Layout.preferredWidth: Style.px(38)
+                            Layout.preferredHeight: Style.px(38)
+
+                            Image {
+                                anchors.fill: parent
+                                source: (app.modelData.id === "studio" ? dock.backend.studioIcon
+                                    : dock.backend.appIcon).source
+                                sourceSize: Qt.size(Style.px(38), Style.px(38))
+                                fillMode: Image.PreserveAspectFit
+                                smooth: true
+                                Accessible.ignored: true
+                            }
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            spacing: 2
+
+                            Words {
+                                Layout.fillWidth: true
+                                text: app.modelData.name
+                                elide: Text.ElideRight
+                                font.pixelSize: Style.textHeading
+                                font.weight: Font.DemiBold
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                spacing: Style.unit * 2
+
+                                Dot {
+                                    size: Style.px(10)
+                                    tone: app.modelData.view[2]
+                                }
+                                Words {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    text: dock.line(app.modelData.view)
+                                    elide: Text.ElideRight
+                                    maximumLineCount: 1
+                                    font.pixelSize: Style.textSmall
+                                    color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
+                                }
+                            }
+                        }
+                        Item {
+                            Layout.leftMargin: Style.unit * 3
+                            Layout.preferredWidth: installLink.visible ? installLink.implicitWidth : Style.px(16)
+                            Layout.fillHeight: true
+
+                            Glyph {
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: app.here
+                                name: "check"
+                                size: 16
+                                color: Style.accentInk
+                            }
+                            LinkButton {
+                                id: installLink
+
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: app.installable && !app.here
+                                enabled: dock.studio.canInstall
+                                text: qsTr("Install")
+                                onClicked: {
+                                    dock.studio.install()
+                                    dock.sideRequested("studio")
+                                    menu.close()
+                                }
+                            }
+                        }
+                    }
+
+                    background: Rectangle {
+                        radius: Style.radius + 2
+                        color: Qt.alpha(Kirigami.Theme.textColor, app.down ? Style.tint
+                            : app.hovered ? Style.hover : app.here ? Style.fill : 0)
+                        border.width: app.visualFocus ? 2 : 0
+                        border.color: Kirigami.Theme.highlightColor
+                    }
+
+                    HoverHandler {
+                        cursorShape: Qt.PointingHandCursor
+                    }
+                }
+            }
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.topMargin: Style.unit
+                Layout.bottomMargin: Style.unit
+                implicitHeight: 1
+                color: Qt.alpha(Kirigami.Theme.textColor, 0.1)
+            }
+            RowLayout {
+                Layout.leftMargin: Style.unit * 2
+                Layout.rightMargin: Style.unit * 2
+                Layout.bottomMargin: Style.unit
+                spacing: Style.unit * 2
+
+                Keycap {
+                    text: qsTr("Ctrl 1")
+                }
+                Words {
+                    text: "Roblox"
+                    font.pixelSize: Style.textSmall
+                    color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
+                }
+                Item {
+                    Layout.fillWidth: true
+                }
+                Keycap {
+                    text: qsTr("Ctrl 2")
+                }
+                Words {
+                    text: "Roblox Studio"
+                    font.pixelSize: Style.textSmall
+                    color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
+                }
             }
         }
     }

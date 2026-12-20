@@ -268,6 +268,10 @@ bool ShootSettings(const QString& out, const QString& theme) {
         }
         QMetaObject::invokeMethod(window, "show", Q_ARG(QString, QString()));
         themes->chooseAccent(QString());
+        backend.setSide(QStringLiteral("studio"));
+        // Here, not with the other Studio shots: only this window follows palette changes.
+        ok = !shoot(QStringLiteral("studio-accent")).isNull() && ok;
+        backend.setSide(QStringLiteral("player"));
         window->setProperty("page", 0);
     }
     return ShootPopups(backend, window, out, theme) && ok;
@@ -387,6 +391,48 @@ bool ShootLauncher(const QString& out, const QString& theme) {
                 Save(window,
                      QStringLiteral("%1/%2-%3x%4-%5.png").arg(out, theme).arg(size.width).arg(size.height).arg(view)) &&
                 ok;
+        }
+    }
+    // The Studio side: not installed, its app menu open, then installed.
+    {
+        QObject* menu = window->findChild<QObject*>(QStringLiteral("appMenu"));
+        const auto studio_shot = [&](const char* name) {
+            for (const Size& size : {kSizes[0], kSizes[1]}) {
+                window->resize(size.width, size.height);
+                Settle(&backend);
+                QTest::qWait(400);
+                ok = Save(window, QStringLiteral("%1/%2-%3x%4-%5.png")
+                                      .arg(out, theme)
+                                      .arg(size.width)
+                                      .arg(size.height)
+                                      .arg(QString::fromLatin1(name))) &&
+                     ok;
+            }
+        };
+        window->setProperty("view", QStringLiteral("home"));
+        backend.setSide(QStringLiteral("studio"));
+        studio_shot("studio-missing");
+        if (menu == nullptr) {
+            std::fprintf(stderr, "[shots] no app menu\n");
+            ok = false;
+        } else {
+            QMetaObject::invokeMethod(menu, "open");
+            studio_shot("studio-menu");
+            QMetaObject::invokeMethod(menu, "close");
+        }
+        test_support::WriteFile(root / "data" / "studio" / "current.json",
+                                R"({"version_name":"0.751.0.7511598","client_version":"version-f8"})");
+        backend.studio()->load();
+        studio_shot("studio-ready");
+        QMetaObject::invokeMethod(window, "reveal", Q_ARG(int, PageIndex(backend, QStringLiteral("system"))),
+                                  Q_ARG(QString, QStringLiteral("app_icon")), Q_ARG(QString, QString()));
+        studio_shot("studio-system");
+        QMetaObject::invokeMethod(window, "show", Q_ARG(QString, QStringLiteral("home")));
+        backend.setSide(QStringLiteral("player"));
+        if (menu != nullptr) {
+            QMetaObject::invokeMethod(menu, "open");
+            studio_shot("player-menu");
+            QMetaObject::invokeMethod(menu, "close");
         }
     }
     SettingItem* title_bar = backend.config()->item(QStringLiteral("launcher.system_title_bar"));

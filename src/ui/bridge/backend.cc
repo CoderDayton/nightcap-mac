@@ -7,6 +7,8 @@
 #include "bridge/value_convert.h"
 
 #include <QCoreApplication>
+#include <QFile>
+#include <QSaveFile>
 #include <QTimer>
 
 #include <unistd.h>
@@ -17,6 +19,7 @@
 #include <utility>
 
 #include "nightcap/config/load.h"
+#include "nightcap/identity.h"
 #include "nightcap/instance/instance_lock.h"
 #include "nightcap/instance/running_game.h"
 #include "nightcap/instance/spawn.h"
@@ -81,6 +84,10 @@ BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& envir
     if (options.appimage) {
         options.app_menu_entry = menu.entry;
         options.appimage_icon = desktop::appimage_icon(environment);
+        options.studio_menu_entry = menu.studio_entry;
+        if (!options.appimage_icon.empty()) {
+            options.appimage_studio_icon = options.appimage_icon.parent_path() / (std::string(kStudioId) + ".svg");
+        }
     }
     // The desktop never reads the Flatpak's own mimeapps.list, only its own once kFlatpakLinksGrant shares it.
     if (environment.HasNonEmpty("FLATPAK_ID")) {
@@ -140,12 +147,17 @@ Backend::Backend(BackendOptions options, QObject* parent)
                                                       &network_worker_, this)),
       restart_(new RestartController(settings::RunningNightcap(options_.running), &worker_, this)),
       launch_(new LaunchController(options_.game_program, this)),
+      studio_(
+          new StudioController(options_.data_root / "studio", options_.updater, options_.game_program, &worker_, this)),
       servers_(
           new ServersController(options_.server_history, options_.config.config_file, launch_, options_.online, this)),
       search_(new SearchIndex(this, options_.appimage)),
       presence_(new PresencePreview(config_, this)),
       app_(new AppInfo(options_.logs_root, desktop_, &worker_, this)),
-      app_icon_(new AppIconController(options_.icon_theme_root, options_.data_root / "app-icon", this)),
+      app_icon_(new AppIconController(options_.icon_theme_root, options_.data_root / "app-icon", kAppId,
+                                      QStringLiteral(":/qt/qml/Nightcap/app_icons/midnight.svg"), this)),
+      studio_icon_(new AppIconController(options_.icon_theme_root, options_.data_root / "studio-app-icon", kStudioId,
+                                         QStringLiteral(":/qt/qml/Nightcap/studio_logo.svg"), this)),
       links_(new LinksController(options_.links, this)),
       launch_options_(new LaunchOptionsController(this)),
       theme_(new ThemeController(config_, QString::fromStdString(options_.accent_override),
@@ -153,6 +165,7 @@ Backend::Backend(BackendOptions options, QObject* parent)
       background_(new BackgroundController(config_, this)),
       pending_join_(options_.pending_join) {
     app_icon_->KeepDefaultFor(options_.app_menu_entry, options_.appimage_icon);
+    studio_icon_->KeepDefaultFor(options_.studio_menu_entry, options_.appimage_studio_icon);
     servers_->set_thumbnail_dir(options_.thumbnails);
     servers_->set_sign_in_file(options_.sign_in_file);
     // What the Servers page's join field checks, asked again once a share link resolves.
@@ -174,6 +187,7 @@ Backend::Backend(BackendOptions options, QObject* parent)
     connect(desktop_, &Desktop::failed, this, &Backend::say);
     DesktopBlur::OnAvailabilityChange(this, [this] { RecheckBlur(); });
     connect(app_icon_, &AppIconController::applied, this, &Backend::say);
+    connect(studio_icon_, &AppIconController::applied, this, &Backend::say);
     // The game can take a while to answer (it may update the client first):
     // look every 2 s until it shows up, so Play can't start a second copy.
     auto* watch = new QTimer(this);
@@ -203,7 +217,16 @@ Backend::Backend(BackendOptions options, QObject* parent)
             updates_->load();
             if (!updates_->downloading()) updates_->Assess(false);
         });
+        // The folder itself too, so a Studio installed after the launcher opened is seen.
+        auto* studio_watch =
+            new FileWatch({options_.data_root / "studio", options_.data_root / "studio" / "current.json"}, this);
+        connect(studio_watch, &FileWatch::changed, studio_, &StudioController::load);
     }
+    if (QFile saved(QString::fromStdString((options_.data_root / "launcher-side").string()));
+        saved.open(QIODevice::ReadOnly) && saved.readAll().trimmed() == "studio") {
+        side_ = QStringLiteral("studio");
+    }
+    theme_->SetStudio(side_ == QLatin1String("studio"));
     connect(updates_, &UpdatesController::assessed, this, [this] {
         JoinIfReady();
         AutoUpdate();
@@ -255,6 +278,7 @@ void Backend::start() {
     restart_->probe();
     fflags_->load();
     updates_->load();
+    studio_->load();
     // Every launcher start asks Roblox and GitHub; the toggles only decide whether an update installs by itself.
     if (options_.online) updates_->Assess(true);
     nightcap_updates_->load();
@@ -312,6 +336,18 @@ void Backend::JoinIfReady() {
         return;
     }
     joinNow();
+}
+
+void Backend::setSide(const QString& side) {
+    if (side == side_ || (side != QLatin1String("player") && side != QLatin1String("studio"))) return;
+    side_ = side;
+    theme_->SetStudio(side_ == QLatin1String("studio"));
+    emit sideChanged();
+    std::error_code ignored;
+    std::filesystem::create_directories(options_.data_root, ignored);
+    QSaveFile file(QString::fromStdString((options_.data_root / "launcher-side").string()));
+    if (!file.open(QIODevice::WriteOnly) || file.write(side.toUtf8()) != side.size() || !file.commit())
+        std::fprintf(stderr, "[launcher] cannot save the launcher side\n");
 }
 
 void Backend::joinNow() {

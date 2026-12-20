@@ -70,6 +70,26 @@ TEST_F(AccentTest, TheThemesOwnAccentIsTheDefaultAndSwatchesAreOffered) {
     }
 }
 
+TEST_F(AccentTest, StudiosSideHasTheBlueUntilAnAccentIsPicked) {
+    ThemeController& theme = Open("version: 1\n");
+    theme.FollowWithColors();
+    theme.SetStudio(true);
+    EXPECT_EQ(theme.themeAccent(), kStudioAccent);
+    EXPECT_EQ(QGuiApplication::palette().color(QPalette::Highlight), kStudioAccent);
+    EXPECT_EQ(theme.themes().front().toMap().value(QStringLiteral("accent")).value<QColor>(), kStudioAccent);
+    ASSERT_TRUE(theme.chooseAccent(QStringLiteral("#e0a030")));
+    EXPECT_EQ(QGuiApplication::palette().color(QPalette::Highlight), QColor(0xe0, 0xa0, 0x30));
+    ASSERT_TRUE(theme.chooseAccent(QString()));
+    // Desktop colors at a stock blue: the violet that stands in for it turns blue too.
+    ASSERT_EQ(DesktopPalette().color(QPalette::Highlight), kNightcapAccent);
+    SettingItem* colors = backend_->config()->item(QStringLiteral("launcher.desktop_colors"));
+    ASSERT_TRUE(colors->set(true));
+    EXPECT_EQ(QGuiApplication::palette().color(QPalette::Highlight), kStudioAccent);
+    ASSERT_TRUE(colors->set(false));
+    theme.SetStudio(false);
+    EXPECT_EQ(QGuiApplication::palette().color(QPalette::Highlight), kNightcapAccent);
+}
+
 TEST_F(AccentTest, ChoosingAnAccentSavesItAndColorsTheLauncherWithReadableText) {
     ThemeController& theme = Open("version: 1\n");
     theme.FollowWithColors();

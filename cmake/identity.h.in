@@ -11,5 +11,10 @@ inline constexpr char kAppId[] = "@NIGHTCAP_APP_ID@";
 inline constexpr char kAppName[] = "@NIGHTCAP_APP_NAME@";
 inline constexpr char kAppGenericName[] = "@NIGHTCAP_APP_GENERIC_NAME@";
 inline constexpr char kAppComment[] = "@NIGHTCAP_APP_COMMENT@";
+// Studio's desktop entry, icon and window class.
+inline constexpr char kStudioId[] = "@NIGHTCAP_STUDIO_ID@";
+inline constexpr char kStudioName[] = "@NIGHTCAP_STUDIO_NAME@";
+inline constexpr char kStudioGenericName[] = "@NIGHTCAP_STUDIO_GENERIC_NAME@";
+inline constexpr char kStudioComment[] = "@NIGHTCAP_STUDIO_COMMENT@";
 
 }

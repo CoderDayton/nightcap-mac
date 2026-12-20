@@ -68,6 +68,8 @@ public:
     // Gives the application the launcher's colors now and whenever they change. Only the launcher window asks
     // for this; headless users of the backend leave the application's palette alone.
     void FollowWithColors();
+    // Studio's side has the blue in place of the violet while no accent is picked.
+    void SetStudio(bool studio);
 
 signals:
     void changed();
@@ -103,6 +105,7 @@ private:
     bool own_colors_ = true;
     QString problem_;
     bool colors_ = false;
+    bool studio_ = false;
 };
 
 }

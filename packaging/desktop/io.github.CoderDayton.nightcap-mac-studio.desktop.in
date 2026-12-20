@@ -1,0 +1,19 @@
+[Desktop Entry]
+Type=Application
+Name=@NIGHTCAP_STUDIO_NAME@
+GenericName=@NIGHTCAP_STUDIO_GENERIC_NAME@
+Comment=@NIGHTCAP_STUDIO_COMMENT@
+Icon=@NIGHTCAP_STUDIO_ID@
+Exec=nightcap --studio
+Terminal=false
+Categories=Development;
+StartupWMClass=@NIGHTCAP_STUDIO_ID@
+Actions=launcher;settings;
+
+[Desktop Action launcher]
+Name=Open Launcher
+Exec=nightcap --launcher
+
+[Desktop Action settings]
+Name=Settings
+Exec=nightcap --settings

@@ -9,10 +9,17 @@ set(NIGHTCAP_APP_NAME "Nightcap")
 set(NIGHTCAP_APP_GENERIC_NAME "Roblox Player (Mac client)")
 set(NIGHTCAP_APP_COMMENT "Play Roblox on Linux through Roblox's macOS client")
 
+set(NIGHTCAP_STUDIO_ID "${NIGHTCAP_APP_ID}-studio")
+set(NIGHTCAP_STUDIO_NAME "Nightcap Studio")
+set(NIGHTCAP_STUDIO_GENERIC_NAME "Roblox Studio (Mac client)")
+set(NIGHTCAP_STUDIO_COMMENT "Run Roblox Studio on Linux through Roblox's macOS client")
+
 set(NIGHTCAP_IDENTITY_DIR "${PROJECT_BINARY_DIR}/generated/identity")
 configure_file(cmake/identity.h.in "${NIGHTCAP_IDENTITY_DIR}/nightcap/identity.h" @ONLY)
 configure_file("packaging/desktop/${NIGHTCAP_APP_ID}.desktop.in" "${NIGHTCAP_IDENTITY_DIR}/${NIGHTCAP_APP_ID}.desktop"
                @ONLY)
+configure_file("packaging/desktop/${NIGHTCAP_STUDIO_ID}.desktop.in"
+               "${NIGHTCAP_IDENTITY_DIR}/${NIGHTCAP_STUDIO_ID}.desktop" @ONLY)
 configure_file("packaging/desktop/${NIGHTCAP_APP_ID}.metainfo.xml.in"
                "${NIGHTCAP_IDENTITY_DIR}/${NIGHTCAP_APP_ID}.metainfo.xml" @ONLY)
 include_directories("${NIGHTCAP_IDENTITY_DIR}")

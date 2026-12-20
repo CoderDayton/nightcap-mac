@@ -17,6 +17,7 @@ namespace nightcap::desktop {
 
 // Packages install their own entry; an AppImage has none until it adds this.
 inline constexpr char kAppMenuEntryName[] = "io.github.CoderDayton.nightcap-mac.appimage.desktop";
+inline constexpr char kStudioMenuEntryName[] = "io.github.CoderDayton.nightcap-mac-studio.appimage.desktop";
 
 struct AppMenuPlaces {
     std::filesystem::path entry;
@@ -24,6 +25,10 @@ struct AppMenuPlaces {
     std::filesystem::path icon;
     std::filesystem::path icon_choice;
     std::filesystem::path asked;
+    // Studio's entry, added and removed with the Player's; none while `studio_entry` is empty.
+    std::filesystem::path studio_entry;
+    std::filesystem::path studio_icon;
+    std::filesystem::path studio_icon_choice;
     std::vector<std::filesystem::path> package_entries;
     // Where desktops look up the default app for a link, in the spec's order.
     std::vector<std::filesystem::path> link_defaults;
@@ -39,8 +44,8 @@ std::filesystem::path running_appimage(const runtime::Environment& environment);
 std::filesystem::path appimage_icon(const runtime::Environment& environment);
 
 // Fails for a path a desktop entry can't hold (a line break or other control
-// character).
-Result<std::string> app_menu_entry(const std::filesystem::path& appimage);
+// character). `studio` writes the entry that starts Roblox Studio.
+Result<std::string> app_menu_entry(const std::filesystem::path& appimage, bool studio = false);
 
 bool should_ask_for_app_menu(const AppMenuPlaces& places, const std::filesystem::path& appimage, bool wanted);
 Result<void> note_app_menu_asked(const AppMenuPlaces& places);
@@ -55,6 +60,7 @@ struct AppMenuUpdate {
     std::vector<std::string> warnings;
 };
 
+// Studio's icon is read from beside `icon_source`.
 Result<AppMenuUpdate> update_app_menu(const AppMenuPlaces& places, const std::filesystem::path& appimage,
                                       const std::filesystem::path& icon_source, bool wanted);
 

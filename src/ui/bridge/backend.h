@@ -42,6 +42,7 @@
 #include "bridge/servers_controller.h"
 #include "bridge/theme_controller.h"
 #include "bridge/storage_controller.h"
+#include "bridge/studio_controller.h"
 #include "bridge/updates_controller.h"
 #include "bridge/worker.h"
 #include "nightcap/runtime/env.h"
@@ -86,6 +87,8 @@ struct BackendOptions {
     bool appimage = false;
     std::filesystem::path app_menu_entry;
     std::filesystem::path appimage_icon;
+    std::filesystem::path studio_menu_entry;
+    std::filesystem::path appimage_studio_icon;
     LinkPlaces links;
     std::optional<std::filesystem::path> updater;
     std::optional<instance::InstanceDir> running;
@@ -124,11 +127,15 @@ class Backend : public QObject {
     Q_PROPERTY(nightcap::ui::NightcapUpdatesController* nightcapUpdates READ nightcapUpdates CONSTANT)
     Q_PROPERTY(nightcap::ui::RestartController* restart READ restart CONSTANT)
     Q_PROPERTY(nightcap::ui::LaunchController* launch READ launch CONSTANT)
+    Q_PROPERTY(nightcap::ui::StudioController* studio READ studio CONSTANT)
+    // "player" or "studio": which app the launcher shows, kept across starts.
+    Q_PROPERTY(QString side READ side WRITE setSide NOTIFY sideChanged)
     Q_PROPERTY(nightcap::ui::ServersController* servers READ servers CONSTANT)
     Q_PROPERTY(nightcap::ui::SearchIndex* search READ search CONSTANT)
     Q_PROPERTY(nightcap::ui::PresencePreview* presence READ presence CONSTANT)
     Q_PROPERTY(nightcap::ui::AppInfo* app READ app CONSTANT)
     Q_PROPERTY(nightcap::ui::AppIconController* appIcon READ appIcon CONSTANT)
+    Q_PROPERTY(nightcap::ui::AppIconController* studioIcon READ studioIcon CONSTANT)
     Q_PROPERTY(nightcap::ui::LinksController* links READ links CONSTANT)
     Q_PROPERTY(nightcap::ui::LaunchOptionsController* launchOptions READ launchOptions CONSTANT)
     Q_PROPERTY(nightcap::ui::ThemeController* theme READ theme CONSTANT)
@@ -161,11 +168,15 @@ public:
     NightcapUpdatesController* nightcapUpdates() const { return nightcap_updates_; }
     RestartController* restart() const { return restart_; }
     LaunchController* launch() const { return launch_; }
+    StudioController* studio() const { return studio_; }
+    QString side() const { return side_; }
+    void setSide(const QString& side);
     ServersController* servers() const { return servers_; }
     SearchIndex* search() const { return search_; }
     PresencePreview* presence() const { return presence_; }
     AppInfo* app() const { return app_; }
     AppIconController* appIcon() const { return app_icon_; }
+    AppIconController* studioIcon() const { return studio_icon_; }
     LinksController* links() const { return links_; }
     LaunchOptionsController* launchOptions() const { return launch_options_; }
     ThemeController* theme() const { return theme_; }
@@ -207,6 +218,7 @@ signals:
     void statusChanged();
     void desktopBlurChanged();
     void joinChanged();
+    void sideChanged();
     void robloxWaitsChanged();
     void clearCacheRequested();
     // The game window showed after Play: "keep", "minimize" or "close", from launcher.after_play.
@@ -245,11 +257,14 @@ private:
     NightcapUpdatesController* nightcap_updates_;
     RestartController* restart_;
     LaunchController* launch_;
+    StudioController* studio_;
+    QString side_ = QStringLiteral("player");
     ServersController* servers_;
     SearchIndex* search_;
     PresencePreview* presence_;
     AppInfo* app_;
     AppIconController* app_icon_;
+    AppIconController* studio_icon_;
     LinksController* links_;
     LaunchOptionsController* launch_options_;
     ThemeController* theme_;

@@ -84,6 +84,12 @@ Result<void> remove_entry(const AppMenuPlaces& places) {
         NIGHTCAP_TRY_VOID(remove_file(places.icon));
         touch_theme(places.icon);
     }
+    if (places.studio_entry.empty()) return {};
+    NIGHTCAP_TRY_VOID(remove_file(places.studio_entry));
+    if (!present(places.studio_icon_choice)) {
+        NIGHTCAP_TRY_VOID(remove_file(places.studio_icon));
+        touch_theme(places.studio_icon);
+    }
     return {};
 }
 
@@ -106,6 +112,9 @@ AppMenuPlaces app_menu_places(const runtime::Environment& environment, const run
     places.icon = home / "icons/hicolor/scalable/apps" / (id + ".svg");
     places.icon_choice = paths.data_root() / "app-icon";
     places.asked = paths.state_root() / "app-menu-asked";
+    places.studio_entry = home / "applications" / kStudioMenuEntryName;
+    places.studio_icon = home / "icons/hicolor/scalable/apps" / (std::string(kStudioId) + ".svg");
+    places.studio_icon_choice = paths.data_root() / "studio-app-icon";
     places.package_entries.push_back(home / "applications" / (id + ".desktop"));
     places.application_dirs.push_back(home / "applications");
     // The AppImage puts its own folders on the XDG lists; those aren't installed.
@@ -165,7 +174,7 @@ fs::path appimage_icon(const runtime::Environment& environment) {
     return {};
 }
 
-Result<std::string> app_menu_entry(const fs::path& appimage) {
+Result<std::string> app_menu_entry(const fs::path& appimage, bool studio) {
     const std::string path = appimage.string();
     for (const char c : path) {
         if (static_cast<unsigned char>(c) < 0x20 || c == 0x7f) {
@@ -175,32 +184,18 @@ Result<std::string> app_menu_entry(const fs::path& appimage) {
     const std::string exec = exec_argument(path);
     std::string tryexec;
     for (const char c : path) tryexec += c == '\\' ? std::string("\\\\") : std::string(1, c);
-    const std::string id = platform::kApplicationId;
+    const std::string id = studio ? kStudioId : platform::kApplicationId;
+    const std::string head = studio ? std::string("Name=") + kStudioName + "\nGenericName=" + kStudioGenericName +
+                                          "\nComment=" + kStudioComment + "\n"
+                                    : std::string("Name=") + kAppName + "\nGenericName=" + kAppGenericName +
+                                          "\nComment=" + kAppComment + "\n";
+    const std::string start = studio ? "Exec=" + exec + " --studio\nTerminal=false\nCategories=Development;\n"
+                                     : "Exec=" + exec +
+                                           " %u\nTerminal=false\nCategories=Game;\n"
+                                           "MimeType=x-scheme-handler/roblox-player;x-scheme-handler/roblox;\n";
     return "[Desktop Entry]\n"
-           "Type=Application\n"
-           "Name=" +
-           std::string(kAppName) +
-           "\n"
-           "GenericName=" +
-           kAppGenericName +
-           "\n"
-           "Comment=" +
-           kAppComment +
-           "\n"
-           "Icon=" +
-           id +
-           "\n"
-           "TryExec=" +
-           tryexec +
-           "\n"
-           "Exec=" +
-           exec +
-           " %u\n"
-           "Terminal=false\n"
-           "Categories=Game;\n"
-           "MimeType=x-scheme-handler/roblox-player;x-scheme-handler/roblox;\n"
-           "StartupWMClass=" +
-           id +
+           "Type=Application\n" +
+           head + "Icon=" + id + "\nTryExec=" + tryexec + "\n" + start + "StartupWMClass=" + id +
            "\n"
            "Actions=launcher;settings;\n" +
            std::string(kTargetKey) + path +
@@ -231,7 +226,9 @@ Result<void> note_app_menu_asked(const AppMenuPlaces& places) { return write_fil
 Result<AppMenuUpdate> update_app_menu(const AppMenuPlaces& places, const fs::path& appimage,
                                       const fs::path& icon_source, bool wanted) {
     AppMenuUpdate update;
-    const fs::path target = target_of(places.entry);
+    // Studio's entry alone, its Player entry deleted by hand, still names the AppImage to clean up after.
+    fs::path target = target_of(places.entry);
+    if (target.empty() && !places.studio_entry.empty()) target = target_of(places.studio_entry);
     const bool ours = !target.empty();
     const bool packaged = std::ranges::any_of(places.package_entries, present);
     // A package's own entry makes this one a duplicate. Outside an AppImage the
@@ -243,13 +240,23 @@ Result<AppMenuUpdate> update_app_menu(const AppMenuPlaces& places, const fs::pat
         return update;
     }
     if (appimage.empty() || !wanted || packaged) return update;
-    NIGHTCAP_TRY(contents, app_menu_entry(appimage));
-    if (const auto icon = copy_icon(icon_source, places.icon); !icon) update.warnings.push_back(icon.error().message);
-    const runtime::TextRead current = runtime::ReadTextFile(places.entry, true, kEntryLimit);
-    if (!current || current.missing || current.text != contents) {
-        NIGHTCAP_TRY_VOID(write_file(places.entry, contents));
-        update.change = ours ? AppMenuChange::kUpdated : AppMenuChange::kAdded;
+    const auto write_entry = [&](const fs::path& entry, const fs::path& source, const fs::path& icon,
+                                 bool studio) -> Result<bool> {
+        NIGHTCAP_TRY(contents, app_menu_entry(appimage, studio));
+        if (const auto copied = copy_icon(source, icon); !copied) update.warnings.push_back(copied.error().message);
+        const runtime::TextRead current = runtime::ReadTextFile(entry, true, kEntryLimit);
+        if (current && !current.missing && current.text == contents) return false;
+        NIGHTCAP_TRY_VOID(write_file(entry, contents));
+        return true;
+    };
+    NIGHTCAP_TRY(wrote, write_entry(places.entry, icon_source, places.icon, false));
+    if (!places.studio_entry.empty()) {
+        const fs::path studio_source =
+            icon_source.empty() ? fs::path() : icon_source.parent_path() / (std::string(kStudioId) + ".svg");
+        NIGHTCAP_TRY(wrote_studio, write_entry(places.studio_entry, studio_source, places.studio_icon, true));
+        wrote = wrote || wrote_studio;
     }
+    if (wrote) update.change = ours ? AppMenuChange::kUpdated : AppMenuChange::kAdded;
     const auto took = take_roblox_links(places.link_defaults, places.user_link_defaults, kAppMenuEntryName);
     if (took) {
         update.took_links = *took;

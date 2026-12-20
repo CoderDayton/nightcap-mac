@@ -76,6 +76,8 @@ CommandLineParseResult ParseCommandLine(int argc, const char* const argv[]) {
             (argument == "--add-to-app-menu" ? options.add_to_app_menu : options.open_roblox_links) = true;
         } else if (argument == "--play") {
             options.play = true;
+        } else if (argument == "--studio") {
+            options.studio = true;
         } else if (argument == "--headless" || argument == "--windowed") {
             const WindowMode asked = argument == "--headless" ? WindowMode::kHeadless : WindowMode::kWindowed;
             if (options.window_mode != WindowMode::kUnspecified && options.window_mode != asked) {
@@ -117,6 +119,12 @@ CommandLineParseResult ParseCommandLine(int argc, const char* const argv[]) {
         options.executable_index = index;
     }
 
+    if (options.studio) {
+        if (options.play) return fail("--play and --studio cannot be combined");
+        if (!options.link.empty()) return fail("a Roblox link opens in Roblox, not with --studio");
+        if (options.executable_index >= 0)
+            return fail("--studio starts the installed Roblox Studio, not an executable");
+    }
     if (options.mode == CommandMode::kLauncher && argc != 2) {
         return fail(options.launcher_page == LauncherPage::kHome ? "--launcher must be used on its own"
                                                                  : "--settings must be used on its own");
@@ -140,10 +148,10 @@ void ScrubCommandLineLaunchArguments(const CommandLineOptions& options, int argc
 }
 
 bool StartsInLauncher(const CommandLineOptions& options) {
-    return options.mode == CommandMode::kRun && !options.play && options.executable_index < 0 && options.link.empty() &&
-           options.window_mode == WindowMode::kUnspecified && options.vr == VrChoice::kUnspecified &&
-           options.graphics_backend.empty() && options.system_root.empty() && options.profile_path.empty() &&
-           !options.continue_unbound && !options.child;
+    return options.mode == CommandMode::kRun && !options.play && !options.studio && options.executable_index < 0 &&
+           options.link.empty() && options.window_mode == WindowMode::kUnspecified &&
+           options.vr == VrChoice::kUnspecified && options.graphics_backend.empty() && options.system_root.empty() &&
+           options.profile_path.empty() && !options.continue_unbound && !options.child;
 }
 
 }

@@ -80,6 +80,29 @@ TEST_F(AppMenu, AddsAnEntryThatOpensThisAppImageAndRobloxLinks) {
     EXPECT_EQ(update(true).change, AppMenuChange::kNone);
 }
 
+TEST_F(AppMenu, StudioGetsItsOwnEntryAndIconBesideThePlayers) {
+    places_.studio_entry = root_ / "data/applications" / kStudioMenuEntryName;
+    places_.studio_icon = root_ / "data/icons/hicolor/scalable/apps/io.github.CoderDayton.nightcap-mac-studio.svg";
+    places_.studio_icon_choice = root_ / "nightcap/studio-app-icon";
+    put(app_dir_ / "io.github.CoderDayton.nightcap-mac-studio.svg", "<svg studio/>");
+    EXPECT_EQ(update(true).change, AppMenuChange::kAdded);
+    const std::string entry = slurp(places_.studio_entry);
+    const std::string quoted = "\"" + appimage_.string() + "\"";
+    EXPECT_NE(entry.find("Name=Nightcap Studio\n"), std::string::npos) << entry;
+    EXPECT_NE(entry.find("Exec=" + quoted + " --studio\n"), std::string::npos) << entry;
+    EXPECT_NE(entry.find("Icon=io.github.CoderDayton.nightcap-mac-studio\n"), std::string::npos) << entry;
+    EXPECT_NE(entry.find("StartupWMClass=io.github.CoderDayton.nightcap-mac-studio\n"), std::string::npos) << entry;
+    // Nightcap can't hand Studio a link yet, so the entry claims none.
+    EXPECT_EQ(entry.find("MimeType="), std::string::npos) << entry;
+    EXPECT_EQ(slurp(places_.studio_icon), "<svg studio/>");
+    EXPECT_EQ(update(true).change, AppMenuChange::kNone);
+
+    put(places_.studio_icon_choice, "facet");
+    EXPECT_EQ(update(false).change, AppMenuChange::kRemoved);
+    EXPECT_FALSE(fs::exists(places_.studio_entry));
+    EXPECT_TRUE(fs::exists(places_.studio_icon)) << "a chosen icon is Settings' to keep";
+}
+
 TEST_F(AppMenu, QuotesPathsTheWayDesktopEntriesNeed) {
     const auto entry = app_menu_entry("/home/u/a \"b\" $c `d` \\e 100%.AppImage");
     ASSERT_TRUE(entry);

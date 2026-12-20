@@ -17,6 +17,7 @@ namespace {
 namespace fs = std::filesystem;
 
 constexpr const char* kName = "io.github.CoderDayton.nightcap-mac";
+const QString kPaper = QStringLiteral(":/qt/qml/Nightcap/app_icons/midnight.svg");
 
 class AppIconTest : public ::testing::Test {
 protected:
@@ -31,13 +32,13 @@ protected:
 };
 
 TEST_F(AppIconTest, StartsOnTheDefaultWithNothingWritten) {
-    AppIconController icons(Root(), Choice());
+    AppIconController icons(Root(), Choice(), kName, kPaper);
     EXPECT_EQ(icons.current(), "midnight");
     EXPECT_FALSE(fs::exists(Root()));
 }
 
 TEST_F(AppIconTest, OffersEveryChoiceWithAPreviewThatLoads) {
-    AppIconController icons(Root(), Choice());
+    AppIconController icons(Root(), Choice(), kName, kPaper);
     ASSERT_GE(icons.choices().size(), 2);
     for (const QVariant& entry : icons.choices()) {
         const QString source = entry.toMap().value("source").toString();
@@ -46,7 +47,7 @@ TEST_F(AppIconTest, OffersEveryChoiceWithAPreviewThatLoads) {
 }
 
 TEST_F(AppIconTest, OffersTheFacetLogoInEveryColour) {
-    AppIconController icons(Root(), Choice());
+    AppIconController icons(Root(), Choice(), kName, kPaper);
     for (const char* id : {"facet", "facet-deep-violet", "facet-amethyst", "facet-black", "facet-lavender"}) {
         EXPECT_TRUE(icons.choose(id)) << id;
         EXPECT_FALSE(QImage(icons.source().mid(3)).isNull()) << id;
@@ -54,7 +55,7 @@ TEST_F(AppIconTest, OffersTheFacetLogoInEveryColour) {
 }
 
 TEST_F(AppIconTest, AChoiceFillsEverySizeTheDesktopLooksFor) {
-    AppIconController icons(Root(), Choice());
+    AppIconController icons(Root(), Choice(), kName, kPaper);
     QSignalSpy applied(&icons, &AppIconController::applied);
     ASSERT_TRUE(icons.choose("orchid"));
     EXPECT_EQ(icons.current(), "orchid");
@@ -68,7 +69,7 @@ TEST_F(AppIconTest, AChoiceFillsEverySizeTheDesktopLooksFor) {
 }
 
 TEST_F(AppIconTest, TheSourceShowsTheChosenIcon) {
-    AppIconController icons(Root(), Choice());
+    AppIconController icons(Root(), Choice(), kName, kPaper);
     EXPECT_EQ(icons.source(), "qrc:/qt/qml/Nightcap/app_icons/midnight.svg");
     QSignalSpy changed(&icons, &AppIconController::changed);
     ASSERT_TRUE(icons.choose("orchid"));
@@ -79,13 +80,13 @@ TEST_F(AppIconTest, TheSourceShowsTheChosenIcon) {
 
 TEST_F(AppIconTest, TheChoiceIsRememberedAcrossStarts) {
     {
-        AppIconController(Root(), Choice()).choose("capped-n");
+        AppIconController(Root(), Choice(), kName, kPaper).choose("capped-n");
     }
-    EXPECT_EQ(AppIconController(Root(), Choice()).current(), "capped-n");
+    EXPECT_EQ(AppIconController(Root(), Choice(), kName, kPaper).current(), "capped-n");
 }
 
 TEST_F(AppIconTest, TheDefaultRemovesOnlyNightcapsIcons) {
-    AppIconController icons(Root(), Choice());
+    AppIconController icons(Root(), Choice(), kName, kPaper);
     ASSERT_TRUE(icons.choose("lavender"));
     const fs::path other = Root() / "48x48/apps/other.png";
     fs::copy_file(Png(48), other);
@@ -103,7 +104,7 @@ TEST_F(AppIconTest, TheDefaultPutsBackTheAppImagesIconWhileItsMenuEntryExists) {
     const fs::path bundled = base / "mount/io.github.CoderDayton.nightcap-mac.svg";
     fs::create_directories(bundled.parent_path());
     ASSERT_TRUE(QFile::copy(":/qt/qml/Nightcap/app_icons/midnight.svg", QString::fromStdString(bundled.string())));
-    AppIconController icons(Root(), Choice());
+    AppIconController icons(Root(), Choice(), kName, kPaper);
     icons.KeepDefaultFor(entry, bundled);
     ASSERT_TRUE(icons.choose("orchid"));
     ASSERT_TRUE(icons.choose("midnight"));
@@ -119,8 +120,25 @@ TEST_F(AppIconTest, TheDefaultPutsBackTheAppImagesIconWhileItsMenuEntryExists) {
     EXPECT_FALSE(fs::exists(Png(48)));
 }
 
+TEST_F(AppIconTest, StudiosSideKeepsItsOwnIconAndChoiceWithTheBlueDefault) {
+    const std::string studio = std::string(kName) + "-studio";
+    const fs::path studio_choice = Choice().parent_path() / "studio-app-icon";
+    AppIconController player(Root(), Choice(), kName, kPaper);
+    AppIconController icons(Root(), studio_choice, studio, QStringLiteral(":/qt/qml/Nightcap/studio_logo.svg"));
+    EXPECT_EQ(icons.source(), "qrc:/qt/qml/Nightcap/studio_logo.svg");
+    EXPECT_FALSE(QImage(icons.source().mid(3)).isNull());
+    EXPECT_EQ(icons.choices().size(), player.choices().size());
+    ASSERT_TRUE(icons.choose("facet"));
+    EXPECT_TRUE(fs::exists(Root() / "scalable/apps" / (studio + ".svg")));
+    EXPECT_TRUE(fs::exists(Root() / "48x48/apps" / (studio + ".png")));
+    EXPECT_FALSE(fs::exists(Svg())) << "the Player's icon is its own";
+    EXPECT_FALSE(fs::exists(Choice()));
+    EXPECT_EQ(AppIconController(Root(), studio_choice, studio, kPaper).current(), "facet");
+    EXPECT_EQ(player.current(), "midnight");
+}
+
 TEST_F(AppIconTest, RejectsAnUnknownChoice) {
-    AppIconController icons(Root(), Choice());
+    AppIconController icons(Root(), Choice(), kName, kPaper);
     EXPECT_FALSE(icons.choose("../../evil"));
     EXPECT_EQ(icons.current(), "midnight");
     EXPECT_FALSE(fs::exists(Root()));
@@ -128,10 +146,10 @@ TEST_F(AppIconTest, RejectsAnUnknownChoice) {
 
 TEST_F(AppIconTest, ARememberedChoiceWhoseFilesAreGoneFallsBack) {
     {
-        AppIconController(Root(), Choice()).choose("amethyst");
+        AppIconController(Root(), Choice(), kName, kPaper).choose("amethyst");
     }
     fs::remove(Svg());
-    EXPECT_EQ(AppIconController(Root(), Choice()).current(), "midnight");
+    EXPECT_EQ(AppIconController(Root(), Choice(), kName, kPaper).current(), "midnight");
 }
 
 }

@@ -108,6 +108,23 @@ TEST_F(ServicesBridgeTest, SearchFindsSettingsAndFlagsAndSaysWhereTheyLive) {
     EXPECT_LE(search->results()->count(), SearchIndex::kMaximumResults);
 }
 
+TEST_F(ServicesBridgeTest, SearchKeepsToThePagesItIsGiven) {
+    Backend& backend = Start();
+    SearchIndex* search = backend.search();
+    search->setQuery(QStringLiteral("vsync"));
+    ASSERT_GT(search->results()->count(), 0);
+    const int system = backend.pages()->Find("pageId", QStringLiteral("system"));
+    search->setPages({system});
+    EXPECT_EQ(search->results()->count(), 0) << "the query runs again for the new pages";
+    search->setQuery(QStringLiteral("disturb"));
+    ASSERT_GT(search->results()->count(), 0);
+    for (int row = 0; row < search->results()->count(); ++row)
+        EXPECT_EQ(search->results()->value(row, QStringLiteral("page")).toInt(), system);
+    search->setPages({});
+    search->setQuery(QStringLiteral("vsync"));
+    EXPECT_GT(search->results()->count(), 0);
+}
+
 TEST_F(ServicesBridgeTest, APickedCursorShowsUpAndResetGoesBackToRoblox) {
     std::string png("\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x20\0\0\0\x20\x08\x06\0\0\0", 29);
     WriteFile(root() / "picked" / "arrow.png",

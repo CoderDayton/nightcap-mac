@@ -95,6 +95,8 @@ set(NIGHTCAP_UI_SETTINGS_SOURCES
   bridge/nightcap_updates_controller.h
   bridge/updater_job.cc
   bridge/updater_job.h
+  bridge/studio_controller.cc
+  bridge/studio_controller.h
   bridge/updates_controller.cc
   bridge/updates_controller.h
   bridge/value_convert.cc

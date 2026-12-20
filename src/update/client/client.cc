@@ -423,8 +423,11 @@ Result<bool> run_startup_update(const runtime::Environment& environment, const r
     return true;
 }
 
-fs::path active_client_executable(const runtime::Paths& paths) {
-    const runtime::TextRead state = runtime::ReadTextFile(paths.data_root() / "current.json", true, kMaximumStateBytes);
+namespace {
+
+// The executable inside the payload a store's current.json names; empty when there is none.
+fs::path active_executable(const fs::path& store, std::string_view app, std::string_view program) {
+    const runtime::TextRead state = runtime::ReadTextFile(store / "current.json", true, kMaximumStateBytes);
     if (!state || state.missing) return {};
     const nlohmann::json current = nlohmann::json::parse(state.text, nullptr, false);
     if (current.is_discarded() || !current.is_object()) return {};
@@ -435,10 +438,19 @@ fs::path active_client_executable(const runtime::Paths& paths) {
         id.find('\0') != std::string::npos) {
         return {};
     }
-    const fs::path executable =
-        paths.data_root() / "payloads" / id / "RobloxPlayer.app" / "Contents" / "MacOS" / "RobloxPlayer";
+    const fs::path executable = store / "payloads" / id / app / "Contents" / "MacOS" / program;
     std::error_code error;
     return fs::is_regular_file(executable, error) ? executable : fs::path();
+}
+
+}
+
+fs::path active_client_executable(const runtime::Paths& paths) {
+    return active_executable(paths.data_root(), "RobloxPlayer.app", "RobloxPlayer");
+}
+
+fs::path active_studio_executable(const runtime::Paths& paths) {
+    return active_executable(paths.data_root() / "studio", "RobloxStudio.app", "RobloxStudio");
 }
 
 StartupRoblox check_startup_roblox(const runtime::Environment& environment, const runtime::Paths& paths,

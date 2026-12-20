@@ -80,6 +80,19 @@ TEST(CommandLineTest, OnlyAPlainStartOpensTheLauncher) {
     }
 }
 
+TEST(CommandLineTest, StudioStartsTheInstalledStudioAlone) {
+    const CommandLineParseResult studio = Parse({"--studio"});
+    ASSERT_TRUE(studio) << studio.error;
+    EXPECT_TRUE(studio.options.studio);
+    EXPECT_EQ(studio.options.executable_index, -1);
+    EXPECT_FALSE(StartsInLauncher(studio.options));
+    EXPECT_TRUE(Parse({"--studio", "--graphics", "opengl"}));
+    EXPECT_FALSE(Parse({"--studio", "--play"}));
+    EXPECT_FALSE(Parse({"--studio", "roblox-player:1+launchmode:play"}));
+    EXPECT_FALSE(Parse({"--studio", "/app/RobloxStudio"}));
+    EXPECT_FALSE(Parse({"--launcher", "--studio"}));
+}
+
 TEST(CommandLineTest, OptionsStopAtTheExecutable) {
     const CommandLineParseResult result =
         Parse({"--continue", "--headless", "--system-root", "/root", "/app/RobloxPlayer", "--headless", "x"});

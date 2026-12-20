@@ -887,7 +887,7 @@ TestCase {
         const nightcap = window.backend.nightcapUpdates
         tryVerify(() => !nightcap.checking && nightcap.error !== "", 5000)
         compare(findChild(banner, "bannerDetail").text, "You have " + nightcap.version)
-        verify(findChild(window.contentItem, "dockDetail").text !== "Nightcap update failed")
+        verify(!findChild(window.contentItem, "dockHeadline").text.includes("Nightcap update failed"))
         nightcap.dismiss()
         harness.offerNightcap("9.9.9", false)
         tryVerify(() => !banner.visible, 5000)
@@ -905,8 +905,8 @@ TestCase {
     // The status's second line is the same with the pointer on it or away; ready puts both versions there.
     function test_the_status_line_does_not_change_on_hover() {
         const dock = findChild(window.contentItem, "dock")
-        const status = findChild(dock, "dockStatus")
-        const detail = findChild(dock, "dockDetail")
+        const status = findChild(dock, "appSwitch")
+        const detail = findChild(dock, "dockHeadline")
         verify(detail !== null)
         mouseMove(window.contentItem, 0, 0)
         const away = detail.text

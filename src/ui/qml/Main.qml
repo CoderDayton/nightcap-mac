@@ -16,6 +16,10 @@ QQC2.ApplicationWindow {
     // "home", "servers", or "" while settings page `page` shows.
     property string view: window.startPage === "home" ? "home" : ""
     property int page: 0
+    // "player" or "studio": which app the dock, Home and the sidebar are for.
+    readonly property string side: window.backend.side
+    // The pages whose settings Studio reads, or that are the launcher's own.
+    readonly property var studioPages: ["appearance", "network", "system"]
     readonly property bool ready: window.backend.config.ready
     readonly property bool typing: (window.activeFocusItem as TextInput) !== null
         || (window.activeFocusItem as TextEdit) !== null
@@ -96,7 +100,10 @@ QQC2.ApplicationWindow {
         window.returnCard = ""
         Qt.callLater(window.revealCard, card)
     }
-    onReadyChanged: window.returnToCard()
+    onReadyChanged: {
+        window.fitSide()
+        window.returnToCard()
+    }
 
     // How solid the page area, sidebar and dock are. Over a picture or scene they lay the launcher's own background
     // on it at launcher.background_dim, so the window keeps its look with what's behind showing through.
@@ -156,6 +163,17 @@ QQC2.ApplicationWindow {
             return
         }
         window.view = view
+    }
+    function switchSide(side: string) {
+        window.backend.side = side
+        window.fitSide()
+    }
+    // Leaves a view the side doesn't have for Home.
+    function fitSide() {
+        const kept = window.view === "home" || window.side === "player"
+            || window.view === "" && window.studioPages.includes(window.backend.pages.value(window.page, "pageId"))
+        if (!kept)
+            window.show("home")
     }
     function reveal(index: int, cardId: string, key: string) {
         window.goTo(index)
@@ -254,6 +272,14 @@ QQC2.ApplicationWindow {
         sequences: [StandardKey.Quit]
         onActivated: window.close()
     }
+    Shortcut {
+        sequence: "Ctrl+1"
+        onActivated: window.switchSide("player")
+    }
+    Shortcut {
+        sequence: "Ctrl+2"
+        onActivated: window.switchSide("studio")
+    }
 
     ClickAway {
         target: window
@@ -266,6 +292,21 @@ QQC2.ApplicationWindow {
 
         index: window.backend.search
         onChosen: (page, card, key) => window.reveal(page, card, key)
+    }
+    // Studio's side finds only the pages its sidebar shows.
+    Binding {
+        target: window.backend.search
+        property: "pages"
+        value: {
+            const shown = []
+            if (window.side === "studio") {
+                for (let page = 0; page < window.backend.pages.count; ++page) {
+                    if (window.studioPages.includes(window.backend.pages.value(page, "pageId")))
+                        shown.push(page)
+                }
+            }
+            return shown
+        }
     }
     AboutSheet {
         id: about
@@ -404,11 +445,13 @@ QQC2.ApplicationWindow {
                 fill: window.panelFill
                 topLeftRadius: window.cornerRadius
                 pages: window.backend.pages
-                iconSource: window.backend.appIcon.source
+                iconSource: (window.side === "studio" ? window.backend.studioIcon : window.backend.appIcon).source
                 version: window.backend.nightcapUpdates.version
                 view: window.view
                 current: window.page
                 pagesShown: window.ready
+                side: window.side
+                only: window.side === "studio" ? window.studioPages : []
                 compact: window.width < Style.px(820)
                 room: window.width
                 onPicked: index => window.goTo(index)
@@ -439,6 +482,7 @@ QQC2.ApplicationWindow {
                         HomePage {
                             objectName: "home"
                             backend: window.backend
+                            side: window.side
                             topInset: window.ownTitleBar ? titleBar.height : 0
                             onAllServersRequested: window.show("servers")
                         }
@@ -505,8 +549,10 @@ QQC2.ApplicationWindow {
             objectName: "dock"
             Layout.fillWidth: true
             backend: window.backend
+            side: window.side
             narrow: window.width < Style.px(820)
             home: window.view === "home"
+            onSideRequested: side => window.switchSide(side)
             fill: window.panelFill
             bottomLeftRadius: window.cornerRadius
             bottomRightRadius: window.cornerRadius

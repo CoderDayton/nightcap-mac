@@ -65,6 +65,9 @@
 #include "nightcap/runtime/paths.h"
 #include "nightcap/desktop/app_menu.h"
 #include "nightcap/desktop/dialog.h"
+#ifdef NIGHTCAP_HAS_PLATFORM
+#include "nightcap/platform/application.h"
+#endif
 #include "nightcap/diagnostics/session_log.h"
 #include "nightcap/diagnostics/support_bundle.h"
 #include "nightcap/graphics/custom_font.h"
@@ -1377,6 +1380,20 @@ std::filesystem::path installed_client(const nightcap::runtime::Environment& env
     }
     return executable;
 }
+
+// Studio updates only when asked (nightcap-updater update --product studio), so a start never updates it.
+std::filesystem::path installed_studio(const nightcap::runtime::Paths& paths) {
+    std::filesystem::path executable = nightcap::update::active_studio_executable(paths);
+    if (executable.empty()) {
+        std::fputs(
+            "nightcap: Roblox Studio isn't installed; install it from the launcher or with "
+            "nightcap-updater update --product studio\n",
+            stderr);
+    } else {
+        nightcap::runtime::MarkMachOPrograms(executable.parent_path());
+    }
+    return executable;
+}
 #endif
 
 pid_t g_wrapper = -1;
@@ -1617,7 +1634,7 @@ int main(int argc, char** argv, char** envp) {
 #ifdef NIGHTCAP_HAS_UPDATER
     // Roblox updates only in the launcher, which runs this start once it's done; with no launcher, it updates here.
     bool update_here = false;
-    if (command.executable_index < 0 && !command.child &&
+    if (command.executable_index < 0 && !command.child && !command.studio &&
         !nightcap::runtime::enabled(environment, "NIGHTCAP_ISOLATED_CANARY") &&
         !nightcap::runtime::enabled(environment, nightcap::runtime::kFromLauncherVariable) && !game_running(paths) &&
         nightcap::update::check_startup_roblox(environment, paths) == nightcap::update::StartupRoblox::kUpdate) {
@@ -1633,7 +1650,8 @@ int main(int argc, char** argv, char** envp) {
         update_here = true;
     }
 #endif
-    if (!command.child) {
+    // launch.* is the game's; Studio keeps none of it.
+    if (!command.child && !command.studio) {
         if (const std::optional<int> status = run_launch_options(environment, paths, argc, argv)) return *status;
     }
     // A restart drops the link; without --play the bare command would open the launcher.
@@ -1662,9 +1680,12 @@ int main(int argc, char** argv, char** envp) {
 #endif
     std::filesystem::path executable = installed ? std::filesystem::path{} : argv[first];
     // Roblox Studio gets Nightcap's process setup but none of what exists for playing.
-    const bool studio = executable.filename() == "RobloxStudio";
+    const bool studio = command.studio || executable.filename() == "RobloxStudio";
     // The Player leaves its sign-in in the keychain for Studio; separate keychains keep the two signed in apart.
     if (studio) nightcap::darwin::set_keychain_name("studio");
+#ifdef NIGHTCAP_HAS_PLATFORM
+    if (studio) nightcap::platform::UseStudioIdentity();
+#endif
 
     std::optional<Session> session;
     ExitReport exit_report;
@@ -1700,7 +1721,7 @@ int main(int argc, char** argv, char** envp) {
     }
 #ifdef NIGHTCAP_HAS_UPDATER
     if (installed) {
-        executable = installed_client(environment, paths, update_here);
+        executable = studio ? installed_studio(paths) : installed_client(environment, paths, update_here);
         if (executable.empty()) return 1;
         // The client calls into frameworks Nightcap has not finished.
         options.unbound_calls_return_zero = true;
