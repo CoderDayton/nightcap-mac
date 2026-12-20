@@ -184,6 +184,7 @@ public:
     // Mac global space starts at the main display's top-left, SDL's at the desktop's: the main display goes first,
     // and every position crossing this backend is moved by the main display's origin.
     static SDL_Point desktop_origin() {
+        if (!host_displays()) return {0, 0};
         SDL_Rect bounds{};
         if (!SDL_GetDisplayBounds(SDL_GetPrimaryDisplay(), &bounds)) return {0, 0};
         return {bounds.x, bounds.y};
@@ -193,7 +194,7 @@ public:
         int count = 0;
         SDL_DisplayID* ids = SDL_GetDisplays(&count);
         const SDL_DisplayID primary = SDL_GetPrimaryDisplay();
-        if (ids != nullptr)
+        if (ids != nullptr && host_displays())
             std::stable_partition(ids, ids + count, [primary](SDL_DisplayID id) { return id == primary; });
         const SDL_Point origin = desktop_origin();
         for (int i = 0; ids != nullptr && i < count; ++i) {

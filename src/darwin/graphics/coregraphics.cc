@@ -53,8 +53,11 @@ Point g_point_zero{};
 Size g_size_zero{};
 Rect g_rect_zero{};
 
+std::atomic<bool> g_host_displays{false};
+
 std::uint32_t main_display() { return kMainDisplay; }
 Rect display_bounds(std::uint32_t display) {
+    if (!g_host_displays.load(std::memory_order_relaxed)) return {{0, 0}, kPixels};
     const std::vector<appkit::Display> displays = ak::screen_displays();
     if (display < 1 || display > displays.size()) return display == kMainDisplay ? Rect{{0, 0}, kPixels} : Rect{};
     const appkit::Display& d = displays[display - 1];
@@ -92,7 +95,9 @@ Id display_create_uuid(std::uint32_t display) {
     return fnd::msg(uuid, "retain");
 }
 int online_displays(std::uint32_t max, std::uint32_t* displays, std::uint32_t* count) {
-    const auto total = static_cast<std::uint32_t>(std::max<std::size_t>(ak::screen_displays().size(), 1));
+    const auto total = g_host_displays.load(std::memory_order_relaxed)
+                           ? static_cast<std::uint32_t>(std::max<std::size_t>(ak::screen_displays().size(), 1))
+                           : 1u;
     std::uint32_t n = 0;
     for (; displays != nullptr && n < max && n < total; ++n) displays[n] = n + 1;
     if (count != nullptr) *count = displays != nullptr ? n : total;
@@ -328,6 +333,8 @@ loader::HostLibrary make_colorsync() {
     return library;
 }
 
+void use_host_displays(bool on) { g_host_displays.store(on, std::memory_order_relaxed); }
+bool host_displays() { return g_host_displays.load(std::memory_order_relaxed); }
 bool mouse_associated() { return g_mouse_associated.load(std::memory_order_relaxed); }
 bool mouse_lock_centered() { return g_lock_centered.load(std::memory_order_relaxed); }
 std::uint64_t mouse_place_warps() { return g_place_warps.load(std::memory_order_relaxed); }

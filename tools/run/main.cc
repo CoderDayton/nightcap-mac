@@ -1683,6 +1683,8 @@ int main(int argc, char** argv, char** envp) {
     const bool studio = command.studio || executable.filename() == "RobloxStudio";
     // The Player leaves its sign-in in the keychain for Studio; separate keychains keep the two signed in apart.
     if (studio) nightcap::darwin::set_keychain_name("studio");
+    // Qt places Studio's windows by the real displays; the Player keeps the single display it has always seen.
+    if (studio) nightcap::darwin::use_host_displays(true);
 #ifdef NIGHTCAP_HAS_PLATFORM
     if (studio) nightcap::platform::UseStudioIdentity();
 #endif
