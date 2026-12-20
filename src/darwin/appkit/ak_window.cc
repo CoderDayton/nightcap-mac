@@ -158,6 +158,19 @@ public:
     void set_fullscreen(int window, bool fullscreen) override {
         window::host::MakeFullscreen(id_of(window), fullscreen);
     }
+    void set_maximized(int window, bool on) override {
+        SDL_Window* w = find(window);
+        if (w == nullptr) return;
+        if (on) {
+            SDL_MaximizeWindow(w);
+        } else {
+            SDL_RestoreWindow(w);
+        }
+    }
+    bool maximized(int window) override {
+        SDL_Window* w = find(window);
+        return w != nullptr && (SDL_GetWindowFlags(w) & SDL_WINDOW_MAXIMIZED) != 0;
+    }
     double window_scale(int window) override {
         SDL_Window* w = find(window);
         return w != nullptr ? static_cast<double>(SDL_GetWindowPixelDensity(w)) : 1.0;

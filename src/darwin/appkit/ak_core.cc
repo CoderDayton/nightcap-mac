@@ -945,8 +945,16 @@ void window_deminiaturize(Id self, Sel, Id) {
     post("NSWindowDidDeminiaturizeNotification", self);
 }
 signed char window_is_miniaturized(Id self, Sel) { return S(self).miniaturized; }
-void window_zoom(Id self, Sel, Id) { S(self).zoomed = !S(self).zoomed; }
-signed char window_is_zoomed(Id self, Sel) { return S(self).zoomed; }
+// The window system may have restored it since: its state, not ours, says which way to go.
+signed char window_is_zoomed(Id self, Sel) {
+    const State& s = S(self);
+    return s.backend_id != 0 ? appkit_backend().maximized(s.backend_id) : s.zoomed;
+}
+void window_zoom(Id self, Sel, Id) {
+    State& s = S(self);
+    s.zoomed = window_is_zoomed(self, nullptr) == 0;
+    if (s.backend_id != 0) appkit_backend().set_maximized(s.backend_id, s.zoomed);
+}
 void window_toggle_fullscreen(Id self, Sel, Id) {
     State& s = S(self);
     s.fullscreen = !s.fullscreen;

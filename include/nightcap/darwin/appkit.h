@@ -105,6 +105,9 @@ public:
     virtual void minimize(int window) = 0;
     virtual void restore(int window) = 0;
     virtual void set_fullscreen(int window, bool fullscreen) = 0;
+    // NSWindow's zoom: maximized by the window system, so it keeps its title bar and edges.
+    virtual void set_maximized(int, bool) {}
+    virtual bool maximized(int) { return false; }
     virtual double window_scale(int window) = 0;
     virtual std::vector<Display> displays() = 0;
     virtual void mouse_position(double& x, double& y) = 0;
