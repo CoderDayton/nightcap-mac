@@ -157,7 +157,6 @@ enum Activity : std::uint64_t {
 enum Hook : std::uint32_t {
     kHasObservers = 1,
     kTracksWaiting = 2,
-    kHasRetired = 4,
 };
 
 // ---- Loops.
@@ -313,7 +312,6 @@ void runloop_remove_source(Id loop, Id source) {
         if (it == l.sources.end()) return;
         l.sources.erase(it);
         l.retired.push_back(source);
-        l.hooks.fetch_or(kHasRetired, std::memory_order_relaxed);
     }
     SourceState& s = source_of(source);
     if (s.loop == loop) s.loop = nullptr;
@@ -483,14 +481,14 @@ int run_turns(LoopState& l, double deadline, bool return_after_source) {
             }
             timers = l.timers;
             sources = l.sources;
+            if (outermost && !l.retired.empty()) retired.swap(l.retired);
             if constexpr (kHooked) {
-                if (outermost) retired.swap(l.retired);
                 // A nested run can drain a source this turn has yet to reach.
                 for (Id source : sources) objc::retain(source);
             }
         }
+        for (Id source : retired) objc::release(source);
         if constexpr (kHooked) {
-            for (Id source : retired) objc::release(source);
             notify(l, kBeforeTimers);
         }
         const double now = now_seconds();
@@ -551,7 +549,10 @@ int run_turns(LoopState& l, double deadline, bool return_after_source) {
         [[maybe_unused]] const ssize_t got = read(l.wake, &drained, sizeof drained);
         // An observer added from another thread wakes the loop; it joins from the next turn.
         if constexpr (!kHooked) {
-            if (l.hooks.load(std::memory_order_relaxed) != 0) return run_turns<true>(l, deadline, return_after_source);
+            if (l.hooks.load(std::memory_order_relaxed) != 0) {
+                notify(l, kEntry);
+                return run_turns<true>(l, deadline, return_after_source);
+            }
         }
     }
 }
