@@ -1822,7 +1822,12 @@ int main(int argc, char** argv, char** envp) {
     if (session && !studio)
         nightcap::darwin::set_relaunch_handler(std::filesystem::absolute(executable).string(), keep_relaunch_link);
     if (session) {
-        if (!studio) nightcap::run::install_cookie_storage(environment, paths);
+        if (studio) {
+            const std::filesystem::path auth = paths.data_root() / "studio" / "auth";
+            nightcap::run::install_cookie_storage(environment, auth / "roblox.cookies.json", auth / "roblox.cookie");
+        } else {
+            nightcap::run::install_cookie_storage(environment, paths);
+        }
         // The client's AppStorage, as it finds it: Library under its HOME.
         if (const char* home = std::getenv("HOME"); !studio && home != nullptr && home[0] == '/') {
             nightcap::run::restart_on_account_change(

@@ -221,7 +221,12 @@ void write_cookies(const std::filesystem::path& jar_file, const std::filesystem:
 }
 
 darwin::CookieStore install_cookie_storage(const runtime::Environment& environment, const runtime::Paths& paths) {
-    writer().use_files(paths.cookie_jar_file(), paths.cookie_file());
+    return install_cookie_storage(environment, paths.cookie_jar_file(), paths.cookie_file());
+}
+
+darwin::CookieStore install_cookie_storage(const runtime::Environment& environment, std::filesystem::path jar_file,
+                                           std::filesystem::path credential_file) {
+    writer().use_files(std::move(jar_file), std::move(credential_file));
     {
         const std::lock_guard lock(g_sign_in_mutex);
         g_sign_in = SignInTracker();
