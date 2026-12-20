@@ -49,6 +49,7 @@ std::mutex g_mutex;
 std::map<std::string, Item> g_items;  // by account
 std::filesystem::path g_loaded_from;  // the store the table was read from
 bool g_loaded = false;
+std::string g_name;  // a named keychain, or empty for the default
 
 Id g_class, g_class_generic, g_accessible, g_accessible_after_first_unlock, g_account, g_return_data, g_value_data;
 
@@ -90,7 +91,7 @@ std::filesystem::path store_path() {
     } else {
         return {};
     }
-    return base / "nightcap" / "keychain";
+    return g_name.empty() ? base / "nightcap" / "keychain" : base / "nightcap" / g_name / "keychain";
 }
 
 // One item a line: hex account, hex data, hex accessibility, space-separated.
@@ -143,8 +144,11 @@ constexpr std::string_view kKeyringLabel = "Nightcap keychain item";
 
 bool keyring_selected() { return auth::use_keyring(std::getenv("NIGHTCAP_KEYRING")); }
 
+std::string keyring_account(const std::string& account) { return g_name.empty() ? account : g_name + ':' + account; }
+
 std::int32_t keyring_get(const std::string& account, Item& item) {
-    Result<std::optional<std::string>> found = auth::desktop_keyring()->lookup(auth::kKeychainSchema, account);
+    Result<std::optional<std::string>> found =
+        auth::desktop_keyring()->lookup(auth::kKeychainSchema, keyring_account(account));
     if (!found) {
         std::fprintf(stderr, "[nightcap] keychain: %s\n", found.error().message.c_str());
         return kIoError;
@@ -159,8 +163,8 @@ std::int32_t keyring_get(const std::string& account, Item& item) {
 
 std::int32_t keyring_put(const std::string& account, const Item& item) {
     std::string password = std::string(kKeyringPrefix) + to_hex(item.data);
-    const Result<void> stored =
-        auth::desktop_keyring()->store(auth::kKeychainSchema, account, std::string(kKeyringLabel), password);
+    const Result<void> stored = auth::desktop_keyring()->store(auth::kKeychainSchema, keyring_account(account),
+                                                               std::string(kKeyringLabel), password);
     auth::wipe(password);
     if (!stored) {
         std::fprintf(stderr, "[nightcap] keychain: %s\n", stored.error().message.c_str());
@@ -170,7 +174,7 @@ std::int32_t keyring_put(const std::string& account, const Item& item) {
 }
 
 std::int32_t keyring_remove(const std::string& account) {
-    const Result<bool> removed = auth::desktop_keyring()->clear(auth::kKeychainSchema, account);
+    const Result<bool> removed = auth::desktop_keyring()->clear(auth::kKeychainSchema, keyring_account(account));
     if (!removed) {
         std::fprintf(stderr, "[nightcap] keychain: %s\n", removed.error().message.c_str());
         return kIoError;
@@ -315,6 +319,11 @@ std::int32_t item_delete(Id query) {
 }
 
 }  // namespace
+
+void set_keychain_name(std::string_view name) {
+    std::lock_guard lock(g_mutex);
+    g_name = name;
+}
 
 loader::HostLibrary make_security() {
     ensure_foundation_defined();

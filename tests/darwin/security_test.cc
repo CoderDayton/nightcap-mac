@@ -56,7 +56,10 @@ protected:
         ASSERT_TRUE(linker_->run_initializers(1, argv, envp));
     }
 
-    void TearDown() override { std::filesystem::remove_all(directory_); }
+    void TearDown() override {
+        set_keychain_name("");
+        std::filesystem::remove_all(directory_);
+    }
 
     int add(const char* account, const char* secret, int accessible = 1) {
         return probe<int (*)(const char*, const char*, int)>(linker_, "_probe_add")(account, secret, accessible);
@@ -134,6 +137,19 @@ TEST_F(DarwinSecurity, ItemsAreWrittenToAPrivateFile) {
     text << file.rdbuf();
     EXPECT_NE(text.str().find("746f6b656e 706572736973746564"), std::string::npos) << text.str();
     EXPECT_FALSE(std::filesystem::exists(store().string() + ".tmp"));
+}
+
+TEST_F(DarwinSecurity, ANamedKeychainKeepsItsItemsApartFromTheDefault) {
+    EXPECT_EQ(add("https://www.roblox.com/:SharedROBLOSECURITYForStudio", "player"), 0);
+    set_keychain_name("studio");
+    std::string secret;
+    EXPECT_EQ(read("https://www.roblox.com/:SharedROBLOSECURITYForStudio", secret), kNotFound);
+    EXPECT_EQ(add("token", "studio"), 0);
+    EXPECT_TRUE(std::filesystem::exists(directory_ / "nightcap" / "studio" / "keychain"));
+    set_keychain_name("");
+    EXPECT_EQ(read("token", secret), kNotFound);
+    EXPECT_EQ(read("https://www.roblox.com/:SharedROBLOSECURITYForStudio", secret), 0);
+    EXPECT_EQ(secret, "player");
 }
 
 TEST_F(DarwinSecurity, AStoreFromAnEarlierRunIsReadAndUnreadableLinesAreSkipped) {

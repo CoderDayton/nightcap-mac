@@ -985,6 +985,12 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
         return std::nullopt;
     }
     nightcap::config::Settings settings = config.settings;
+    // The saved settings are the Player's; Studio keeps only how to connect and where sign-ins live.
+    if (studio) {
+        settings = {};
+        settings.network = config.settings.network;
+        settings.auth = config.settings.auth;
+    }
 
     // The updater's test launch runs beside the user's session, on its own lock.
     (void)nightcap::runtime::Paths::EnsureDirectory(paths.state_root());
@@ -1656,6 +1662,8 @@ int main(int argc, char** argv, char** envp) {
     std::filesystem::path executable = installed ? std::filesystem::path{} : argv[first];
     // Roblox Studio gets Nightcap's process setup but none of what exists for playing.
     const bool studio = executable.filename() == "RobloxStudio";
+    // The Player leaves its sign-in in the keychain for Studio; separate keychains keep the two signed in apart.
+    if (studio) nightcap::darwin::set_keychain_name("studio");
 
     std::optional<Session> session;
     ExitReport exit_report;
