@@ -167,6 +167,8 @@ public:
     void minimize(int) override;
     void restore(int) override;
     void set_fullscreen(int, bool) override;
+    void set_maximized(int, bool) override;
+    bool maximized(int) override;
     double window_scale(int) override { return 1; }
     std::vector<Display> displays() override;
     void mouse_position(double& x, double& y) override;

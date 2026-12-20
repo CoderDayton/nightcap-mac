@@ -17,6 +17,7 @@ struct HeadlessBackend::Impl {
     struct Win {
         int x = 0, y = 0, w = 0, h = 0;
         bool visible = false;
+        bool maximized = false;
     };
     std::mutex lock;
     std::map<int, Win> windows;
@@ -31,7 +32,7 @@ HeadlessBackend::~HeadlessBackend() = default;
 int HeadlessBackend::create_window(const WindowSpec& spec) {
     const std::lock_guard guard(impl_->lock);
     const int id = impl_->next++;
-    impl_->windows[id] = {spec.x, spec.y, spec.width, spec.height, false};
+    impl_->windows[id] = {spec.x, spec.y, spec.width, spec.height};
     return id;
 }
 void HeadlessBackend::destroy_window(int window) {
@@ -41,8 +42,18 @@ void HeadlessBackend::destroy_window(int window) {
 void HeadlessBackend::set_title(int, const std::string&) {}
 void HeadlessBackend::set_frame(int window, int x, int y, int width, int height) {
     const std::lock_guard guard(impl_->lock);
-    if (auto it = impl_->windows.find(window); it != impl_->windows.end())
-        it->second = {x, y, width, height, it->second.visible};
+    if (auto it = impl_->windows.find(window); it != impl_->windows.end()) {
+        it->second.x = x, it->second.y = y, it->second.w = width, it->second.h = height;
+    }
+}
+void HeadlessBackend::set_maximized(int window, bool on) {
+    const std::lock_guard guard(impl_->lock);
+    if (auto it = impl_->windows.find(window); it != impl_->windows.end()) it->second.maximized = on;
+}
+bool HeadlessBackend::maximized(int window) {
+    const std::lock_guard guard(impl_->lock);
+    const auto it = impl_->windows.find(window);
+    return it != impl_->windows.end() && it->second.maximized;
 }
 void HeadlessBackend::get_frame(int window, int& x, int& y, int& width, int& height) {
     const std::lock_guard guard(impl_->lock);

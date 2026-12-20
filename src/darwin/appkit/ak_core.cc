@@ -16,6 +16,7 @@
 
 #include "graphics/metal.h"
 #include "ak.h"
+#include "nightcap/darwin/coregraphics.h"
 #include "nightcap/darwin/dispatch.h"
 #include "nightcap/graphics/present_mode_policy.h"
 
@@ -1106,15 +1107,16 @@ void window_deminiaturize(Id self, Sel, Id) {
     post("NSWindowDidDeminiaturizeNotification", self);
 }
 signed char window_is_miniaturized(Id self, Sel) { return S(self).miniaturized; }
-// The window system may have restored it since: its state, not ours, says which way to go.
+// In Studio the window system may have restored it since: its state, not ours, says which way to go. The Player
+// keeps the flag: when zoomed it sets its frame to the screen's, which a maximized window can't take.
 signed char window_is_zoomed(Id self, Sel) {
     const State& s = S(self);
-    return s.backend_id != 0 ? appkit_backend().maximized(s.backend_id) : s.zoomed;
+    return s.backend_id != 0 && host_displays() ? appkit_backend().maximized(s.backend_id) : s.zoomed;
 }
 void window_zoom(Id self, Sel, Id) {
     State& s = S(self);
     s.zoomed = window_is_zoomed(self, nullptr) == 0;
-    if (s.backend_id != 0) appkit_backend().set_maximized(s.backend_id, s.zoomed);
+    if (s.backend_id != 0 && host_displays()) appkit_backend().set_maximized(s.backend_id, s.zoomed);
 }
 void window_toggle_fullscreen(Id self, Sel, Id) {
     State& s = S(self);

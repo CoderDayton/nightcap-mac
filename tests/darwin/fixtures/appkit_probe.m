@@ -118,6 +118,7 @@ typedef struct {
 - (void)makeKeyAndOrderFront:(id)sender;
 - (void)setDelegate:(id)delegate;
 - (NSInteger)windowNumber;
+- (BOOL)isZoomed;
 - (BOOL)isKeyWindow;
 - (id)firstResponder;
 - (void)setTitle:(id)title;
@@ -851,6 +852,16 @@ int probe_full_size_content_view(void) {
     if ([[window contentView] frame].size.height != titled) return -3;
     return [window contentRectForFrameRect:[window frame]].size.height == titled ? 1 : -4;
 }
+
+static NSWindow* g_zoom_window;
+int probe_open_zoom_window(void) {
+    g_zoom_window = [[NSWindow alloc] initWithContentRect:(NSRect){{0, 0}, {200, 100}}
+                                                styleMask:1 | 8
+                                                  backing:2
+                                                    defer:NO];
+    return (int)[g_zoom_window windowNumber];
+}
+int probe_zoom_window_is_zoomed(void) { return [g_zoom_window isZoomed] ? 1 : 0; }
 
 typedef struct {
     NSUInteger location, length;

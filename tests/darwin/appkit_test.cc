@@ -326,6 +326,19 @@ TEST_F(DarwinAppKit, ClicksPassThroughAViewWhoseHitTestDeclines) {
     EXPECT_EQ(call("_probe_mouse_downs"), 1);
 }
 TEST_F(DarwinAppKit, FullSizeContentViewsFillTheFrame) { EXPECT_EQ(call("_probe_full_size_content_view"), 1); }
+TEST_F(DarwinAppKit, PlayerIgnoresWindowSystemMaximize) {
+    const int window = call("_probe_open_zoom_window");
+    backend()->set_maximized(window, true);
+    EXPECT_EQ(call("_probe_zoom_window_is_zoomed"), 0);
+}
+TEST_F(DarwinAppKit, StudioReportsWindowSystemMaximize) {
+    const int window = call("_probe_open_zoom_window");
+    backend()->set_maximized(window, true);
+    use_host_displays(true);
+    const int zoomed = call("_probe_zoom_window_is_zoomed");
+    use_host_displays(false);
+    EXPECT_EQ(zoomed, 1);
+}
 TEST_F(DarwinAppKit, FlippedViewsCountFromTheTop) { EXPECT_EQ(call("_probe_flipped_conversion"), 1); }
 TEST_F(DarwinAppKit, BuildsAMouseEventForAWindowDrag) { EXPECT_EQ(call("_probe_built_mouse_event"), 1); }
 TEST_F(DarwinAppKit, MenusKeepTheirItemTreeForSubclassedItems) { EXPECT_EQ(call("_probe_menu_tree"), 0x1f); }
