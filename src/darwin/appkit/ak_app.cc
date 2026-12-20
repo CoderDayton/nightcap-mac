@@ -250,8 +250,12 @@ bool typing(appkit::EventKind kind) {
     return kind == EventKind::kKeyDown || kind == EventKind::kTextInput || kind == EventKind::kTextEditing;
 }
 
+std::atomic<std::uint32_t> g_modifier_flags{0};
+
 void convert_raw(const appkit::RawEvent& raw, Id app) {
     using appkit::EventKind;
+    if (raw.kind >= EventKind::kMouseDown && raw.kind <= EventKind::kFlagsChanged)
+        g_modifier_flags.store(raw.modifiers, std::memory_order_relaxed);
     if (input_trace() && raw.kind != EventKind::kMouseMoved && raw.kind != EventKind::kMouseDragged) {
         std::fprintf(stderr,
                      "[nightcap] input raw kind=%d button=%d key=%u mods=%#x relative=%d at=%.0f,%.0f window=%d\n",
@@ -687,6 +691,8 @@ void app_cancel_attention(Id, Sel, std::int64_t) {}
 Id app_focused_element(Id, Sel) { return nullptr; }
 
 }  // namespace
+
+std::uint32_t current_modifier_flags() { return g_modifier_flags.load(std::memory_order_relaxed); }
 
 Id* app_variable() {
     static Id variable = nullptr;

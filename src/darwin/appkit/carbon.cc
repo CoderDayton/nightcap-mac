@@ -5,7 +5,9 @@
 
 #include <cstdint>
 
+#include "appkit/ak.h"
 #include "foundation/fnd.h"
+#include "nightcap/platform/mac_keys.h"
 #include "keyboard.h"
 #include "registry.h"
 
@@ -90,6 +92,16 @@ std::int32_t kb_get_layout_type(std::int16_t keyboard_type) {
 
 }  // namespace
 
+// Carbon's bits: cmdKey 0x100, shiftKey 0x200, alphaLock 0x400, optionKey 0x800, controlKey 0x1000.
+std::uint32_t get_current_key_modifiers() {
+    const std::uint32_t flags = ak::current_modifier_flags();
+    return ((flags & platform::kMacFlagCommand) != 0 ? 0x100u : 0u) |
+           ((flags & platform::kMacFlagShift) != 0 ? 0x200u : 0u) |
+           ((flags & platform::kMacFlagCapsLock) != 0 ? 0x400u : 0u) |
+           ((flags & platform::kMacFlagOption) != 0 ? 0x800u : 0u) |
+           ((flags & platform::kMacFlagControl) != 0 ? 0x1000u : 0u);
+}
+
 bool hi_shape_bounds(const void* shape, double bounds[4]) {
     Id object = static_cast<Id>(const_cast<void*>(shape));
     if (object == nullptr || objc::class_of(object) != shape_class()) return false;
@@ -112,6 +124,7 @@ loader::HostLibrary make_carbon() {
     define(library, "_TISCopyCurrentKeyboardLayoutInputSource", &tis_copy_current_keyboard_layout_input_source);
     define(library, "_TISCopyInputMethodKeyboardLayoutOverride", &tis_copy_input_method_keyboard_layout_override);
     define(library, "_TISGetInputSourceProperty", &tis_get_input_source_property);
+    define(library, "_GetCurrentKeyModifiers", &get_current_key_modifiers);
     define(library, "_LMGetKbdType", &lm_get_kbd_type);
     define(library, "_LMGetKbdLast", &lm_get_kbd_last);
     define(library, "_KBGetLayoutType", &kb_get_layout_type);
