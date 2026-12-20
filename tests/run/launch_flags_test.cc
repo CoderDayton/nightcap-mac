@@ -32,5 +32,11 @@ TEST(LaunchFlagsTest, AddsOnlyFlagsTheClientAppliesOnItsOwn) {
 
 TEST(LaunchFlagsTest, LeavesAnythingButAnObjectAlone) { EXPECT_EQ(AddLaunchFlags("not json"), "not json"); }
 
+// Studio's mapped memory-profile file can be truncated under it at startup.
+TEST(LaunchFlagsTest, StudioWritesItsMemoryProfileWithoutAMapping) {
+    const nlohmann::json flags = nlohmann::json::parse(StudioLaunchFlags());
+    EXPECT_EQ(flags.at("FIntMmapForMemProfStorageThrottle"), "0");
+}
+
 }  // namespace
 }  // namespace nightcap::run

@@ -16,6 +16,12 @@ constexpr std::pair<const char*, const char*> kFlags[] = {
     {"FIntDebugForceMSAASamples", "1"},
 };
 
+// Studio's previous-session check can truncate this session's own memory-profile file while a worker
+// writes through its mapping, which kills Studio at startup with SIGBUS.
+constexpr std::pair<const char*, const char*> kStudioFlags[] = {
+    {"FIntMmapForMemProfStorageThrottle", "0"},
+};
+
 }
 
 std::string AddLaunchFlags(std::string_view json) {
@@ -24,6 +30,12 @@ std::string AddLaunchFlags(std::string_view json) {
     for (const auto& [name, value] : kFlags) {
         if (!flags.contains(name)) flags[name] = value;
     }
+    return flags.dump();
+}
+
+std::string StudioLaunchFlags() {
+    nlohmann::json flags = nlohmann::json::object();
+    for (const auto& [name, value] : kStudioFlags) flags[name] = value;
     return flags.dump();
 }
 

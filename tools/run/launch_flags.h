@@ -12,4 +12,7 @@ namespace nightcap::run {
 // `json` already has stays.
 std::string AddLaunchFlags(std::string_view json);
 
+// The ClientAppSettings every Studio launch uses.
+std::string StudioLaunchFlags();
+
 }

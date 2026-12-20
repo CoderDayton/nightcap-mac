@@ -1849,6 +1849,15 @@ int main(int argc, char** argv, char** envp) {
     }
 #endif
     if (session && !studio && !prepare_client_files(environment, paths, *session, bundle)) return 1;
+    if (session && studio) {
+        const std::filesystem::path file = paths.state_root() / "studio" / "ClientAppSettings.json";
+        std::string error;
+        if (nightcap::config::WriteClientSettingsFile(file, nightcap::run::StudioLaunchFlags(), &error)) {
+            nightcap::darwin::overlay_file(bundle / "Contents/MacOS/ClientSettings/ClientAppSettings.json", file);
+        } else {
+            std::fprintf(stderr, "nightcap: Studio FFlags: %s\n", error.c_str());
+        }
+    }
     if (session && !studio) {
         const nightcap::config::GraphicsSettings& graphics = session->settings.graphics;
         nightcap::darwin::set_metal_gpu(graphics.gpu);
