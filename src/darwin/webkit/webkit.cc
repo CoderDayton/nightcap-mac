@@ -361,6 +361,9 @@ void cookie_delete(Id self, Sel, Id cookie, const void* done) {
     complete_later(done, 0);
 }
 
+// Website data lives in the browser window's own profile, so there are no records to list here.
+void store_fetch_records(Id, Sel, Id, const void* handler) { complete_later(handler, 1, array_from({})); }
+
 void cookie_all(Id self, Sel, const void* handler) {
     if (is_private(self)) return complete_later(handler, 1, array_from({}));
     std::vector<Id> cookies;
@@ -1296,6 +1299,7 @@ void define_webkit() {
                   .cmethod("nonPersistentDataStore", store_private)
                   .method("isPersistent", store_persistent)
                   .method("httpCookieStore", store_cookies)
+                  .method("fetchDataRecordsOfTypes:completionHandler:", store_fetch_records)
                   .method("dealloc", store_dealloc)
                   .finish();
     g_configuration =
