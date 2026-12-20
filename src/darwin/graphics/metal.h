@@ -40,6 +40,9 @@ void add_layer_methods(fnd::Builder& metal_layer);
 // 0 is every window.
 void close_layers(int window);
 void settle_frames();
+// The window system asked backend `window` for a frame: a window whose layers present on surfaces of their
+// own commits its own surface, or SDL never takes an interactive resize.
+void expose_window(int window);
 
 #if NIGHTCAP_HAVE_METAL
 

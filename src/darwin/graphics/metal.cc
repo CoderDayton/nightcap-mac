@@ -690,6 +690,7 @@ fnd::Id made_shared_device() { return nullptr; }
 void add_layer_methods(fnd::Builder&) {}
 void close_layers(int) {}
 void settle_frames() {}
+void expose_window(int) {}
 #endif
 
 }  // namespace mtl

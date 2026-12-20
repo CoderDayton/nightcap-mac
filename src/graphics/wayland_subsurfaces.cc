@@ -316,8 +316,9 @@ void WaylandSubsurfaces::Place(Child& child, int x, int y, int width, int height
     child.height = height;
 }
 
-void WaylandSubsurfaces::Refresh() {
+void WaylandSubsurfaces::Refresh(bool wanted) {
     Impl& s = *impl_;
+    s.moved = s.moved || wanted;
     int width = 0, height = 0;
     if (!SDL_GetWindowSizeInPixels(s.window, &width, &height) || width <= 0 || height <= 0) return;
     const bool resized = width != s.fill.width || height != s.fill.height;

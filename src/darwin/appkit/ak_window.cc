@@ -334,6 +334,9 @@ private:
                 r.kind = EventKind::kWindowFullscreen;
             } else if (resized->change == platform::WindowChange::kLeaveFullscreen) {
                 r.kind = EventKind::kWindowWindowed;
+            } else if (resized->change == platform::WindowChange::kExposed) {
+                mtl::expose_window(r.window);
+                return;
             } else {
                 return;
             }

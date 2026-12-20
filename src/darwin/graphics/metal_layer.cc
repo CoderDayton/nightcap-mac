@@ -431,6 +431,20 @@ std::shared_ptr<metal::Texture> mirror_target(Id buffer) {
     return texture;
 }
 
+void expose_window(int window) {
+    if (g_exiting.load()) return;
+    const std::lock_guard guard(g_lock);
+    const auto split = g_split.find(window);
+    if (split == g_split.end()) return;
+    for (auto& [self, held] : g_layers) {
+        ak::Rect at;
+        if (held.window == window && held.child != nullptr && ak::layer_place(self, at)) {
+            place(*split->second, *held.child, at);
+        }
+    }
+    split->second->Refresh(true);
+}
+
 void settle_frames() {
     if (g_exiting.load()) return;
     metal::Layer::DrainFrames();

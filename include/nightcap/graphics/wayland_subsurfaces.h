@@ -34,8 +34,9 @@ public:
     void Remove(Child* child);
     // In points from the window's top-left. The position shows from the next `Refresh`.
     void Place(Child& child, int x, int y, int width, int height);
-    // Commits the window's surface when a placement changed or the window was resized.
-    void Refresh();
+    // Commits the window's surface when a placement changed or the window was resized, or always with `wanted`.
+    // SDL holds back an interactive resize until that surface's frame callback, so it must commit when asked.
+    void Refresh(bool wanted = false);
 
 private:
     std::unique_ptr<Impl> impl_;

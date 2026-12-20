@@ -16,6 +16,8 @@ enum class WindowChange : std::uint8_t {
     kDisplayScaleChanged,
     kEnterFullscreen,
     kLeaveFullscreen,
+    // The window system wants a frame committed; its size may be held back until then.
+    kExposed,
 };
 
 struct WindowResizedEvent {
