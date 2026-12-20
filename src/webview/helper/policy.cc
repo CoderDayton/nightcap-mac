@@ -85,7 +85,8 @@ void arm_hold_timer(Context& context) {
     context.hold_timer = g_timeout_add(static_cast<guint>(wait.count()) + 1, on_hold_timer, &context);
 }
 
-bool hold_for_host(Surface& surface, WebKitPolicyDecision* decision, const char* uri, bool new_window) {
+bool hold_for_host(Surface& surface, WebKitPolicyDecision* decision, const char* uri, bool new_window,
+                   bool always_ask = false) {
     Context& context = *surface.context;
     WebKitNavigationAction* action =
         webkit_navigation_policy_decision_get_navigation_action(WEBKIT_NAVIGATION_POLICY_DECISION(decision));
@@ -99,7 +100,7 @@ bool hold_for_host(Surface& surface, WebKitPolicyDecision* decision, const char*
         type_of(webkit_navigation_action_get_navigation_type(action)),
         webkit_navigation_action_is_user_gesture(action) != FALSE,
         webkit_navigation_action_is_redirect(action) != FALSE};
-    if (!asks_host(ask)) return false;
+    if (!always_ask && !asks_host(ask)) return false;
     const std::string shown = host_token(uri);
     const auto id = context.holds.hold(Clock::now());
     if (!id) {
@@ -152,6 +153,14 @@ gboolean on_decide(WebKitWebView*, WebKitPolicyDecision* decision, WebKitPolicyD
         hand_launch_link(surface, uri);
         webkit_policy_decision_ignore(decision);
         return TRUE;
+    }
+    if (uri != nullptr && is_studio_auth_link(uri)) {
+        const char* page = surface.view != nullptr ? webkit_web_view_get_uri(surface.view) : nullptr;
+        const Context& context = *surface.context;
+        if (page != nullptr && classify_navigation(page) == PageAccess::kPrivileged && context.host_decides &&
+            !context.terminating && hold_for_host(surface, decision, uri, false, true)) {
+            return TRUE;
+        }
     }
     if (uri == nullptr || classify_navigation(uri) == PageAccess::kBlocked) {
         std::fprintf(stderr, "[webview] navigation blocked scheme=%s host=%s\n", scheme_token(uri).c_str(),
