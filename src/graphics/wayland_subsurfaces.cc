@@ -144,6 +144,7 @@ struct WaylandSubsurfaces::Impl {
     Fill old_fill;
     std::vector<Child*> children;
     bool moved = false;
+    int geometry_width = 0, geometry_height = 0;
 
     explicit Impl(const Wayland& wayland) : w(wayland) {}
 
@@ -330,6 +331,17 @@ void WaylandSubsurfaces::Refresh(bool wanted) {
         if (!s.NewFill(width, height)) return;
         w.marshal(s.parent, 1, nullptr, w.version(s.parent), 0, s.fill.buffer, 0, 0);
         w.marshal(s.parent, 2, nullptr, w.version(s.parent), 0, 0, 0, INT32_MAX, INT32_MAX);
+    }
+    // The window's own size, in this commit: else the frame takes the surface tree's bounds, which still
+    // hold a child's old buffer until it next presents.
+    int logical_width = 0, logical_height = 0;
+    auto* xdg = static_cast<Proxy*>(SDL_GetPointerProperty(SDL_GetWindowProperties(s.window),
+                                                           SDL_PROP_WINDOW_WAYLAND_XDG_SURFACE_POINTER, nullptr));
+    if (xdg != nullptr && SDL_GetWindowSize(s.window, &logical_width, &logical_height) &&
+        (logical_width != s.geometry_width || logical_height != s.geometry_height)) {
+        w.marshal(xdg, 3, nullptr, w.version(xdg), 0, 0, 0, logical_width, logical_height);
+        s.geometry_width = logical_width;
+        s.geometry_height = logical_height;
     }
     w.marshal(s.parent, 6, nullptr, w.version(s.parent), 0);
     w.flush(s.display);
