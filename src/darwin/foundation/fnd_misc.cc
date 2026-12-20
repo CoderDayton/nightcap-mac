@@ -3,7 +3,9 @@
 
 // NSLocale, NSTimeZone, NSUserDefaults and NSOrderedSet.
 
+#include <fcntl.h>
 #include <langinfo.h>
+#include <unistd.h>
 #include <locale.h>
 
 #include <algorithm>
@@ -13,6 +15,8 @@
 #include <cstring>
 #include <ctime>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -293,12 +297,64 @@ bool zone_equal(Id self, Sel, Id other) {
 std::uint64_t zone_hash(Id self, Sel) { return std::hash<std::string>{}(zone_of(self).name); }
 Id zone_copy(Id self, Sel, void*) { return objc::retain(self); }
 
-// ---- NSUserDefaults: one in-memory store, shared with CFPreferences.
+// ---- NSUserDefaults: one store, shared with CFPreferences, saved where macOS keeps it.
 
 std::mutex g_defaults_lock;
+std::string g_defaults_file;  // empty: memory only
+bool g_defaults_dirty = false;
+std::chrono::steady_clock::time_point g_defaults_written;
+
+std::string defaults_file() {
+    const char* home = std::getenv("HOME");
+    Id bundle = cmsg(objc::class_named("NSBundle"), "mainBundle");
+    Id id = bundle != nullptr ? msg(bundle, "bundleIdentifier") : nullptr;
+    if (home == nullptr || home[0] != '/' || id == nullptr || !is_string(id)) return {};
+    const std::string name = utf8_of(id);
+    if (name.empty() || name.starts_with('.') || name.find('/') != std::string::npos) return {};
+    return std::string(home) + "/Library/Preferences/" + name + ".plist";
+}
+
+Id new_mutable_dictionary() { return objc::retain(msg(cmsg(g_classes.mutable_dictionary, "alloc"), "init")); }
+
 Id defaults_store() {
-    static Id store = objc::retain(msg(cmsg(g_classes.mutable_dictionary, "alloc"), "init"));
+    static Id store = [] {
+        Id dictionary = new_mutable_dictionary();
+        g_defaults_file = defaults_file();
+        std::ifstream in(g_defaults_file, std::ios::binary);
+        if (!g_defaults_file.empty() && in) {
+            const std::string bytes{std::istreambuf_iterator<char>(in), {}};
+            Id saved = plist_read(bytes);
+            if (saved != nullptr && is_kind(saved, g_classes.dictionary))
+                msg<void>(dictionary, "addEntriesFromDictionary:", saved);
+        }
+        return dictionary;
+    }();
     return store;
+}
+// registerDefaults: values answer only for unset keys and are never saved.
+Id defaults_registered() {
+    static Id registered = new_mutable_dictionary();
+    return registered;
+}
+
+// Under g_defaults_lock. Written to a temporary file, then renamed over the old one.
+void save_defaults() {
+    if (!g_defaults_dirty || g_defaults_file.empty()) return;
+    const std::optional<std::string> bytes = plist_binary(defaults_store());
+    if (!bytes) return;
+    std::error_code ignored;
+    std::filesystem::create_directories(std::filesystem::path(g_defaults_file).parent_path(), ignored);
+    const std::string temp = g_defaults_file + ".tmp";
+    const int fd = ::open(temp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    if (fd < 0) return;
+    const bool written = ::write(fd, bytes->data(), bytes->size()) == static_cast<ssize_t>(bytes->size());
+    ::close(fd);
+    if (!written || ::rename(temp.c_str(), g_defaults_file.c_str()) != 0) {
+        ::unlink(temp.c_str());
+        return;
+    }
+    g_defaults_dirty = false;
+    g_defaults_written = std::chrono::steady_clock::now();
 }
 
 Id defaults_shared(Class cls, Sel) {
@@ -308,7 +364,9 @@ Id defaults_shared(Class cls, Sel) {
 // Retained and autoreleased under the lock: another thread's set may drop the store's reference.
 Id defaults_object(Id, Sel, Id key) {
     const std::lock_guard guard(g_defaults_lock);
-    Id value = key == nullptr ? nullptr : msg(defaults_store(), "objectForKey:", key);
+    if (key == nullptr) return nullptr;
+    Id value = msg(defaults_store(), "objectForKey:", key);
+    if (value == nullptr) value = msg(defaults_registered(), "objectForKey:", key);
     return value == nullptr ? nullptr : keep(objc::retain(value));
 }
 void defaults_set(Id, Sel, Id value, Id key) {
@@ -318,6 +376,9 @@ void defaults_set(Id, Sel, Id value, Id key) {
         msg<void>(defaults_store(), "removeObjectForKey:", key);
     else
         msg<void>(defaults_store(), "setObject:forKey:", value, key);
+    g_defaults_dirty = true;
+    // At most one write a second; a crash keeps everything set before the last one.
+    if (std::chrono::steady_clock::now() - g_defaults_written >= std::chrono::seconds(1)) save_defaults();
 }
 void defaults_remove(Id self, Sel, Id key) { defaults_set(self, nullptr, nullptr, key); }
 bool defaults_bool(Id self, Sel, Id key) {
@@ -341,7 +402,11 @@ void defaults_set_integer(Id self, Sel, std::int64_t value, Id key) {
     defaults_set(self, nullptr, number_integer(value), key);
 }
 void defaults_set_double(Id self, Sel, double value, Id key) { defaults_set(self, nullptr, number_double(value), key); }
-bool defaults_sync(Id, Sel) { return true; }
+bool defaults_sync(Id, Sel) {
+    const std::lock_guard guard(g_defaults_lock);
+    save_defaults();
+    return true;
+}
 Id defaults_domain(Id, Sel, Id) { return nullptr; }
 Id defaults_array(Id self, Sel, Id key) {
     Id value = defaults_object(self, nullptr, key);
@@ -351,7 +416,12 @@ Id defaults_dictionary(Id self, Sel, Id key) {
     Id value = defaults_object(self, nullptr, key);
     return value != nullptr && is_kind(value, g_classes.dictionary) ? value : nullptr;
 }
-Id defaults_representation(Id, Sel) { return keep(msg(defaults_store(), "copy")); }
+Id defaults_representation(Id, Sel) {
+    const std::lock_guard guard(g_defaults_lock);
+    Id merged = keep(msg(defaults_registered(), "mutableCopy"));
+    msg<void>(merged, "addEntriesFromDictionary:", defaults_store());
+    return merged;
+}
 Id defaults_init_suite(Id self, Sel, Id) { return self; }
 void defaults_suite(Id, Sel, Id) {}
 Id defaults_data(Id self, Sel, Id key) {
@@ -362,14 +432,7 @@ void defaults_set_domain(Id, Sel, Id, Id) {}
 void defaults_remove_domain(Id, Sel, Id) {}
 void defaults_register(Id, Sel, Id dictionary) {
     const std::lock_guard guard(g_defaults_lock);
-    Id store = defaults_store();
-    Id keys = msg(dictionary, "allKeys");
-    const auto* list = array_items(keys);
-    if (list == nullptr) return;
-    for (Id key : *list) {
-        if (msg(store, "objectForKey:", key) == nullptr)
-            msg<void>(store, "setObject:forKey:", msg(dictionary, "objectForKey:", key), key);
-    }
+    if (dictionary != nullptr) msg<void>(defaults_registered(), "addEntriesFromDictionary:", dictionary);
 }
 
 // ---- NSCalendar: the Gregorian calendar of the current locale.
@@ -639,6 +702,7 @@ void define_misc() {
 }
 
 Id user_defaults_object(Id key) { return defaults_object(nullptr, nullptr, key); }
+void user_defaults_save() { defaults_sync(nullptr, nullptr); }
 void user_defaults_set(Id key, Id value) { defaults_set(nullptr, nullptr, value, key); }
 Id user_defaults_keys() {
     const std::lock_guard guard(g_defaults_lock);
@@ -646,3 +710,7 @@ Id user_defaults_keys() {
 }
 
 }  // namespace nightcap::darwin::fnd
+
+namespace nightcap::darwin {
+void flush_user_defaults() { fnd::user_defaults_save(); }
+}  // namespace nightcap::darwin

@@ -10,6 +10,7 @@
 #include <cstring>
 #include <ctime>
 #include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -551,15 +552,8 @@ Id property_list_create_data(void*, Id list, CFIndex format, std::uint64_t, Id* 
 Id property_list_create_with_data(void*, Id data, std::uint64_t options, CFIndex* format, Id* error) {
     if (error != nullptr) *error = nullptr;
     const std::string_view bytes = data != nullptr ? data_view(data) : std::string_view{};
-    Id list = nullptr;
-    CFIndex found = 0;
-    if (bytes.starts_with("bplist00")) {
-        list = BinaryReader(bytes).read();
-        found = kFormatBinary;
-    } else if (bytes.find("<plist") != std::string_view::npos) {
-        list = parse_plist(bytes, true);
-        found = kFormatXml;
-    }
+    Id list = plist_read(bytes);
+    const CFIndex found = bytes.starts_with("bplist00") ? kFormatBinary : kFormatXml;
     if (list == nullptr) {
         fail(error, kReadCorrupt, "The data couldn’t be read because it isn’t in the correct format.");
         return nullptr;
@@ -571,6 +565,18 @@ Id property_list_create_with_data(void*, Id data, std::uint64_t options, CFIndex
 }
 
 }  // namespace
+
+Id fnd::plist_read(std::string_view bytes) {
+    if (bytes.starts_with("bplist00")) return BinaryReader(bytes).read();
+    if (bytes.find("<plist") != std::string_view::npos) return parse_plist(bytes, true);
+    return nullptr;
+}
+
+std::optional<std::string> fnd::plist_binary(Id list) {
+    BinaryWriter writer;
+    if (!writer.add(list, 0)) return std::nullopt;
+    return writer.finish();
+}
 
 void register_cf_property_list(loader::HostLibrary& library) {
     define(library, "_CFPropertyListCreateData", &property_list_create_data);

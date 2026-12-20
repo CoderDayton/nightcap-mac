@@ -85,4 +85,7 @@ struct CookieStore {
 };
 void set_cookie_store(CookieStore store);
 
+// Writes the client's user defaults to $HOME/Library/Preferences/<bundle id>.plist if any changed.
+void flush_user_defaults();
+
 }

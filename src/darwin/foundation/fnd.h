@@ -8,6 +8,7 @@
 #include <cstring>
 #include <deque>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -254,6 +255,11 @@ Id make_nserror(const char* domain, std::int64_t code, const std::string& text);
 Id known_bundles();
 Id user_defaults_object(Id key);
 void user_defaults_set(Id key, Id value);  // nil value removes the key
+void user_defaults_save();
+// A property list from binary (bplist00) or XML bytes; nil when they are neither. Autoreleased.
+Id plist_read(std::string_view bytes);
+// Nothing when the list holds a value property lists can't.
+std::optional<std::string> plist_binary(Id list);
 Id user_defaults_keys();
 
 // Run loops. A loop is an NSRunLoop; a source is created from a CFRunLoopSourceContext.

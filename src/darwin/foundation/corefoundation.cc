@@ -793,7 +793,10 @@ Id cf_preferences_keys(Id, Id, Id) {
     Id keys = user_defaults_keys();
     return keys == nullptr || msg<std::uint64_t>(keys, "count") == 0 ? nullptr : owned(keys);
 }
-bool cf_preferences_sync(Id, Id, Id) { return true; }
+bool cf_preferences_sync(Id, Id, Id) {
+    user_defaults_save();
+    return true;
+}
 bool cf_preferences_bool(Id key, Id, bool* valid) {
     Id value = user_defaults_object(key);
     if (valid != nullptr) *valid = value != nullptr;

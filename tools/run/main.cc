@@ -407,6 +407,7 @@ void stop_play_clock();
 
 void on_client_exit(int status) {
     nightcap::run::flush_cookie_storage();
+    nightcap::darwin::flush_user_defaults();
     stop_play_clock();
     // A crash in the client's exit handlers comes after the player quit.
     if (g_support_watch) nightcap::diagnostics::SupportWatch::ReportQuitting();
