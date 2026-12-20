@@ -27,10 +27,11 @@ bool valid_name(std::string_view name) {
     return true;
 }
 
+// ';' is kept: Studio saves its cookie list as ".ROBLOSECURITY;rbx-ip2;", and Apple's store keeps any value.
 bool valid_value(std::string_view value) {
     for (const char c : value) {
         const auto byte = static_cast<unsigned char>(c);
-        if (byte < 0x20 || byte == 0x7f || c == ';') return false;
+        if (byte < 0x20 || byte == 0x7f) return false;
     }
     return true;
 }

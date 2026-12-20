@@ -50,6 +50,14 @@ TEST(CookieJar, RoundTripsEveryField) {
     EXPECT_EQ(again.cookies(), (std::vector<Cookie>{first, second}));
 }
 
+TEST(CookieJar, KeepsStudiosSemicolonCookieList) {
+    const Cookie list =
+        make("/RobloxStudioAuth/Cookies", ".ROBLOSECURITY;rbx-ip2;", "www.roblox.com", "/RobloxStudioAuth", 4102444800);
+    CookieJar jar;
+    jar.replace({list}, 1000);
+    EXPECT_EQ(CookieJar::parse(jar.serialize()).cookies(), (std::vector<Cookie>{list}));
+}
+
 TEST(CookieJar, SerializeWritesAllSevenFields) {
     CookieJar jar;
     jar.replace({make("a", "", "x.com", "/")}, 1000);
@@ -130,10 +138,10 @@ TEST(CookieJar, NameRules) {
 }
 
 TEST(CookieJar, ValueRules) {
-    for (const char* bad : {"a;b", "a\nb", "a\rb", "a\x1f", "a\x7f"}) {
+    for (const char* bad : {"a\nb", "a\rb", "a\x1f", "a\x7f"}) {
         EXPECT_TRUE(replaced({make("n", bad)}).empty()) << bad;
     }
-    EXPECT_EQ(replaced({make("n", "a b,c=\"d\"")}).size(), 1u);
+    EXPECT_EQ(replaced({make("n", "a b,c=\"d\";e")}).size(), 1u);
     EXPECT_EQ(replaced({make("n", "caf\xc3\xa9")}).size(), 1u);
     EXPECT_EQ(replaced({make("n", "")}).size(), 1u);
 }

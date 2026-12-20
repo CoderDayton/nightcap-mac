@@ -248,6 +248,36 @@ TEST_F(DarwinDates, KeyConstantsHoldApplesValues) {
     EXPECT_NE(msg(cls("NSHTTPCookie"), "cookieWithProperties:", properties), nullptr);
 }
 
+// Studio passes some properties as numbers, as Apple's accepts.
+TEST_F(DarwinDates, CookieTakesNumberProperties) {
+    Id properties = fnd::dictionary_from(
+        {{text("Name"), text(".ROBLOSECURITY")},
+         {text("Value"), text("v")},
+         {text("Domain"), text(".roblox.com")},
+         {text("Version"), fnd::number_integer(0)},
+         {text("Max-Age"), fnd::number_integer(3600)},
+         {text("Secure"), fnd::number_bool(true)}});
+    Id cookie = msg(cls("NSHTTPCookie"), "cookieWithProperties:", properties);
+    ASSERT_NE(cookie, nullptr);
+    EXPECT_NE(msg<signed char>(cookie, "isSecure"), 0);
+    EXPECT_NE(msg(cookie, "expiresDate"), nullptr);
+}
+
+TEST_F(DarwinDates, CookieWithoutDomainTakesTheOriginHost) {
+    Id origin = msg(cls("NSURL"), "URLWithString:", text("https://www.roblox.com/RobloxStudioAuth/userid"));
+    Id expires = msg(cls("NSDate"), "dateWithTimeIntervalSinceNow:", 3600.0);
+    Id properties = fnd::dictionary_from(
+        {{text("OriginURL"), origin},
+         {text("Path"), text("/RobloxStudioAuth/userid")},
+         {text("Expires"), expires},
+         {text("Name"), text("userid")},
+         {text("Value"), text("v")}});
+    Id cookie = msg(cls("NSHTTPCookie"), "cookieWithProperties:", properties);
+    ASSERT_NE(cookie, nullptr) << "Studio saves its sign-in with these properties only";
+    EXPECT_EQ(fnd::utf8_of(msg(cookie, "domain")), "www.roblox.com");
+    EXPECT_EQ(msg<signed char>(cookie, "isSessionOnly"), 0);
+}
+
 TEST_F(DarwinDates, FileManagerTurnsPathBytesIntoAString) {
     Id manager = msg(cls("NSFileManager"), "defaultManager");
     const char bytes[] = "/tmp/session.AbC123trailing";

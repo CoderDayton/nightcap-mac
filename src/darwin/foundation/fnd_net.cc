@@ -270,12 +270,19 @@ Id cookie_with_properties(Class cls, Sel, Id properties) {
     if (properties == nullptr) return nullptr;
     auto text = [&](const char* key) {
         Id v = msg(properties, "objectForKey:", constant_string(key));
-        return v != nullptr ? utf8_of(v) : std::string();
+        // Numbers are accepted too (Version, Max-Age, Secure), by their string form.
+        if (v != nullptr && is_kind(v, g_classes.number)) v = msg(v, "stringValue");
+        return v != nullptr && is_kind(v, g_classes.string) ? utf8_of(v) : std::string();
     };
     auto* s = new CookieState;
     s->name = text("Name");
     s->value = text("Value");
     s->domain = text("Domain");
+    // Without a Domain, the OriginURL's host is the domain (Studio's saved sign-in gives only that).
+    if (Id origin = msg(properties, "objectForKey:", constant_string("OriginURL")); s->domain.empty() && origin) {
+        if (is_kind(origin, g_classes.string)) origin = cmsg(g_classes.url, "URLWithString:", origin);
+        if (Id host = origin != nullptr ? msg(origin, "host") : nullptr) s->domain = utf8_of(host);
+    }
     if (const std::string path = text("Path"); !path.empty()) s->path = path;
     s->secure = !text("Secure").empty() && text("Secure") != "FALSE" && text("Secure") != "0";
     if (Id expires = msg(properties, "objectForKey:", constant_string("Expires"))) {
