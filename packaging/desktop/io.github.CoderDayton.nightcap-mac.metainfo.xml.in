@@ -62,6 +62,11 @@
   </content_rating>
 
   <releases>
+    <release version="0.2.6" date="2026-12-20">
+      <description>
+        <p>The Flatpak starts again, a new sign-in replaces an expired one, shift lock works under gamescope, and a new setting closes Roblox when you leave a game.</p>
+      </description>
+    </release>
     <release version="0.2.5" date="2026-12-18">
       <description>
         <p>Frame rate caps hold their set number again, and the game can start through gamescope, gamemoderun or prime-run with your own environment variables.</p>
