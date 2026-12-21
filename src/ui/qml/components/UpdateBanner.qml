@@ -3,17 +3,18 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 
-// A strip over the top of Home while Roblox or Nightcap is out of date. It floats: nothing under it moves.
-// One line, Roblox first; Nightcap follows once Roblox is current.
+// A strip across the top of every page while Nightcap is out of date, the only place that says so. Roblox's own
+// Home shows a Roblox update in it first; Nightcap follows once Roblox is current.
 Rectangle {
     id: banner
 
     required property Backend backend
-    // False away from Home.
-    property bool shown: true
+    // True on Roblox's Home, where a Roblox update shows here too. The dock has it everywhere on Roblox's side.
+    property bool roblox: true
     property bool narrow: false
     readonly property UpdatesController updates: banner.backend.updates
     readonly property NightcapUpdatesController nightcap: banner.backend.nightcapUpdates
@@ -22,10 +23,11 @@ Rectangle {
     readonly property bool installed: banner.updates.known && !banner.updates.notInstalled
 
     // "" shows nothing. Home's Download button covers a missing Roblox, and its meter a download.
-    readonly property string status: banner.updates.downloading ? ""
-        : banner.updates.newer !== "" && banner.installed ? (banner.updates.required ? "tooOld" : "roblox")
+    readonly property string status: banner.roblox && banner.updates.downloading ? ""
+        : banner.roblox && banner.updates.newer !== "" && banner.installed ? (banner.updates.required ? "tooOld" : "roblox")
+        : banner.nightcap.restartNeeded ? "restart"
         : banner.nightcap.installing ? "installing"
-        : banner.nightcap.newer && !banner.nightcap.restartNeeded ? "nightcap"
+        : banner.nightcap.newer ? "nightcap"
         : ""
     readonly property bool urgent: banner.status === "tooOld"
     readonly property bool forRoblox: banner.status === "roblox" || banner.status === "tooOld"
@@ -37,6 +39,7 @@ Rectangle {
         switch (banner.status) {
         case "roblox": return qsTr("Roblox %1 is out").arg(banner.updates.newer)
         case "tooOld": return qsTr("Roblox %1 is too old to join games").arg(banner.updates.installedName)
+        case "restart": return qsTr("Restart Nightcap to use %1").arg(banner.nightcap.latest)
         case "installing": return qsTr("Updating Nightcap…")
         case "nightcap": return qsTr("Nightcap %1 is out").arg(banner.nightcap.latest)
         default: return ""
@@ -56,7 +59,7 @@ Rectangle {
     // "How to update" asks for the Updates card.
     signal openUpdates()
 
-    visible: banner.shown && banner.status !== ""
+    visible: banner.status !== ""
     implicitHeight: Style.px(44)
     color: Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(banner.tone, 0.2))
     Accessible.role: Accessible.Notification
@@ -123,6 +126,14 @@ Rectangle {
             maximumLineCount: 1
             font.pixelSize: Style.textSmall
             color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
+            // Why the update failed.
+            QQC2.ToolTip.visible: detailHover.hovered && banner.forNightcap && banner.nightcap.installFailed
+            QQC2.ToolTip.text: banner.nightcap.error
+            QQC2.ToolTip.delay: 0
+
+            HoverHandler {
+                id: detailHover
+            }
         }
         // Flat, not the dock's Play button: Play stays the only accent button in the window.
         PushButton {
@@ -130,7 +141,7 @@ Rectangle {
 
             objectName: "bannerButton"
             visible: banner.forRoblox || banner.forNightcap
-            // Installs where Nightcap can; otherwise opens the Updates card, like the dock's link.
+            // Installs where Nightcap can; otherwise opens the Updates card.
             text: qsTr("Update")
             enabled: !banner.waiting && (!banner.forRoblox || banner.updates.canDownload)
             onClicked: {

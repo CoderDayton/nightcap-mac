@@ -534,7 +534,7 @@ bool ShootLauncher(const QString& out, const QString& theme) {
         std::filesystem::remove(assess);
         automatic->reset();
     }
-    // Nightcap 0.2.0 is out: the banner and the dock say so.
+    // Nightcap 0.2.0 is out: the banner says so, on Home and over a page that starts below it.
     nightcap_answer("0.2.0", true);
     backend.nightcapUpdates()->set_updater(updater);
     backend.nightcapUpdates()->check();
@@ -549,6 +549,10 @@ bool ShootLauncher(const QString& out, const QString& theme) {
         const QString shot =
             QStringLiteral("%1/%2-%3x%4-nightcap-update").arg(out, theme).arg(kSizes[1].width).arg(kSizes[1].height);
         ok = Save(window, shot + QStringLiteral(".png")) && ok;
+        window->setProperty("view", QString());
+        Settle(&backend);
+        QTest::qWait(300);
+        ok = Save(window, shot + QStringLiteral("-page.png")) && ok;
     }
     const auto dock_shot = [&](const char* name) {
         window->setProperty("view", QStringLiteral("home"));
@@ -562,7 +566,7 @@ bool ShootLauncher(const QString& out, const QString& theme) {
                               .arg(QString::fromLatin1(name))) &&
              ok;
     };
-    // The check fails: the dock's second line says so.
+    // The check fails: the banner stays as it was.
     std::filesystem::remove(nightcap_latest);
     backend.nightcapUpdates()->check();
     if (!QTest::qWaitFor([&backend] { return !backend.nightcapUpdates()->error().isEmpty(); }, 5000)) {
@@ -571,7 +575,7 @@ bool ShootLauncher(const QString& out, const QString& theme) {
     } else {
         dock_shot("nightcap-check-failed");
     }
-    // 0.2.0 can install, and automatic updates (on by default) install it: the dock asks for a restart. That lasts
+    // 0.2.0 can install, and automatic updates (on by default) install it: the banner asks for a restart. That lasts
     // until Nightcap restarts, so it comes last.
     nightcap_answer("0.2.0", true, true);
     backend.nightcapUpdates()->check();

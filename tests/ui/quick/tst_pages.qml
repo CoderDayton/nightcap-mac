@@ -871,11 +871,38 @@ TestCase {
         compare(findChild(banner, "bannerButton").primary, false, "Play is the only accent button")
         wait(50)
         compare(logo.mapToItem(window.contentItem, 0, 0).y, before.y)
-        window.show("servers")
-        verify(!banner.visible)
-        window.show("home")
         harness.offerNightcap("9.9.9", false)
         tryVerify(() => !banner.visible, 5000)
+    }
+
+    // Every page but Home starts below the banner, and the dock leaves Nightcap's updates to it.
+    function test_the_banner_is_on_every_page_and_the_only_place() {
+        const banner = findChild(window.contentItem, "updateBanner")
+        const dock = findChild(window.contentItem, "dock")
+        const side = window.side
+        window.show("servers")
+        harness.settle()
+        const servers = findChild(window.contentItem, "servers")
+        const top = () => servers.mapToItem(window.contentItem, 0, 0).y
+        const before = top()
+        const line = dock.line(dock.view)
+        harness.offerNightcap("9.9.9", true)
+        tryVerify(() => banner.visible, 5000)
+        compare(findChild(banner, "bannerHeadline").text, "Nightcap 9.9.9 is out")
+        tryVerify(() => top() === before + banner.height, 2000)
+        compare(dock.line(dock.view), line, "the dock says nothing of it")
+        window.goTo(0)
+        verify(banner.visible)
+        window.switchSide("studio")
+        window.show("home")
+        verify(banner.visible)
+        compare(findChild(banner, "bannerHeadline").text, "Nightcap 9.9.9 is out")
+        window.switchSide(side)
+        window.show("servers")
+        harness.offerNightcap("9.9.9", false)
+        tryVerify(() => !banner.visible, 5000)
+        tryVerify(() => top() === before, 2000)
+        window.show("home")
     }
 
     function test_a_failed_check_is_not_a_failed_update() {
@@ -887,7 +914,6 @@ TestCase {
         const nightcap = window.backend.nightcapUpdates
         tryVerify(() => !nightcap.checking && nightcap.error !== "", 5000)
         compare(findChild(banner, "bannerDetail").text, "You have " + nightcap.version)
-        verify(!findChild(window.contentItem, "dockHeadline").text.includes("Nightcap update failed"))
         nightcap.dismiss()
         harness.offerNightcap("9.9.9", false)
         tryVerify(() => !banner.visible, 5000)

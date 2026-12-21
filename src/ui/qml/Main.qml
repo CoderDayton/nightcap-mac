@@ -465,14 +465,16 @@ QQC2.ApplicationWindow {
                 Layout.fillHeight: true
                 spacing: 0
 
-                // The title bar floats over the page area. Home runs under it; the other pages start below it.
+                // The title bar and the update banner float over the page area. Home runs under them; the other pages
+                // start below.
                 Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
 
                     StackLayout {
                         anchors.fill: parent
-                        anchors.topMargin: window.ownTitleBar && window.view !== "home" ? titleBar.height : 0
+                        anchors.topMargin: window.view === "home" ? 0
+                            : (window.ownTitleBar ? titleBar.height : 0) + (updateBanner.status !== "" ? updateBanner.height : 0)
                         // Home, Servers, the settings pages, then the page that says why config.yaml can't be read.
                         currentIndex: window.view === "home" ? 0
                             : window.view === "servers" ? 1
@@ -516,12 +518,14 @@ QQC2.ApplicationWindow {
                         }
                     }
                     UpdateBanner {
+                        id: updateBanner
+
                         objectName: "updateBanner"
                         anchors.left: parent.left
                         anchors.right: parent.right
                         y: window.ownTitleBar ? titleBar.height : 0
                         backend: window.backend
-                        shown: window.view === "home"
+                        roblox: window.view === "home" && window.side === "player"
                         narrow: window.width < Style.px(820)
                         onOpenUpdates: window.revealCard("updates")
                     }
@@ -557,7 +561,6 @@ QQC2.ApplicationWindow {
             fill: window.panelFill
             bottomLeftRadius: window.cornerRadius
             bottomRightRadius: window.cornerRadius
-            onOpenUpdates: window.revealCard("updates")
         }
     }
     WindowEdges {

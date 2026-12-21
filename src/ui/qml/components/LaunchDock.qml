@@ -8,7 +8,7 @@ import QtQuick.Layouts
 import QtQuick.Templates as T
 import org.kde.kirigami as Kirigami
 
-// Across the bottom of every page: the app switch (which app, and what Nightcap is doing for it), "Skip launcher"
+// Across the bottom of every page: the app switch (which app, and how it stands), "Skip launcher"
 // and Play (Restart while a change waits for one, Join game while a start waits for a Roblox update), or Launch on
 // the Studio side. Before there's a Roblox, Home holds Download and the dock links it.
 Rectangle {
@@ -29,7 +29,6 @@ Rectangle {
     readonly property UpdatesController updates: dock.backend.updates
     readonly property LaunchController launch: dock.backend.launch
     readonly property RestartController restart: dock.backend.restart
-    readonly property NightcapUpdatesController nightcap: dock.backend.nightcapUpdates
     readonly property bool joining: dock.backend.pendingJoin
     readonly property bool tooOld: dock.updates.required && !dock.missing
     readonly property SettingItem skip: dock.backend.config.ready ? dock.backend.config.item("launcher.open_game_directly") : null
@@ -42,7 +41,8 @@ Rectangle {
     readonly property string error: dock.updates.downloadError !== "" ? dock.updates.downloadError
         : dock.launch.error !== "" ? dock.launch.error
         : dock.restart.error
-    // What the dock reports, most pressing first; every line, the dot and the links follow from it.
+    // What the dock reports, most pressing first; every line, the dot and the links follow from it. Nightcap's own
+    // updates show in the banner.
     readonly property string status: dock.error !== "" ? "error"
         : dock.downloading ? "downloading"
         : dock.launch.starting ? "starting"
@@ -53,15 +53,11 @@ Rectangle {
         : dock.missing ? "missing"
         : dock.tooOld ? "tooOld"
         : dock.updates.newer !== "" ? "robloxNew"
-        : dock.nightcap.restartNeeded ? "nightcapRestart"
-        : dock.nightcap.installing ? "nightcapInstalling"
-        : dock.nightcap.installFailed ? "nightcapFailed"
-        : dock.nightcap.newer ? "nightcapNew"
         : "ready"
     // [headline, second line, dot]. The dot: red when you can't play, orange when an update waits, green when
     // all is current.
     readonly property var view: {
-        const roblox = dock.updates.newer, have = dock.updates.installedName, latest = dock.nightcap.latest
+        const roblox = dock.updates.newer, have = dock.updates.installedName
         switch (dock.status) {
         case "error": return [dock.error, "", "bad"]
         case "downloading": return [dock.progressText, dock.updates.progress, "busy"]
@@ -79,12 +75,6 @@ Rectangle {
             return [qsTr("Roblox %1 is too old to join games").arg(have), qsTr("Download the new one to join games"), "bad"]
         case "robloxNew":
             return [qsTr("Roblox %1 is out").arg(roblox), qsTr("You have %1, which still joins games").arg(have), "warn"]
-        case "nightcapRestart": return [qsTr("Nightcap %1 is installed").arg(latest), qsTr("Restart Nightcap to use it"), "warn"]
-        case "nightcapInstalling": return [qsTr("Updating Nightcap…"), dock.nightcap.progress, "busy"]
-        case "nightcapFailed":
-            return [dock.nightcap.newer ? qsTr("Nightcap %1 is out").arg(latest) : qsTr("Ready"),
-                    qsTr("Nightcap update failed"), dock.nightcap.newer ? "warn" : "good"]
-        case "nightcapNew": return [qsTr("Nightcap %1 is out").arg(latest), qsTr("You have %1").arg(dock.nightcap.version), "warn"]
         default: return [qsTr("Ready"), dock.versions, "good"]
         }
     }
@@ -112,8 +102,6 @@ Rectangle {
     readonly property string versions: dock.missing || !dock.updates.known ? ""
         : qsTr("Roblox %1").arg(dock.short(dock.updates.installedName))
 
-    // The Update link asks for the Updates card.
-    signal openUpdates()
     signal sideRequested(string side)
 
     // 0.751.0.7511598 as 0.751; Home has the full one.
@@ -296,43 +284,12 @@ Rectangle {
         RowLayout {
             spacing: Style.unit * 2
 
-            // Hover for why the Nightcap update failed.
-            Rectangle {
-                visible: dock.player && dock.status === "nightcapFailed"
-                implicitWidth: Style.px(15)
-                implicitHeight: Style.px(15)
-                radius: width / 2
-                color: "transparent"
-                border.width: 1
-                border.color: Qt.alpha(Kirigami.Theme.textColor, whyHover.hovered ? 0.7 : Style.muted)
-                QQC2.ToolTip.visible: whyHover.hovered
-                QQC2.ToolTip.text: dock.nightcap.error
-                QQC2.ToolTip.delay: 0
-
-                Words {
-                    anchors.centerIn: parent
-                    text: "?"
-                    font.pixelSize: Style.px(10)
-                    font.weight: Font.DemiBold
-                    color: parent.border.color
-                }
-                HoverHandler {
-                    id: whyHover
-                }
-            }
             LinkButton {
                 objectName: "downloadNow"
                 visible: dock.player && ["missing", "tooOld", "robloxNew"].includes(dock.status)
                 enabled: dock.updates.canDownload
                 text: qsTr("Download")
                 onClicked: dock.updates.download()
-            }
-            LinkButton {
-                objectName: "updateNightcap"
-                visible: dock.player && (dock.status === "nightcapNew"
-                                         || dock.status === "nightcapFailed" && dock.nightcap.newer)
-                text: qsTr("Update")
-                onClicked: dock.openUpdates()
             }
             LinkButton {
                 objectName: "dismissError"
