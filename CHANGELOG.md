@@ -2,6 +2,13 @@
 
 This file lists Nightcap Mac's releases.
 
+## 0.2.7 - unreleased
+
+### Game
+
+- **Teleports with Close when leaving a game:** with the setting on, a teleport to another server or place closed
+  Roblox. Now only leaving the game does.
+
 ## 0.2.6 - 2026-12-20
 
 ### Game

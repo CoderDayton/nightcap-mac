@@ -108,6 +108,35 @@ TEST(GameEventReader, ATeleportThatJoinsNothingLeavesDisconnectsAlone) {
     EXPECT_EQ(event->kind, GameEvent::Kind::kLeft);
 }
 
+// A reserved-server teleport from a 0.2.6 report: its disconnect counts as leaving the server, but the player is
+// still in the game, so window.close_on_leave keeps it open. Leaving logs leaveUGCGameInternal before the disconnect.
+TEST(GameEventReader, OnlyThePlayerLeavingClosesTheGame) {
+    GameEventReader reader;
+    std::vector<GameEvent> events;
+    const auto read = [&](std::string_view line) {
+        if (std::optional<GameEvent> event = reader.Read(line)) events.push_back(*event);
+    };
+    read(
+        "[FLog::GameJoinUtil] GameJoinUtil::initiateTeleportToReservedServer: URL: https://gamejoin.roblox.com/v1/"
+        "join-reserved-game BODY: {\"placeId\":17541193}");
+    read("2026-12-21T19:32:01.624Z,14.624157,c05f76c0,7 [FLog::Network] Time to disconnect replication data: 0.310209");
+    read("2026-12-21T19:32:01.675Z,14.675977,c05f76c0,6 [FLog::SessionTransitionFSM] Teleported.");
+    read(
+        "2026-12-21T19:32:01.680Z,14.680699,c05f76c0,6 [FLog::Output] ! Joining game "
+        "'28a326c1-5f7c-4635-93f5-9ec9915ad435' place 17541193 at 10.34.0.20");
+    read("2026-12-21T19:32:01.680Z,14.680716,c05f76c0,6 [FLog::GameJoinLoadTime] Report game_join_loadtime: sid:x");
+    ASSERT_EQ(events.size(), 4U);
+    EXPECT_EQ(events[1].kind, GameEvent::Kind::kLeft);
+    for (const GameEvent& event : events) EXPECT_FALSE(PlayerLeft(event));
+
+    events.clear();
+    read("2026-12-21T17:12:06.669Z,1088.669922,a6227440,6 [FLog::SingleSurfaceApp] leaveUGCGameInternal");
+    read("2026-12-21T17:12:06.680Z,1088.680908,ff96c0,7 [FLog::Network] Time to disconnect replication data: 0.045610");
+    ASSERT_EQ(events.size(), 2U);
+    EXPECT_TRUE(PlayerLeft(events[0]));
+    EXPECT_FALSE(PlayerLeft(events[1]));
+}
+
 TEST(GameEventReader, ADisconnectWithoutATeleportIsLeaving) {
     GameEventReader reader;
     const std::optional<GameEvent> event = reader.Read("[FLog::Network] Time to disconnect replication data: 0.01");
