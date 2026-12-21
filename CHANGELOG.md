@@ -153,12 +153,6 @@ no longer patches the client, replaces its assets or sets FFlags outside Roblox'
   it. Shaders still see the game's full screen size, so ambient occlusion, clouds and other screen effects stay
   lined up with the scene.
 
-### Updates
-
-- **Roblox Studio downloads:** `nightcap-updater update --product studio` downloads and verifies the newest
-  Roblox Studio for Mac, `check-latest --product studio` names it, and `verify-current --product studio` checks
-  the installed copy. Studio only updates when asked and keeps no older copy to roll back to.
-
 ### Roblox
 
 - **Nightcap no longer patches Roblox:** the back button is gone. Roblox's own title bar now shows inside the
