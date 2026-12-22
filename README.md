@@ -44,9 +44,9 @@ first launch.
   emulation.
 - **Always up to date.** Nightcap downloads Roblox for you and keeps it
   current, always on Roblox's newest build.
-- **Server history.** The launcher keeps the servers you played on, checks
-  which still run and rejoins them the way you first joined, private servers
-  included. Paste a roblox.com link or place ID to join any game.
+- **Server history.** The launcher keeps the servers you played on and rejoins
+  them the way you first joined, private servers included; if a public one has
+  shut down you join another. Paste a roblox.com link or place ID to join any game.
 - **Upscaling.** SGSR 2 or FSR 3.1 draw the 3D world smaller and rebuild it
   at full size; menus and text stay sharp. Without an upscaler, TAA smooths
   edges, and SA-RCAS sharpening works either way. See
@@ -186,8 +186,7 @@ website skips it and starts the game.
 - **Home**: Download Roblox on first start, then the last three servers you
   can rejoin. Rejoin repeats the original join, private servers included.
 - **Servers**: up to `launcher.server_history` past servers with their game
-  icons and whether each still runs, plus a box that joins any game by place
-  ID or roblox.com link.
+  icons, plus a box that joins any game by place ID or roblox.com link.
 - **Play** sits at the bottom of every page. "Skip
   launcher" opens the game directly from then on, and `launcher.after_play`
   keeps the launcher open, hides it to the tray or closes it once the game

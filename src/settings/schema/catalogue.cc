@@ -445,10 +445,8 @@ std::vector<Setting> Rows() {
         Number("launcher.server_history", "Server history",
                "How many past servers Servers lists. 0 keeps none, and no play time either.", 5),
         Toggle("launcher.check_servers", "Check servers",
-               "Asks Roblox's public server list whether the servers you played on are still running, while Home or "
-               "Servers is open. Sends the place, not your sign-in."),
-        Toggle("launcher.remove_closed_servers", "Remove closed servers",
-               "Takes a server off the list once a check finds it closed."),
+               "Rejoin first asks Roblox whether the public server is still running, with your sign-in, and joins "
+               "another one if it has shut down."),
         Toggle("launcher.play_time", "Count play time",
                "Adds up the time you spend in each game and shows it on Servers. Kept on this computer only."),
         Toggle("launcher.desktop_colors", "Use your desktop's colors",

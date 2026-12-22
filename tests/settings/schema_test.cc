@@ -363,7 +363,6 @@ TEST(SchemaTest, TheseSettingsApplyWithoutARestart) {
                         "launcher.after_play",
                         "launcher.server_history",
                         "launcher.check_servers",
-                        "launcher.remove_closed_servers",
                         "launcher.play_time",
                         "launcher.system_title_bar",
                         "launcher.corner_radius",

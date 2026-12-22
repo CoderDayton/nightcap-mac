@@ -26,15 +26,16 @@ namespace nightcap::ui {
 
 class LaunchController;
 
-// The past servers on Home and Servers. Names and states come from Roblox's public APIs on a worker of their
-// own, only while `watching` (one of those pages shows), at most once a minute. Place icons are fetched once
-// per place and session, shrunk and kept in the thumbnail folder; `thumbnail` is the cached file's URL.
+// The past servers on Home and Servers. Game names come from Roblox's public APIs on a worker of their own,
+// only while `watching` (one of those pages shows), at most once a minute. Place icons are fetched once per
+// place and session, shrunk and kept in the thumbnail folder; `thumbnail` is the cached file's URL. Whether a
+// server still runs is asked only when you rejoin it.
 class ServersController : public QObject {
     Q_OBJECT
     QML_ELEMENT
     QML_UNCREATABLE("Provided by the application")
     Q_PROPERTY(nightcap::ui::RecordList* list READ list CONSTANT)
-    // Home's few: servers Rejoin can reach, not closed ones; `row` is the entry in `list`.
+    // Home's few: servers Rejoin can reach; `row` is the entry in `list`.
     Q_PROPERTY(nightcap::ui::RecordList* recent READ recent CONSTANT)
     Q_PROPERTY(bool watching READ watching WRITE setWatching NOTIFY watchingChanged)
     Q_PROPERTY(bool checking READ checking NOTIFY changed)
@@ -43,7 +44,7 @@ class ServersController : public QObject {
     Q_PROPERTY(bool historyOff READ historyOff NOTIFY changed)
     // Since the last clear, until undone or dismissed.
     Q_PROPERTY(bool canUndoClear READ canUndoClear NOTIFY changed)
-    // A share link is being resolved before its join starts.
+    // Roblox is being asked about a share link or a server before the join starts.
     Q_PROPERTY(bool joining READ joining NOTIFY changed)
 
 public:
@@ -65,10 +66,12 @@ public:
     }
     void set_lookup(session::discord::PlaceLookup lookup) { lookup_ = std::move(lookup); }
     void set_share_post(session::PostSignedIn post) { share_post_ = std::move(post); }
-    // The game's saved sign-in, which share links are resolved with.
+    void set_join_post(session::PostSignedIn post) {
+        join_post_ = [post = std::move(post)](std::int64_t) { return post; };
+    }
     void set_sign_in_file(std::filesystem::path file) { sign_in_file_ = std::move(file); }
     bool joining() const { return joining_; }
-    // Whether the game may start now; a share link checks it once resolved, a second or two after Join.
+    // Whether the game may start now; a join that asks Roblox first checks it again with the answer.
     void set_can_join(std::function<bool()> can_join) { can_join_ = std::move(can_join); }
     // Empty keeps icons off.
     void set_thumbnail_dir(std::filesystem::path dir) { thumbnails_ = std::move(dir); }
@@ -95,7 +98,8 @@ signals:
 
 private:
     struct Loaded;
-    struct Checked;
+
+    void Open(const session::PastServer& server);
 
     void Show(session::ServerList servers);
     void Change(std::function<void(session::ServerList&)> change);
@@ -117,12 +121,14 @@ private:
     std::array<Worker, 3> icons_;
     std::size_t next_lane_ = 0;
     session::FetchText fetch_;
-    // A client per icon lane, so icons never queue behind each other or a slow server-list page.
+    // A client per icon lane, so icons never queue behind each other or a slow name lookup.
     std::array<session::FetchText, 3> icon_fetch_;
     session::discord::PlaceLookup lookup_;
     session::PostSignedIn share_post_;
     std::filesystem::path sign_in_file_;
-    // Apart from worker_, so a join never waits behind a server check.
+    // The join service's client names the place it is asked about, so there is one per question.
+    std::function<session::PostSignedIn(std::int64_t place)> join_post_;
+    // Apart from worker_, so a join never waits behind a name lookup.
     Worker share_;
     bool joining_ = false;
     std::optional<std::string> pending_share_;
@@ -141,7 +147,6 @@ private:
     std::optional<Cleared> cleared_;
     bool count_play_ = true;
     bool loaded_once_ = false;
-    std::map<std::string, session::ServerStatus> states_;
     // Places with an icon on disk and its write time, and places whose icon this session already tried to fetch.
     std::map<std::int64_t, std::int64_t> pictured_;
     std::set<std::int64_t> tried_;
@@ -150,7 +155,6 @@ private:
     std::size_t keep_ = 20;
     Worker::Id check_id_ = 0;
     bool check_ = true;
-    bool remove_closed_ = false;
     bool watching_ = false;
     bool checking_ = false;
     QString error_;
