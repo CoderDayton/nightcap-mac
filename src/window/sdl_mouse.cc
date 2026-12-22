@@ -184,7 +184,7 @@ bool SdlMouse::ApplyMode(const MouseOrder& order) {
         SDL_SetWindowMouseGrab(window_, false);
     }
     if (order.relative != relative_) {
-        if (order.relative && order.center && Unlocking()) {
+        if (order.relative && order.center && wayland_) {
             landing_ = true;
         } else if (!order.relative && std::exchange(landing_, false)) {
             // Relative mode is already off.
