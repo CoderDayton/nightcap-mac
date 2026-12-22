@@ -718,7 +718,7 @@ void GameWatch::On(const nightcap::session::GameEvent& event) {
         nightcap::graphics::pacing::RestartWindow();
     }
     Remember(event);
-    if (event.kind == Kind::kLeft && close_on_leave) {
+    if (close_on_leave && nightcap::session::PlayerLeft(event)) {
         std::fputs("[nightcap] left the game, so Nightcap closes (window.close_on_leave)\n", stderr);
         quit_app();
     }
