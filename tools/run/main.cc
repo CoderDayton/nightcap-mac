@@ -83,6 +83,7 @@
 #include "nightcap/runtime/roblox_theme.h"
 #include "nightcap/perf/cpu_cores.h"
 #include "nightcap/perf/frame_rate.h"
+#include "nightcap/perf/vrr.h"
 #include "nightcap/perf/saved_graphics.h"
 #include "nightcap/perf/game_mode.h"
 #include "nightcap/perf/host_hardware.h"
@@ -971,6 +972,12 @@ bool prepare_trust(const nightcap::runtime::Environment& environment, const nigh
     return true;
 }
 
+// Unknown counts as yes; only a definite no turns the VRR limit off.
+bool any_screen_can_do_vrr() {
+    return nightcap::perf::VrrScreen(nightcap::perf::ReadVrrConnectors(), {}) !=
+           nightcap::perf::VrrScreenState::kIncapable;
+}
+
 // Config, instance lock, network setup and session log, in that order, so a
 // second launch hands its link over without touching files the running one
 // uses, and leaves no log behind. Returns nothing when the launch must stop.
@@ -1041,8 +1048,12 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
         std::fprintf(stderr, "nightcap: %s\n", error.c_str());
         return std::nullopt;
     }
-    nightcap::graphics::SetPresentModePolicy(
-        nightcap::graphics::ResolvePresentModePolicy(settings.graphics.present_mode, settings.graphics.vsync));
+    // With the VRR limit, an Auto present mode waits for the screen, so frames can't tear past it.
+    const bool vrr_fifo = settings.graphics.present_mode == nightcap::config::PresentMode::kAuto &&
+                          settings.graphics.frame_rate_limit.mode == nightcap::config::FrameRateLimit::Mode::kVrr &&
+                          any_screen_can_do_vrr();
+    nightcap::graphics::SetPresentModePolicy(nightcap::graphics::ResolvePresentModePolicy(
+        vrr_fifo ? nightcap::config::PresentMode::kFifo : settings.graphics.present_mode, settings.graphics.vsync));
     *headless = *headless || settings.runtime.headless;
     nightcap::run::choose_renderer(environment, settings.graphics.renderer);
     setenv(nightcap::instance::kInstanceDirVariable, dir->path().c_str(), 1);
@@ -1294,8 +1305,12 @@ bool prepare_client_files(const nightcap::runtime::Environment& environment, con
     const nightcap::perf::FrameRate rate = nightcap::config::ToFrameRate(settings.graphics.frame_rate_limit);
     double display_hz = 0;
 #ifdef NIGHTCAP_HAS_SDL
+    const bool vrr = rate.mode == nightcap::perf::FrameRate::Mode::kVrr;
+    const bool vrr_screen = vrr && any_screen_can_do_vrr();
+    if (vrr && !vrr_screen)
+        std::fprintf(stderr, "[nightcap] frame-rate cap: VRR is set, but no connected screen supports it\n");
     // The client reads its cap before it opens a window, so SDL has to start here.
-    if (rate.mode == nightcap::perf::FrameRate::Mode::kDisplay && !headless) {
+    if ((rate.mode == nightcap::perf::FrameRate::Mode::kDisplay || vrr_screen) && !headless) {
         if (const auto started = nightcap::platform::StartSdlApplication(); !started) {
             std::fprintf(stderr, "[nightcap] frame-rate cap: %s\n", started.error().message.c_str());
         } else {

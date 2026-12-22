@@ -247,6 +247,18 @@ TEST_F(ConfigControllerTest, TheFrameRateRowKeepsItsCustomNumber) {
     EXPECT_EQ(config.status(), QStringLiteral("Frame rate limit set to 144 fps"));
 }
 
+TEST_F(ConfigControllerTest, ABlockedChoiceCannotBePicked) {
+    ConfigController& config = Open();
+    SettingItem* rate = config.item(QStringLiteral("graphics.frame_rate_limit"));
+    ASSERT_NE(rate, nullptr);
+    rate->SetChoiceState(QStringLiteral("vrr"), QStringLiteral("no"), {});
+    EXPECT_FALSE(rate->choose(QStringLiteral("vrr")));
+    EXPECT_NE(rate->choice(), QStringLiteral("vrr"));
+    rate->SetChoiceState(QStringLiteral("vrr"), {}, {});
+    EXPECT_TRUE(rate->choose(QStringLiteral("vrr")));
+    EXPECT_EQ(rate->choice(), QStringLiteral("vrr"));
+}
+
 TEST_F(ConfigControllerTest, APresetSliderShowsCustomUntilAPresetIsPicked) {
     ConfigController& config = Open();
     SettingItem* scale = config.item(QStringLiteral("graphics.render_scale"));

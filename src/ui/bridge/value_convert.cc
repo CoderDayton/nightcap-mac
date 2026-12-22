@@ -44,6 +44,7 @@ QString FrameRateChoice(const FrameRate& rate) {
     switch (rate.mode) {
     case FrameRate::Mode::kDisplay: return QStringLiteral("display");
     case FrameRate::Mode::kUnlimited: return QStringLiteral("unlimited");
+    case FrameRate::Mode::kVrr: return QStringLiteral("vrr");
     case FrameRate::Mode::kFixed: return ToQString(kCustomFrameRate);
     case FrameRate::Mode::kUnmanaged: break;
     }
@@ -53,6 +54,7 @@ QString FrameRateChoice(const FrameRate& rate) {
 FrameRate MakeFrameRate(const QString& choice, qint64 custom) {
     if (choice == QLatin1String("display")) return {FrameRate::Mode::kDisplay, 0};
     if (choice == QLatin1String("unlimited")) return {FrameRate::Mode::kUnlimited, 0};
+    if (choice == QLatin1String("vrr")) return {FrameRate::Mode::kVrr, 0};
     if (choice == ToQString(kCustomFrameRate)) return {FrameRate::Mode::kFixed, static_cast<int>(custom)};
     return {};
 }

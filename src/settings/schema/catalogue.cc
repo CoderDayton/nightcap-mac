@@ -15,7 +15,7 @@ namespace nightcap::settings {
 namespace {
 
 constexpr Choice kFrameRates[] = {
-    {"", "Roblox"}, {"display", "Display"}, {"unlimited", "Unlimited"}, {"custom", "Custom"}};
+    {"", "Roblox"}, {"display", "Display"}, {"unlimited", "Unlimited"}, {"vrr", "VRR"}, {"custom", "Custom"}};
 constexpr Choice kVsync[] = {{"on", "On"}, {"off", "Off"}};
 constexpr Alias kVsyncAliases[] = {{"auto", "off"}};
 constexpr Choice kPresentModes[] = {{"", "Auto"}, {"fifo", "FIFO"}, {"mailbox", "Mailbox"}, {"immediate", "Immediate"}};
@@ -137,6 +137,7 @@ std::vector<Setting> Rows() {
                 "• Roblox: use the cap in Roblox's own menu\n"
                 "• Display: match your screen's refresh rate\n"
                 "• Unlimited: no cap; uses the most power\n"
+                "• VRR: just under your screen's refresh rate; play fullscreen with adaptive sync on\n"
                 "• Custom: your own number",
          .choices = kFrameRates},
         {.key = "graphics.vsync",

@@ -31,7 +31,7 @@ enum class DiscordApp { kNightcap, kRoblox };
 
 // graphics.frame_rate_limit: -1 leaves the cap to Roblox's own settings.
 struct FrameRateLimit {
-    enum class Mode { kUnmanaged, kDisplay, kFixed, kUnlimited };
+    enum class Mode { kUnmanaged, kDisplay, kFixed, kUnlimited, kVrr };
     Mode mode = Mode::kUnmanaged;
     int fixed_fps = 0;
 

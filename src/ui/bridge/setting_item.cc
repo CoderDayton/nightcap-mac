@@ -90,7 +90,12 @@ QVariantList SettingItem::choices() const {
         const QString value = ToQString(choice.value);
         const QString note = choice_notes_.value(value).toString();
         const QString label = ToQString(choice.label);
-        list.append(ChoiceEntry(value, note.isEmpty() ? label : QStringLiteral("%1 (%2)").arg(label, note)));
+        QVariantMap entry = ChoiceEntry(value, note.isEmpty() ? label : QStringLiteral("%1 (%2)").arg(label, note));
+        const QString blocked = choice_blocks_.value(value).toString();
+        const QString notice = choice_notices_.value(value).toString();
+        if (!blocked.isEmpty()) entry.insert(QStringLiteral("blocked"), blocked);
+        if (!notice.isEmpty()) entry.insert(QStringLiteral("notice"), notice);
+        list.append(entry);
     }
     const QString current = choice();
     const std::string raw = current.toStdString();
@@ -166,6 +171,13 @@ void SettingItem::SetChoiceNotes(QVariantMap notes) {
     emit choicesChanged();
 }
 
+void SettingItem::SetChoiceState(const QString& value, const QString& blocked, const QString& notice) {
+    if (choice_blocks_.value(value).toString() == blocked && choice_notices_.value(value).toString() == notice) return;
+    choice_blocks_.insert(value, blocked);
+    choice_notices_.insert(value, notice);
+    emit choicesChanged();
+}
+
 void SettingItem::SetError(const QString& error) {
     if (error_ == error) return;
     error_ = error;
@@ -186,6 +198,7 @@ bool SettingItem::set(const QVariant& value) {
 
 bool SettingItem::choose(const QString& choice) {
     if (choice == this->choice()) return true;
+    if (!choice_blocks_.value(choice).toString().isEmpty()) return false;
     if (kind_ == ChoiceOrFile) {
         custom_pending_ = choice == ToQString(settings::kCustomChoice);
         const bool done = custom_pending_ || controller_->Set(*this, ToStdString(choice));
