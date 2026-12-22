@@ -115,6 +115,8 @@ BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& envir
     const std::filesystem::path self = std::filesystem::read_symlink("/proc/self/exe", self_error);
     if (!self_error) options.gpus = settings::MakeVulkanGpuSource(self);
 #endif
+    options.vrr = MakeVrrSource(QString::fromStdString(environment.GetOr("XDG_CURRENT_DESKTOP", "")),
+                                !environment.GetOr("SWAYSOCK", "").empty());
     std::error_code launcher_error;
     options.launcher_program = std::filesystem::read_symlink("/proc/self/exe", launcher_error);
     options.reopened = LauncherReopen::Decode(environment.GetOr(kLauncherReopenVariable, ""));
@@ -132,6 +134,7 @@ Backend::Backend(BackendOptions options, QObject* parent)
       replacements_(new ReplacementsController(options_.replacements_dir, &worker_, this)),
       audio_(new AudioController(config_, &worker_, options_.audio, this)),
       gpus_(new GpuController(config_, &worker_, options_.gpus, this)),
+      vrr_(new VrrController(config_, &worker_, options_.vrr, this)),
       storage_(new StorageController(options_.cache, options_.running, &worker_, this)),
       updates_(new UpdatesController(options_.data_root, options_.updater, &network_worker_, this)),
       // Offline backends (tests, ui_shots) never ask GitHub.

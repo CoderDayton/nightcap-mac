@@ -35,6 +35,7 @@ bool IsSet(const Value& value) {
 std::string Text(const Value& value) {
     if (const auto* text = std::get_if<std::string>(&value)) return *text;
     if (const auto* path = std::get_if<std::filesystem::path>(&value)) return path->string();
+    if (const auto* rate = std::get_if<config::FrameRateLimit>(&value)) return config::FrameRateLimitName(*rate);
     return {};
 }
 

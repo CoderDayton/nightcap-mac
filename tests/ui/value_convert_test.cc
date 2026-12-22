@@ -80,6 +80,8 @@ TEST(ValueConvertTest, NumbersAreClampedAndFrameRatesNameTheirChoice) {
     EXPECT_EQ(MakeFrameRate(QStringLiteral("custom"), 90).fixed_fps, 90);
     EXPECT_EQ(MakeFrameRate(QStringLiteral("display"), 90).mode, FrameRate::Mode::kDisplay);
     EXPECT_EQ(MakeFrameRate(QString(), 90).mode, FrameRate::Mode::kUnmanaged);
+    EXPECT_EQ(MakeFrameRate(QStringLiteral("vrr"), 90).mode, FrameRate::Mode::kVrr);
+    EXPECT_EQ(FrameRateChoice(FrameRate{FrameRate::Mode::kVrr, 0}), QStringLiteral("vrr"));
 }
 
 TEST(ValueConvertTest, StatusTextUsesTheLabelsPeopleSee) {

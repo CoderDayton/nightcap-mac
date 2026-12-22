@@ -19,6 +19,7 @@
 #include <string_view>
 #include <vector>
 
+#include "bridge/vrr_controller.h"
 #include "bridge/app_icon_controller.h"
 #include "bridge/app_info.h"
 #include "bridge/background_controller.h"
@@ -98,6 +99,8 @@ struct BackendOptions {
     std::vector<std::string> pending_join;
     std::shared_ptr<settings::AudioDeviceSource> audio;
     std::shared_ptr<settings::GpuSource> gpus;
+    // Empty in tests and ui_shots: nothing is asked and VRR stays selectable.
+    VrrSource vrr;
     bool watch_files = true;
     // The GPU was wanted and didn't start, so the launcher draws on the CPU.
     bool gpu_failed = false;
@@ -240,6 +243,7 @@ private:
     ReplacementsController* replacements_;
     AudioController* audio_;
     GpuController* gpus_;
+    VrrController* vrr_;
     StorageController* storage_;
     UpdatesController* updates_;
     NightcapUpdatesController* nightcap_updates_;

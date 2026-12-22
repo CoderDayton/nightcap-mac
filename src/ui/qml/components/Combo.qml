@@ -23,7 +23,7 @@ T.ComboBox {
     function widest(): real {
         let most = 0
         for (const option of combo.options)
-            most = Math.max(most, metrics.advanceWidth(option.label))
+            most = Math.max(most, metrics.advanceWidth(option.label), metrics.advanceWidth(option.blocked ?? ""))
         return most
     }
     function sync() {
@@ -88,10 +88,14 @@ T.ComboBox {
         required property var modelData
         required property int index
 
+        readonly property string blocked: option.modelData.blocked ?? ""
+
         width: ListView.view.width
-        text: option.modelData.label
+        // A greyed choice says why underneath: it takes no hover, so a tooltip would never show.
+        text: option.blocked === "" ? option.modelData.label : option.modelData.label + "\n" + option.blocked
         font.pixelSize: Style.textBody
         highlighted: combo.highlightedIndex === option.index
+        enabled: option.blocked === ""
     }
 
     popup: QQC2.Popup {
