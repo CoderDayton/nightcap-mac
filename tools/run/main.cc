@@ -87,6 +87,12 @@
 #include "nightcap/perf/game_mode.h"
 #include "nightcap/perf/host_hardware.h"
 #include "nightcap/perf/memory_watch.h"
+#ifdef NIGHTCAP_HAS_SDL
+#include <SDL3/SDL_video.h>
+
+#include "nightcap/platform/application.h"
+#include "nightcap/platform/display_refresh.h"
+#endif
 #ifdef NIGHTCAP_HAS_DESKTOP_GIO
 #include "nightcap/desktop/appearance.h"
 #include "nightcap/desktop/browser.h"
@@ -1260,7 +1266,7 @@ void sync_app_menu(const nightcap::runtime::Environment& environment, const nigh
 // The client reads its FFlags and assets from its bundle; Nightcap's are laid
 // over them there, so the installed client stays as the updater left it.
 bool prepare_client_files(const nightcap::runtime::Environment& environment, const nightcap::runtime::Paths& paths,
-                          const Session& session, const std::filesystem::path& bundle) {
+                          const Session& session, const std::filesystem::path& bundle, [[maybe_unused]] bool headless) {
     const nightcap::config::Settings& settings = session.settings;
     const std::filesystem::path fflags = paths.config_root() / "fflags.json";
     const nightcap::config::ClientSettingsJson built = nightcap::config::BuildClientSettings(fflags);
@@ -1285,8 +1291,20 @@ bool prepare_client_files(const nightcap::runtime::Environment& environment, con
     }
     if (built.from_file > 0) std::fprintf(stderr, "[nightcap] %zu FFlags from %s\n", built.from_file, fflags.c_str());
 
-    if (const std::optional<int> cap =
-            nightcap::perf::saved_settings_cap(nightcap::config::ToFrameRate(settings.graphics.frame_rate_limit))) {
+    const nightcap::perf::FrameRate rate = nightcap::config::ToFrameRate(settings.graphics.frame_rate_limit);
+    double display_hz = 0;
+#ifdef NIGHTCAP_HAS_SDL
+    // The client reads its cap before it opens a window, so SDL has to start here.
+    if (rate.mode == nightcap::perf::FrameRate::Mode::kDisplay && !headless) {
+        if (const auto started = nightcap::platform::StartSdlApplication(); !started) {
+            std::fprintf(stderr, "[nightcap] frame-rate cap: %s\n", started.error().message.c_str());
+        } else {
+            display_hz = nightcap::platform::QuerySdlDisplayRefreshCapabilities(SDL_GetPrimaryDisplay()).current_hz;
+            std::fprintf(stderr, "[nightcap] frame-rate cap: the primary screen runs at %.2f Hz\n", display_hz);
+        }
+    }
+#endif
+    if (const std::optional<int> cap = nightcap::perf::saved_settings_cap(rate, display_hz)) {
         if (const auto written =
                 nightcap::perf::write_saved_settings_cap(nightcap::runtime::RobloxDataRoot(paths), *cap);
             !written) {
@@ -1815,7 +1833,7 @@ int main(int argc, char** argv, char** envp) {
         nightcap::darwin::set_browser_handler(nightcap::desktop::OpenInDesktopBrowser);
     }
 #endif
-    if (session && !prepare_client_files(environment, paths, *session, bundle)) return 1;
+    if (session && !prepare_client_files(environment, paths, *session, bundle, headless)) return 1;
     if (session) {
         const nightcap::config::GraphicsSettings& graphics = session->settings.graphics;
         nightcap::darwin::set_metal_gpu(graphics.gpu);

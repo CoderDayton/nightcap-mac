@@ -8,6 +8,8 @@ This file lists Nightcap Mac's releases.
 
 - **Teleports with Close when leaving a game:** with the setting on, a teleport to another server or place closed
   Roblox. Now only leaving the game does.
+- **Display frame rate limit:** choosing Display changed nothing. It now caps the game at your primary screen's refresh
+  rate.
 - **Off-center cursor in first person:** on Wayland, moving the mouse while closing the Esc menu could lock the cursor
   beside the center, further off at low frame rates. It now locks in the center.
 - **Blurry, trailing characters with TAA:** with the camera still, a moving character was blended with its old poses.

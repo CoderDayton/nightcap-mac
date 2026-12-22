@@ -26,6 +26,11 @@ target_link_libraries(nightcap PRIVATE
   Nightcap::Replacements
   Nightcap::CustomFont
   Nightcap::CompileOptions)
+# The Display frame-rate limit asks SDL for the screen's refresh rate.
+if(TARGET Nightcap::Platform)
+  target_link_libraries(nightcap PRIVATE Nightcap::Platform)
+  target_compile_definitions(nightcap PRIVATE NIGHTCAP_HAS_SDL)
+endif()
 # With the updater built, nightcap alone runs the installed client.
 if(TARGET Nightcap::UpdateClient AND TARGET Nightcap::Update)
   target_link_libraries(nightcap PRIVATE Nightcap::UpdateClient)

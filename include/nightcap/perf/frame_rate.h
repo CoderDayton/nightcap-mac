@@ -18,7 +18,8 @@ struct FrameRate {
 
 inline constexpr int kUnlimitedCap = 9999;
 
-std::optional<int> saved_settings_cap(const FrameRate& rate);
+// display_hz is the screen's refresh rate, used by kDisplay; 0 when unknown.
+std::optional<int> saved_settings_cap(const FrameRate& rate, double display_hz = 0);
 Result<void> write_saved_settings_cap(const std::filesystem::path& settings_directory, int fps);
 
 }

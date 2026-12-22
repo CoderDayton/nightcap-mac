@@ -28,6 +28,13 @@ constexpr FrameRate kDefault{FrameRate::Mode::kClientDefault, 0};
 constexpr FrameRate kDisplay{FrameRate::Mode::kDisplay, 0};
 constexpr FrameRate kUnlimited{FrameRate::Mode::kUnlimited, 0};
 
+TEST(SavedSettingsCapTest, DisplaySavesTheScreenRefreshRate) {
+    EXPECT_EQ(saved_settings_cap(kDisplay, 144), 144);
+    EXPECT_EQ(saved_settings_cap(kDisplay, 119.88), 120);
+    EXPECT_EQ(saved_settings_cap(kDisplay, 0), std::nullopt);
+    EXPECT_EQ(saved_settings_cap(kDefault, 144), std::nullopt);
+}
+
 TEST(SavedSettingsCapTest, FixedRatesAreSavedAsAsked) {
     EXPECT_EQ(saved_settings_cap(kDefault), std::nullopt);
     EXPECT_EQ(saved_settings_cap(kDisplay), std::nullopt);

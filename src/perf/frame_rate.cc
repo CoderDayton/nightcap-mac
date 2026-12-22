@@ -10,6 +10,7 @@
 
 #include <array>
 #include <cerrno>
+#include <cmath>
 #include <cstddef>
 #include <string>
 #include <string_view>
@@ -103,8 +104,9 @@ Result<void> write_settings(const fs::path& file, std::string_view bytes, mode_t
 
 }
 
-std::optional<int> saved_settings_cap(const FrameRate& rate) {
+std::optional<int> saved_settings_cap(const FrameRate& rate, double display_hz) {
     if (rate.mode == FrameRate::Mode::kUnlimited) return kUnlimitedCap;
+    if (rate.mode == FrameRate::Mode::kDisplay && display_hz >= 1) return static_cast<int>(std::lround(display_hz));
     if (rate.mode != FrameRate::Mode::kFixed || rate.fps <= 0) return std::nullopt;
     return rate.fps;
 }
