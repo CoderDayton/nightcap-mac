@@ -4,6 +4,7 @@
 #include "scene.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <functional>
 #include <thread>
@@ -91,7 +92,14 @@ std::uint32_t Pack(const std::array<float, 3>& c) {
 
 }  // namespace
 
-void DrawAliased(const Shot& shot, std::uint32_t* colour, float* depth) {
+std::uint16_t ToHalf(float value) {
+    const float size = std::abs(value);
+    const std::uint32_t bits = size < 0x1p-14F ? static_cast<std::uint32_t>(std::lround(size * 0x1p24F))
+                                               : (std::bit_cast<std::uint32_t>(size) - (112U << 23) + 0x1000U) >> 13;
+    return static_cast<std::uint16_t>(bits | (std::signbit(value) ? 0x8000U : 0U));
+}
+
+void DrawAliased(const Shot& shot, std::uint32_t* colour, float* depth, std::uint16_t* motion) {
     Rows(shot.height, [&](std::uint32_t y) {
         for (std::uint32_t x = 0; x < shot.width; ++x) {
             const Hit hit = Trace(shot, static_cast<float>(x) + 0.5F - shot.jitter[0],
@@ -99,6 +107,12 @@ void DrawAliased(const Shot& shot, std::uint32_t* colour, float* depth) {
             const std::size_t i = std::size_t{y} * shot.width + x;
             colour[i] = Pack(hit.colour);
             depth[i] = hit.distance > 0.0F ? 0.1F / hit.distance : 0.0F;
+            // The game draws motion only for characters that moved.
+            const bool moved = hit.walker && shot.walker_moved != 0.0F;
+            motion[i * 4] = ToHalf(moved ? 0.5F * (shot.camera_moved - shot.walker_moved) / hit.distance : 0.0F);
+            motion[i * 4 + 1] = 0;
+            motion[i * 4 + 2] = ToHalf(moved ? depth[i] : 0.0F);
+            motion[i * 4 + 3] = 0;
         }
     });
 }

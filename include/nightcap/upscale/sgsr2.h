@@ -41,7 +41,6 @@ private:
     std::array<std::uint64_t, 11> measured_sums_{};
 
     std::array<float, 2> previous_jitter_{};
-    Image velocity_;
     Image motion_;
     // This frame's luma at luma_at_ and the last one's beside it, for the
     // camera-held motion's patch match.

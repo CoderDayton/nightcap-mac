@@ -27,7 +27,8 @@ struct Params {
     float jitter[2];
     // 1 when SceneInputs::opaque is set, for the reactive mask.
     float has_opaque;
-    float padding;
+    // 1 when SceneInputs::own_motion is.
+    float has_own_motion;
     float clip_to_previous[16];
     float pre_exposure;
     float tan_half_fov_x;
@@ -126,13 +127,10 @@ Sgsr2::~Sgsr2() {
 }
 
 std::vector<Upscaler::Image*> Sgsr2::Images() {
-    return {&velocity_, &motion_, &luma_[0], &luma_[1], &reactive_, &history_[0], &history_[1]};
+    return {&motion_, &luma_[0], &luma_[1], &reactive_, &history_[0], &history_[1]};
 }
 
 Result<void> Sgsr2::MakeImages(VkExtent2D render, VkExtent2D display) {
-    NIGHTCAP_TRY(velocity,
-                 MakeImage(render, VK_FORMAT_R8_UNORM, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT));
-    velocity_ = velocity;
     NIGHTCAP_TRY(motion, MakeImage(render, VK_FORMAT_R16G16B16A16_SFLOAT, kReadWrite));
     motion_ = motion;
     for (Image& luma : luma_) {
@@ -151,12 +149,10 @@ Result<void> Sgsr2::MakeImages(VkExtent2D render, VkExtent2D display) {
 }
 
 void Sgsr2::Prepare(VkCommandBuffer commands) {
-    // No motion vectors from the client: a zero velocity makes SGSR 2 reproject
-    // depth. History's w carries over every frame, so it must start at 0, not
-    // garbage.
+    // History's w carries over every frame, so it must start at 0, not garbage.
     const VkClearColorValue zero{};
     const VkImageSubresourceRange whole{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    for (const VkImage image : {velocity_.image, history_[0].image, history_[1].image}) {
+    for (const VkImage image : {history_[0].image, history_[1].image}) {
         vkCmdClearColorImage(commands, image, VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &whole);
     }
 }
@@ -181,6 +177,8 @@ Result<void> Sgsr2::RecordPasses(VkCommandBuffer commands, const SceneInputs& in
     params.jitter[1] = inputs.camera.jitter[1];
     const bool opaque = inputs.opaque != VK_NULL_HANDLE;
     params.has_opaque = opaque ? 1.0F : 0.0F;
+    const bool own_motion = inputs.own_motion != VK_NULL_HANDLE;
+    params.has_own_motion = own_motion ? 1.0F : 0.0F;
     params.pre_exposure = 1.0F;
     params.tan_half_fov_x = inputs.camera.tan_half_fov_x;
     params.near = 0.1F;
@@ -205,10 +203,11 @@ Result<void> Sgsr2::RecordPasses(VkCommandBuffer commands, const SceneInputs& in
         .Sampled(convert_set, 2, nearest, frame.depth, VK_IMAGE_LAYOUT_GENERAL)
         .Sampled(convert_set, 9, nearest, frame.previous_depth, VK_IMAGE_LAYOUT_GENERAL)
         .Sampled(convert_set, 10, nearest, luma_[luma_at_ ^ 1].view, VK_IMAGE_LAYOUT_GENERAL)
-        .Sampled(convert_set, 3, nearest, velocity_.view, VK_IMAGE_LAYOUT_GENERAL)
+        .Sampled(convert_set, 3, nearest, own_motion ? inputs.own_motion : inputs.color,
+                 own_motion ? inputs.own_motion_layout : inputs.color_layout)
         .Storage(convert_set, 4, motion_.view)
         .Storage(convert_set, 5, luma_[luma_at_].view)
-        // Without a solid-only image the shader reads none; the scene stands in.
+        // An image left out is not read; the scene stands in.
         .Sampled(convert_set, 7, nearest, opaque ? inputs.opaque : inputs.color,
                  opaque ? inputs.opaque_layout : inputs.color_layout)
         .Storage(convert_set, 8, reactive_.view);

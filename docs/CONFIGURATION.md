@@ -250,7 +250,8 @@ Beyond the config variables above.
 | `NIGHTCAP_PACING=frames` | print each late frame with its UTC time, to match the client's log |
 | `NIGHTCAP_PACING_LATE_MS=<ms>` | how long a frame must take to count as late in `[pacing]` reports (default `12.5`) |
 | `NIGHTCAP_MEMORY_REPORT=<n>` | periodic memory report |
-| `NIGHTCAP_GPU_REPORT=<n>` | every `<n>` seconds, `[gpu]` lines with the GPU time per frame from timestamp queries (Metal only), and what the upscaler costs when it runs; compare `graphics.render_scale` settings with it when the CPU caps the frame rate |
+| `NIGHTCAP_CHARACTER_MOTION=0` | stop giving SGSR 2, FSR 3.1 and TAA the real motion of the characters nearest the camera, which keeps them sharp while they move (Metal only); on by default. Every 1,800 frames an `[upscale] character motion` line says how many were followed, and with `NIGHTCAP_GPU_REPORT` why the rest were not |
+| `NIGHTCAP_GPU_REPORT=<n>` | every `<n>` seconds, `[gpu]` lines with the GPU time per frame from timestamp queries (Metal only), and what the upscaler and character motion cost when they run; compare `graphics.render_scale` settings with it when the CPU caps the frame rate |
 | `NIGHTCAP_UPDATE_TRACE`, `NIGHTCAP_WINDOW_TRACE`, `NIGHTCAP_WEBVIEW_TRACE`, `NIGHTCAP_INPUT_TRACE`, `NIGHTCAP_TRACE_ALL` | extra trace lines from the updater, window host, web view helper and input (each key and mouse button event, and the view it reaches); `0` is off |
 | `NIGHTCAP_WEBVIEW_TRACE=bodies` | web view traces plus the start of challenge and captcha response bodies, which can hold tokens |
 | `NIGHTCAP_UPDATE_COMPATIBILITY_PATH`, `NIGHTCAP_UPDATE_HELPER`, `NIGHTCAP_UPDATE_CANARY_BIN` | point the updater at other files; used by the AppImage |
