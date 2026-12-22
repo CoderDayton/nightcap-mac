@@ -38,9 +38,14 @@ struct GameEvent {
     std::string link_code{};
     std::string reason{};
     double join_seconds = 0;
+    // A kLeft from leaveUGCGameInternal, which only the player leaving logs. A replication disconnect alone can be
+    // a teleport's.
+    bool by_player = false;
 };
 
 std::optional<GameEvent> ParseGameEvent(std::string_view line);
+// The player left the game, rather than a teleport moving them: what window.close_on_leave acts on.
+bool PlayerLeft(const GameEvent& event);
 // Roblox logs "Transport selection: ... DatacenterId=26620" one line before the server line.
 std::optional<std::uint32_t> ParseDatacenterId(std::string_view line);
 // "  [server-info] joined server=203.0.113.x:52902 datacenter=26620", or datacenter=unknown.

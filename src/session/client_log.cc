@@ -152,14 +152,17 @@ std::optional<GameEvent> ParseGameEvent(std::string_view line) {
         }
         return event;
     }
-    if (line.find("leaveUGCGameInternal") != std::string_view::npos ||
-        line.find("Time to disconnect replication data") != std::string_view::npos) {
+    const bool by_player = line.find("leaveUGCGameInternal") != std::string_view::npos;
+    if (by_player || line.find("Time to disconnect replication data") != std::string_view::npos) {
         GameEvent event;
         event.kind = GameEvent::Kind::kLeft;
+        event.by_player = by_player;
         return event;
     }
     return std::nullopt;
 }
+
+bool PlayerLeft(const GameEvent& event) { return event.kind == GameEvent::Kind::kLeft && event.by_player; }
 
 std::optional<std::uint32_t> ParseDatacenterId(std::string_view line) {
     constexpr std::string_view kKey = "DatacenterId=";

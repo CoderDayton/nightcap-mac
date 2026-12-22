@@ -56,8 +56,8 @@ private:
     // right after an unlock can land on the old lock and be dropped. On Wayland a centre lock waits this long
     // after an unlock, warping on every pass, before it locks again.
     static constexpr std::uint64_t kUnlockLandNs = 100'000'000;
-    // Longest wait for the GPU before that lock; past it the lock goes ahead anyway.
-    static constexpr std::uint64_t kSettleNs = 50'000'000;
+    // Longest wait for the GPU before that lock; past it the lock goes ahead anyway. Covers three frames at 20 fps.
+    static constexpr std::uint64_t kSettleNs = 150'000'000;
 
     WindowSize Size();
     bool ApplyMode(const MouseOrder& order);
@@ -70,7 +70,7 @@ private:
     bool xwayland_;
     bool relative_ = false;
     bool centered_ = false;
-    // Relative mode wanted but held off until the last unlock has landed.
+    // Relative mode wanted but held off until Land() takes it, at the next Hold() once the last unlock has landed.
     bool landing_ = false;
     std::uint64_t unlocked_ns_ = 0;
     SDL_Cursor* shown_ = nullptr;

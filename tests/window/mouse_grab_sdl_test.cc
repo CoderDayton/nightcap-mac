@@ -356,6 +356,17 @@ TEST_F(WaylandMouseGrabSdlTest, ACentreLockAfterADragWaitsForTheGpuBeforeLocking
     EXPECT_FALSE(log.locked_at_call);
 }
 
+// First person after the Esc menu: the pointer moves on until the lock takes hold, which queued frames put off.
+TEST_F(WaylandMouseGrabSdlTest, ACentreLockFromAFreeCursorWaitsForTheGpuBeforeLocking) {
+    SettleLog log{window_};
+    graphics::WindowSurfaceCommits().SetSettler(&LogSettle, &log);
+    client_.lock.center = true;
+    ExpectLockedAtTheCentre();
+    graphics::WindowSurfaceCommits().ClearSettler(&log);
+    EXPECT_EQ(log.calls, 1);
+    EXPECT_FALSE(log.locked_at_call);
+}
+
 TEST_F(WaylandMouseGrabSdlTest, ShiftLockFromAFreeCursorLocksAtOnce) {
     client_.lock.center = true;
     Dispatch(1);
