@@ -61,6 +61,7 @@ std::optional<FrameRateLimit> ParseFrameRateLimit(std::string_view value) {
     if (value.empty() || value == "-1") return FrameRateLimit{};
     if (value == "display") return FrameRateLimit{Mode::kDisplay, 0};
     if (value == "unlimited") return FrameRateLimit{Mode::kUnlimited, 0};
+    if (value == "vrr") return FrameRateLimit{Mode::kVrr, 0};
     int fps = 0;
     const auto [end, failure] = std::from_chars(value.data(), value.data() + value.size(), fps);
     if (failure == std::errc() && end == value.data() + value.size() && fps > 0)
@@ -73,6 +74,7 @@ std::string FrameRateLimitName(const FrameRateLimit& limit) {
     case FrameRateLimit::Mode::kUnmanaged: return "-1";
     case FrameRateLimit::Mode::kDisplay: return "display";
     case FrameRateLimit::Mode::kUnlimited: return "unlimited";
+    case FrameRateLimit::Mode::kVrr: return "vrr";
     case FrameRateLimit::Mode::kFixed: return std::to_string(limit.fixed_fps);
     }
     return "-1";

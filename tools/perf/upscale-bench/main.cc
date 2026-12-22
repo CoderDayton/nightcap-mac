@@ -18,6 +18,7 @@
 #include <format>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -49,6 +50,10 @@ struct Options {
     bool opaque = true;
     // Image quality against an analytic scene instead of GPU time.
     bool quality = false;
+    // The same, of a character that moves on its own or with the camera.
+    bool walker = false;
+    // Gives the character's own motion, as the game's character pass does.
+    bool motion = false;
     std::string json;
 };
 
@@ -65,9 +70,26 @@ struct Quality {
     std::uint64_t checksum = 0xcbf29ce484222325ULL;
 };
 
+// RMS luma error, 0-255, on the walker and on the 24 pixels either side of it,
+// where a trail would show.
+struct WalkerCase {
+    const char* name;
+    float camera_step, walker_step, sway;
+    double body = 0, beside = 0;
+};
+using WalkerCases = std::array<WalkerCase, 5>;
+// Steps are in world units a frame: 0.02 is 4.3 pixels at 1720 wide.
+constexpr WalkerCases kWalkerCases{
+    {{"stands", 0, 0, 0},
+     {"walks", 0, 0.02F, 0},
+     {"idles", 0, 0, 0.01F},
+     {"followed", 0.02F, 0.02F, 0},
+     {"passed", 0.02F, 0, 0}}};
+
 constexpr const char* kUsage =
     "usage: upscale-bench [--upscaler sgsr2,fsr3,taa|all] [--scale 50,67,80,100] [--display 3440x1360]\n"
-    "                     [--frames 300] [--sharpness 0.8] [--still] [--no-opaque] [--json FILE] [--quality]\n";
+    "                     [--frames 300] [--sharpness 0.8] [--still] [--no-opaque] [--json FILE] [--quality]\n"
+    "                     [--walker] [--motion]\n";
 
 bool Parse(int argc, char** argv, Options& options) {
     for (int i = 1; i < argc; ++i) {
@@ -81,6 +103,10 @@ bool Parse(int argc, char** argv, Options& options) {
             options.still = true;
         } else if (arg == "--quality") {
             options.quality = true;
+        } else if (arg == "--walker") {
+            options.walker = true;
+        } else if (arg == "--motion") {
+            options.motion = true;
         } else if (arg == "--no-opaque") {
             options.opaque = false;
         } else if (value == nullptr) {
@@ -258,6 +284,7 @@ public:
             inputs.color = color_.view;
             inputs.depth = depth_.view;
             if (options.opaque) inputs.opaque = opaque_.view;
+            if (options.motion) inputs.own_motion = motion_.view;
             inputs.render = render;
             inputs.display = options.display;
             inputs.camera = history.Next(camera);
@@ -289,8 +316,12 @@ public:
     }
 
     // Converges on a still camera, then pans; null measures the aliased frame.
-    Quality Measure(Upscaler* upscaler, VkExtent2D render, const Options& options) {
+    // `walkers` scores those cases instead; `alone` drops history every frame.
+    Quality Measure(Upscaler* upscaler, VkExtent2D render, const Options& options, WalkerCases* walkers = nullptr,
+                    bool alone = false) {
         constexpr int kWarm = 64, kMeasured = 16, kGrid = 8;
+        constexpr int kWalkerWarm = 40, kWalkerMeasured = 8;
+        constexpr std::uint32_t kBeside = 24;
         constexpr float kPanPerFrame = 0.004F;
         const VkExtent2D display = options.display;
         MakeQualityImages(render, display);
@@ -299,6 +330,7 @@ public:
         const std::uint32_t phases = JitterPhases(render.width, display.width);
         auto* const colour = static_cast<std::uint32_t*>(upload_mapped_);
         auto* const depth = reinterpret_cast<float*>(colour + render_pixels);
+        auto* const motion = reinterpret_cast<std::uint16_t*>(depth + render_pixels);
         const auto* const shown = static_cast<const std::uint8_t*>(readback_mapped_);
 
         const auto luma = [](const std::uint8_t* p) { return 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]; };
@@ -326,10 +358,11 @@ public:
 
         CameraHistory history;
         std::uint64_t checksum = Quality{}.checksum;
-        const auto frame = [&](int n, float camera_x) -> const std::uint8_t* {
-            bench::Shot shot{render.width, render.height, camera_x, {}};
+        const auto frame = [&](int n, float camera_x, std::optional<float> walker = {}, float camera_moved = 0.0F,
+                               float walker_moved = 0.0F) -> const std::uint8_t* {
+            bench::Shot shot{render.width, render.height, camera_x, {}, walker, camera_moved, walker_moved};
             if (upscaler != nullptr) shot.jitter = JitterAt(static_cast<std::uint32_t>(n), phases);
-            bench::DrawAliased(shot, colour, depth);
+            bench::DrawAliased(shot, colour, depth, motion);
             if (upscaler == nullptr) return unpack();
             Camera camera;
             const Matrix projection{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0.1F, 0, 0, -1, 0};
@@ -342,8 +375,10 @@ public:
             SceneInputs inputs;
             inputs.color = color_.view;
             inputs.depth = depth_.view;
+            if (options.motion) inputs.own_motion = motion_.view;
             inputs.render = render;
             inputs.display = display;
+            if (alone) history.Forget();
             inputs.camera = history.Next(camera);
             if (const Result<void> recorded = upscaler->Record(commands_, inputs); !recorded) {
                 std::fprintf(stderr, "upscale-bench: %s\n", recorded.error().message.c_str());
@@ -359,6 +394,48 @@ public:
         };
 
         Quality out;
+        if (walkers != nullptr) {
+            int n = 0;
+            for (WalkerCase& c : *walkers) {
+                double body = 0, beside = 0;
+                std::size_t body_pixels = 0, beside_pixels = 0;
+                const auto walker_at = [&c](float t) { return c.walker_step * t + c.sway * std::sin(0.8F * t); };
+                for (int i = 0; i < kWalkerWarm + kWalkerMeasured; ++i, ++n) {
+                    const float t = static_cast<float>(i);
+                    const float x = c.camera_step * t;
+                    const float walker = walker_at(t);
+                    const std::uint8_t* image = frame(n, x, walker, i == 0 ? 0.0F : c.camera_step,
+                                                      i == 0 ? 0.0F : walker - walker_at(t - 1.0F));
+                    if (i < kWalkerWarm) continue;
+                    // The same for every upscaler and scale.
+                    std::vector<std::uint8_t>& truth = walker_references_[n];
+                    if (truth.empty()) {
+                        truth = bench::DrawReference({display.width, display.height, x, {}, walker}, kGrid);
+                    }
+                    for (std::uint32_t y = 0; y < display.height; ++y) {
+                        const std::uint8_t* row = &truth[std::size_t{y} * display.width * 4];
+                        std::uint32_t first = display.width, last = 0;
+                        for (std::uint32_t px = 0; px < display.width; ++px) {
+                            if (row[px * 4 + 3] == 0) continue;
+                            first = std::min(first, px);
+                            last = px;
+                        }
+                        if (first == display.width) continue;
+                        const std::uint32_t from = first > kBeside ? first - kBeside : 0;
+                        for (std::uint32_t px = from; px < std::min(last + kBeside + 1, display.width); ++px) {
+                            const double d =
+                                luma(image + (std::size_t{y} * display.width + px) * 4) - luma(row + px * 4);
+                            const bool on = px >= first && px <= last;
+                            (on ? body : beside) += d * d;
+                            ++(on ? body_pixels : beside_pixels);
+                        }
+                    }
+                }
+                c.body = std::sqrt(body / static_cast<double>(std::max<std::size_t>(body_pixels, 1)));
+                c.beside = std::sqrt(beside / static_cast<double>(std::max<std::size_t>(beside_pixels, 1)));
+            }
+            return out;
+        }
         const std::vector<std::uint8_t> still = bench::DrawReference({display.width, display.height, 0.0F, {}}, kGrid);
         std::vector<double> sum(display_pixels), squares(display_pixels);
         int n = 0;
@@ -417,6 +494,7 @@ private:
         constexpr VkImageUsageFlags kSampled = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
         color_ = Make(render, VK_FORMAT_A2B10G10R10_UNORM_PACK32, kSampled, VK_IMAGE_ASPECT_COLOR_BIT);
         depth_ = Make(render, VK_FORMAT_D32_SFLOAT, kSampled, VK_IMAGE_ASPECT_DEPTH_BIT);
+        motion_ = Make(render, VK_FORMAT_R16G16B16A16_SFLOAT, kSampled, VK_IMAGE_ASPECT_COLOR_BIT);
         target_ =
             Make(display, VK_FORMAT_R8G8B8A8_UNORM,
                  VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
@@ -433,13 +511,15 @@ private:
             vmaCreateBuffer(device_->allocator(), &info, &host, &made, &memory, &info_out);
             mapped = info_out.pMappedData;
         };
-        buffer(std::size_t{render.width} * render.height * 8, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, upload_, upload_memory_,
-               upload_mapped_);
+        buffer(std::size_t{render.width} * render.height * 16, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, upload_,
+               upload_memory_, upload_mapped_);
         buffer(std::size_t{display.width} * display.height * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, readback_,
                readback_memory_, readback_mapped_);
         Begin();
-        Layout(commands_, color_.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
-               VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        for (const Image* image : {&color_, &motion_}) {
+            Layout(commands_, image->image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
+                   VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        }
         Layout(commands_, depth_.image, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         Layout(commands_, target_.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
@@ -462,6 +542,7 @@ private:
         };
         copy(color_, VK_IMAGE_ASPECT_COLOR_BIT, 0);
         copy(depth_, VK_IMAGE_ASPECT_DEPTH_BIT, std::size_t{render.width} * render.height * 4);
+        copy(motion_, VK_IMAGE_ASPECT_COLOR_BIT, std::size_t{render.width} * render.height * 8);
     }
 
     void ReadBack(VkExtent2D display) {
@@ -507,7 +588,7 @@ private:
         if (upload_ != VK_NULL_HANDLE) vmaDestroyBuffer(device_->allocator(), upload_, upload_memory_);
         if (readback_ != VK_NULL_HANDLE) vmaDestroyBuffer(device_->allocator(), readback_, readback_memory_);
         upload_ = readback_ = VK_NULL_HANDLE;
-        for (Image* image : {&color_, &opaque_, &depth_, &target_}) {
+        for (Image* image : {&color_, &opaque_, &depth_, &motion_, &target_}) {
             if (image->image == VK_NULL_HANDLE) continue;
             vkDestroyImageView(device_->device(), image->view, nullptr);
             vmaDestroyImage(device_->allocator(), image->image, image->memory);
@@ -538,7 +619,7 @@ private:
 
     // Noisy colour over a gradient and depth in blocks at different distances,
     // so there are edges to find. One block in ten has something see-through
-    // drawn over it: there the opaque scene is darker.
+    // drawn over it: there the opaque scene is darker. One in six moved on its own.
     void MakeScene(VkExtent2D render, VkExtent2D display) {
         vkDeviceWaitIdle(device_->device());
         DropImages();
@@ -546,13 +627,14 @@ private:
         color_ = Make(render, VK_FORMAT_A2B10G10R10_UNORM_PACK32, kSampled, VK_IMAGE_ASPECT_COLOR_BIT);
         opaque_ = Make(render, VK_FORMAT_A2B10G10R10_UNORM_PACK32, kSampled, VK_IMAGE_ASPECT_COLOR_BIT);
         depth_ = Make(render, VK_FORMAT_D32_SFLOAT, kSampled, VK_IMAGE_ASPECT_DEPTH_BIT);
+        motion_ = Make(render, VK_FORMAT_R16G16B16A16_SFLOAT, kSampled, VK_IMAGE_ASPECT_COLOR_BIT);
         target_ =
             Make(display, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
 
         const std::size_t pixels = std::size_t{render.width} * render.height;
         VkBufferCreateInfo buffer{};
         buffer.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-        buffer.size = pixels * 4 * 3;
+        buffer.size = pixels * 4 * 5;
         buffer.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
         VmaAllocationCreateInfo host{};
         host.usage = VMA_MEMORY_USAGE_AUTO;
@@ -578,10 +660,14 @@ private:
                 const float distance = 1.0F + static_cast<float>(block);
                 const float depth = 0.1F / distance;
                 std::memcpy(&words[2 * pixels + i], &depth, sizeof depth);
+                const std::array<std::uint16_t, 4> motion{
+                    bench::ToHalf(block % 6U == 0 ? 0.002F : 0.0F), 0, bench::ToHalf(block % 6U == 0 ? depth : 0.0F),
+                    0};
+                std::memcpy(&words[3 * pixels + 2 * i], motion.data(), sizeof motion);
             }
         }
         Begin();
-        for (const Image* image : {&color_, &opaque_}) {
+        for (const Image* image : {&color_, &opaque_, &motion_}) {
             Layout(commands_, image->image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
         }
@@ -599,6 +685,7 @@ private:
         copy(color_, VK_IMAGE_ASPECT_COLOR_BIT, 0);
         copy(opaque_, VK_IMAGE_ASPECT_COLOR_BIT, pixels * 4);
         copy(depth_, VK_IMAGE_ASPECT_DEPTH_BIT, pixels * 8);
+        copy(motion_, VK_IMAGE_ASPECT_COLOR_BIT, pixels * 12);
         Layout(commands_, target_.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
                VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
         Submit();
@@ -661,11 +748,12 @@ private:
     double ns_per_tick_ = 0;
     std::uint64_t mask_ = 0;
     std::string gpu_;
-    Image color_, opaque_, depth_, target_;
+    Image color_, opaque_, depth_, motion_, target_;
     VkBuffer upload_ = VK_NULL_HANDLE, readback_ = VK_NULL_HANDLE;
     VmaAllocation upload_memory_ = nullptr, readback_memory_ = nullptr;
     void* upload_mapped_ = nullptr;
     void* readback_mapped_ = nullptr;
+    std::map<int, std::vector<std::uint8_t>> walker_references_;
 };
 
 }  // namespace
@@ -683,6 +771,34 @@ int main(int argc, char** argv) {
     std::printf("%s, display %ux%u, %d frames after %d to warm up, sharpness %.2f, camera %s\n", bench.gpu().c_str(),
                 options.display.width, options.display.height, options.frames, options.warmup, options.sharpness,
                 options.still ? "still" : "moving");
+    if (options.walker) {
+        std::printf("\n  body/beside RMS error    %5s", "scale");
+        for (const WalkerCase& c : kWalkerCases) std::printf(" %13s", c.name);
+        std::printf("\n");
+        for (const int scale : options.scales) {
+            const auto scaled = [scale](std::uint32_t size) {
+                return static_cast<std::uint32_t>(std::lround(static_cast<double>(size) * scale / 100.0));
+            };
+            const VkExtent2D render{scaled(options.display.width), scaled(options.display.height)};
+            for (const UpscalerKind kind : options.kinds) {
+                if (!Runs(kind, scale)) continue;
+                for (const bool alone : {false, true}) {
+                    auto made = bench.Make(kind);
+                    if (!made) {
+                        std::fprintf(stderr, "upscale-bench: %s\n", made.error().message.c_str());
+                        return 1;
+                    }
+                    WalkerCases cases = kWalkerCases;
+                    bench.Measure(made->get(), render, options, &cases, alone);
+                    std::printf("  %-10s%-15s%4d%%", UpscalerName(kind), alone ? "no history" : "", scale);
+                    for (const WalkerCase& c : cases) std::printf("  %5.2f/%5.2f", c.body, c.beside);
+                    std::printf("\n");
+                    std::fflush(stdout);
+                }
+            }
+        }
+        return 0;
+    }
     if (options.quality) {
         std::printf("\n  %-24s %8s %8s %8s %8s %8s %8s\n", "method", "scale", "still dB", "flicker", "pan dB",
                     "fast dB", "shimmer");

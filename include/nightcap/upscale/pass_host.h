@@ -47,8 +47,12 @@ protected:
     static constexpr std::size_t kSlots = 8;
     static constexpr VkImageUsageFlags kReadWrite = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
 
+    // What the CPU reads back must be cached, or each read crosses the bus.
+    enum class HostMemory { kWriteOnly, kReadBack };
+
     PassHost(const graphics::VulkanDevice& device, std::mutex& queue_lock) : device_(device), queue_lock_(queue_lock) {}
-    Result<void> InitHost(std::span<const VkDescriptorPoolSize> pool, std::uint32_t sets, VkDeviceSize slot_bytes);
+    Result<void> InitHost(std::span<const VkDescriptorPoolSize> pool, std::uint32_t sets, VkDeviceSize slot_bytes,
+                          HostMemory memory = HostMemory::kWriteOnly);
     Result<Image> MakeImage(VkExtent2D size, VkFormat format, VkImageUsageFlags usage, std::uint32_t levels = 1);
     void Destroy(Image& image);
     Result<VkDescriptorSet> Allocate(VkDescriptorPool pool, VkDescriptorSetLayout layout);

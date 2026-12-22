@@ -14,7 +14,7 @@ namespace nightcap::upscale {
 using graphics::VulkanFail;
 
 Result<void> PassHost::InitHost(std::span<const VkDescriptorPoolSize> pool_sizes, std::uint32_t sets,
-                                VkDeviceSize slot_bytes) {
+                                VkDeviceSize slot_bytes, HostMemory memory) {
     const VkDevice device = device_.device();
     NIGHTCAP_TRY(linear, parts::Sampler(device, VK_FILTER_LINEAR));
     linear_ = linear;
@@ -25,10 +25,12 @@ Result<void> PassHost::InitHost(std::span<const VkDescriptorPoolSize> pool_sizes
     VkBufferCreateInfo buffer{};
     buffer.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
     buffer.size = kSlots * slot_bytes;
-    buffer.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
+    buffer.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
     VmaAllocationCreateInfo host{};
     host.usage = VMA_MEMORY_USAGE_AUTO;
-    host.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+    host.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT |
+                 (memory == HostMemory::kReadBack ? VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT
+                                                  : VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT);
     host.requiredFlags = VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
     VmaAllocationInfo mapped{};
     if (const VkResult result =

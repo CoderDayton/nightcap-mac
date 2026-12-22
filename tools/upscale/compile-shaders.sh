@@ -46,6 +46,10 @@ fsr_pass() {
   emit kSgsr2Upscale -fshader-stage=compute -DREQUEST_NDC_Y_UP "$sgsr/sgsr2_upscale.comp"
   emit kFsr3Inputs -fshader-stage=compute -I"$ours" "$ours/fsr3_inputs.comp"
   emit kTaa -fshader-stage=compute -I"$ours" "$ours/taa.comp"
+  emit kCharacterMotionRigidVertex -fshader-stage=vertex "$ours/character_motion.vert"
+  emit kCharacterMotionWeightedVertex -fshader-stage=vertex -DWEIGHTED "$ours/character_motion.vert"
+  emit kCharacterMotionFragment -fshader-stage=fragment "$ours/character_motion.frag"
+  emit kCharacterMotionFragmentMultisampled -fshader-stage=fragment -DMULTISAMPLED "$ours/character_motion.frag"
   fsr_pass kFsr3PrepareInputs prepare_inputs
   fsr_pass kFsr3LumaPyramid luma_pyramid
   fsr_pass kFsr3ShadingChangePyramid shading_change_pyramid

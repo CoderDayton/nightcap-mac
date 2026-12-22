@@ -90,6 +90,8 @@ public:
     void SetDeviceChoices(QVariantList choices);
     // A word shown after a choice's label, by choice value: "not installed".
     void SetChoiceNotes(QVariantMap notes);
+    // Why a choice can't be picked, and what to say when it is; empty for neither.
+    void SetChoiceState(const QString& value, const QString& blocked, const QString& notice);
     void SetError(const QString& error);
     void NotifyValue();
     void NotifyState();
@@ -116,6 +118,8 @@ private:
     QVariantList device_choices_;
     qint64 custom_rate_ = settings::kDefaultCustomFrameRate;
     QVariantMap choice_notes_;
+    QVariantMap choice_blocks_;
+    QVariantMap choice_notices_;
     // Custom picked, before a file is, or on a preset slider: shows the file
     // field or slider until a preset is picked; saves nothing by itself.
     bool custom_pending_ = false;

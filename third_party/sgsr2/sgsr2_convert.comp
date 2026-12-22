@@ -18,14 +18,7 @@
 // for what moves with the camera, such as the player's character (see
 // src/upscale/shaders/held_motion.glsl). Both read their neighbourhoods from a
 // tile in shared memory, each texel fetched and converted once (LoadTile).
-
-vec2 decodeVelocityFromTexture(vec2 ev) {
-    const float inv_div = 1.0f / (0.499f * 0.5f);
-    vec2 dv;
-    dv.xy = ev.xy * inv_div - 32767.0f / 65535.0f * inv_div;
-    //dv.z = uintBitsToFloat((uint(round(ev.z * 65535.0f)) << 16) | uint(round(ev.w * 65535.0f)));
-    return dv;
-}
+// InputVelocity and its encoding give way to OwnMotion (own_motion.glsl).
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
@@ -44,7 +37,7 @@ float RawReactive(vec3 opaque, vec3 final)
 
 layout(binding = 1) uniform highp sampler2D InputColor;
 layout(binding = 2) uniform highp sampler2D InputDepth;
-layout(binding = 3) uniform highp sampler2D InputVelocity;
+layout(binding = 3) uniform highp sampler2D OwnMotion;
 layout(binding = 4, rgba16f) uniform writeonly mediump image2D MotionDepthClipAlphaBuffer;
 layout(binding = 5, r32ui) uniform writeonly highp uimage2D YCoCgColor;
 // Last frame's InputDepth and YCoCgColor.
@@ -64,6 +57,7 @@ layout(binding = 0) uniform Params
     vec2                 displaySizeRcp;
     vec2                 jitterOffset;
     float                hasOpaque;
+    float                hasOwnMotion;
     vec4                 clipToPrevClip[4];
     float                preExposure;
     float                cameraFovAngleHor;
@@ -84,7 +78,14 @@ float PreviousLuma(vec2 at)
     return mix(mix(luma.w, luma.z, f.x), mix(luma.x, luma.y, f.x), f.y);
 }
 
+vec2 PreviousRange(vec2 at)
+{
+    vec4 luma = vec4(textureGather(PreviousYCoCg, at * params.ViewportSizeInverse, 0) >> 21u) / 2047.5;
+    return vec2(min(min(luma.x, luma.y), min(luma.z, luma.w)), max(max(luma.x, luma.y), max(luma.z, luma.w)));
+}
+
 #include "held_motion.glsl"
+#include "own_motion.glsl"
 
 // The group's 8x8 pixels and a 1-texel border, edge-clamped as texelFetch
 // was: linear colour and ToneLuma, then 1 - depth and RawReactive.
@@ -162,18 +163,26 @@ void main()
 
     //refer to ue/fsr2 PostProcessFFX_FSR2ConvertVelocity.usf, and using nearest depth for dilated motion
 
-    vec4 EncodedVelocity = texelFetch(InputVelocity, ivec2(gl_GlobalInvocationID.xy), 0);
+    vec3 own = vec3(0.0);
+    vec3 nearestOwn = vec3(0.0);
+    if (params.hasOwnMotion != 0.0 && params.reset == 0u)
+    {
+        ivec2 nearest = ivec2(0);
+        for (int i = 0; i < 9; ++i)
+        {
+            ivec2 offset = ivec2(i % 3 - 1, i / 3 - 1);
+            if (tileDepth[TileAt(offset)].x > tileDepth[TileAt(nearest)].x) nearest = offset;
+        }
+        own = texelFetch(OwnMotion, ivec2(InputPos), 0).xyz;
+        ivec2 at = clamp(ivec2(InputPos) + nearest, ivec2(0), ivec2(params.renderSize) - 1);
+        nearestOwn = texelFetch(OwnMotion, at, 0).xyz;
+    }
 
     vec2 motion;
     float mismatch = 0.0;
     bool reprojected = false;
     vec2 previousUV = vec2(0.0);
     float expectedZ = 0.0;
-    if (EncodedVelocity.x > 0.0)
-    {
-        motion = decodeVelocityFromTexture(EncodedVelocity.xy);
-    }
-    else
     {
 #ifdef REQUEST_NDC_Y_UP
         vec2 ScreenPos = vec2(2.0f * ViewportUV.x - 1.0f, 1.0f - 2.0f * ViewportUV.y);
@@ -221,7 +230,11 @@ void main()
     // When neither motion explains the pixel, history goes (held_motion.glsl).
     float held = 0.0;
     float fromColour = 0.0;
-    if (reprojected)
+    if (HasOwnMotion(own))
+    {
+        mismatch = OwnMismatch(own, ivec2(InputPos), params.renderSize, params.previousJitter - params.jitterOffset);
+    }
+    else if (reprojected)
     {
         float lumas[5];
         float zs[5];
@@ -240,6 +253,11 @@ void main()
         }
         mismatch = choice.mismatch;
         fromColour = choice.fromColour;
+    }
+    if (HasOwnMotion(nearestOwn))
+    {
+        motion = vec2(-2.0, 2.0) * nearestOwn.xy;
+        held = 0.0;
     }
 
     mediump vec4 v29 = vec4(motion, depthclip, ColorMax);

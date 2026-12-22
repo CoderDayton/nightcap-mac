@@ -13,7 +13,8 @@
 // NIGHTCAP_GPU_REPORT seconds. Off, none of it records anything.
 namespace nightcap::metal::gpu_timing {
 
-enum Mark : std::uint32_t { kBufferStart, kBufferEnd, kUpscaleStart, kUpscaleEnd, kMarks };
+// Character motion runs inside the upscale; its end is written only when it drew.
+enum Mark : std::uint32_t { kBufferStart, kBufferEnd, kUpscaleStart, kUpscaleEnd, kMotionStart, kMotionEnd, kMarks };
 
 // A pool of kMarks queries for one command buffer, or null when off or the
 // queue has no timestamps.

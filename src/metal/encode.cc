@@ -660,6 +660,27 @@ Result<void> CommandBuffer::DrawIndexed(Primitive primitive, std::uint32_t count
         if (indices->FirstUseBy(state_->id)) state_->submission.keep.push_back(indices);
     }
     vkCmdDrawIndexed(commands, count, instances, 0, base_vertex, base_instance);
+    // Jitter marks the upscaler's own 3D scene.
+    if (state_->scene.jitter && state_->render.pipeline->character() && primitive == Primitive::kTriangle &&
+        instances == 1 && SceneCharacterMotion()) {
+        const RenderState& render = state_->render;
+        std::optional<CharacterDraw> character;
+        if (render.depth_stencil != nullptr && render.depth_stencil->depth_write) {
+            character = NoteCharacter(*render.pipeline->character(), render.pipeline->vertex_buffers(),
+                                      (*state_->bindings)[static_cast<std::size_t>(air::Stage::kVertex)]);
+        }
+        if (character) {
+            character->indices = {indices, offset};
+            character->index_count = count;
+            character->base_vertex = base_vertex;
+            character->wide = wide;
+            character->cull = static_cast<std::uint8_t>(std::min<std::uint64_t>(render.cull, 2));
+            character->winding = render.winding == 0 ? 0 : 1;
+            character->depth = state_->scene.depth.get();
+            if (state_->scene.characters.empty()) state_->scene.characters.reserve(256);
+            state_->scene.characters.push_back(std::move(*character));
+        }
+    }
     if (replaced != nullptr) SetTexture(air::Stage::kFragment, 0, replaced);
     return {};
 }

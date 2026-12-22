@@ -99,6 +99,8 @@ set(NIGHTCAP_UI_SETTINGS_SOURCES
   bridge/studio_controller.h
   bridge/updates_controller.cc
   bridge/updates_controller.h
+  bridge/vrr_controller.cc
+  bridge/vrr_controller.h
   bridge/value_convert.cc
   bridge/value_convert.h
   bridge/worker.cc

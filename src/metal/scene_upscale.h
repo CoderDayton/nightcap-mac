@@ -9,18 +9,21 @@
 #include <array>
 #include <atomic>
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
 
+#include "character_tracker.h"
 #include "nightcap/base/result.h"
 #include "nightcap/metal/resources.h"
 #include "nightcap/metal/upscale.h"
 #include "nightcap/upscale/camera.h"
 
 namespace nightcap::upscale {
+struct SceneInputs;
 class Upscaler;
 class Sharpener;
 class Smaa;
@@ -120,6 +123,7 @@ struct PassScene {
     bool opaque_taken = false;
     std::uint32_t see_through_at = kNoDraw;
     std::uint32_t solid_after = 0;
+    std::vector<CharacterDraw> characters;
 };
 
 class SceneUpscaler final {
@@ -139,7 +143,8 @@ public:
     SceneUpscaler(const SceneUpscaler&) = delete;
     SceneUpscaler& operator=(const SceneUpscaler&) = delete;
 
-    void PassEnded(const PassScene& pass);
+    // Takes the pass's characters.
+    void PassEnded(PassScene& pass);
     std::optional<VkExtent2D> Drawn(const Texture& texture);
     std::optional<Scene> SceneOf(VkExtent2D extent);
     // The scene drawn into a target of this size.
@@ -164,6 +169,8 @@ public:
     Result<std::shared_ptr<Texture>> Opaque(const std::shared_ptr<Device>& device, const TextureDescriptor& scene,
                                             VkExtent2D size);
     const std::shared_ptr<Texture>& opaque() const { return opaque_; }
+    // Null until a frame had a character to follow.
+    const upscale::CharacterMotion* character_motion() const { return character_motion_.get(); }
     // With the lock held. Counts this frame's copies for the reactive mask: false
     // for one a later copy will replace, as the last frame's last copy did.
     bool TakesOpaque();
@@ -180,7 +187,10 @@ public:
     // With the lock held. SMAA's result before it is sharpened, kept like Shown's.
     Result<std::shared_ptr<Texture>> Smoothed(const std::shared_ptr<Device>& device, const TextureDescriptor& scene,
                                               VkExtent2D size);
-    upscale::CameraHistory& history() { return history_; }
+    // With the lock held. Moves the camera on to `now`, and draws the motion of
+    // the characters worth it into `inputs`; `hold` gets each buffer it read.
+    void Follow(VkCommandBuffer commands, const upscale::Camera& now, const Texture* depth,
+                const std::function<void(const std::shared_ptr<Buffer>&)>& hold, upscale::SceneInputs& inputs);
     std::mutex& lock() { return lock_; }
 
 private:
@@ -242,6 +252,10 @@ private:
     int order_logs_ = 0;
     std::uint64_t solid_after_passes_ = 0;
     upscale::CameraHistory history_;
+    std::vector<CharacterDraw> characters_;
+    CharacterTracker tracker_;
+    std::unique_ptr<upscale::CharacterMotion> character_motion_;
+    bool character_motion_failed_ = false;
     std::unique_ptr<upscale::Upscaler> upscaler_;
     bool failed_ = false;
     std::unique_ptr<upscale::Sharpener> sharpener_;

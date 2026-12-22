@@ -8,8 +8,18 @@ This file lists Nightcap Mac's releases.
 
 - **Teleports with Close when leaving a game:** with the setting on, a teleport to another server or place closed
   Roblox. Now only leaving the game does.
+- **VRR frame rate limit:** a new VRR choice caps the game just under your screen's refresh rate, for adaptive sync. It
+  uses FIFO presenting, and is greyed out when your screen or desktop setting rules it out.
+- **Display frame rate limit:** choosing Display changed nothing. It now caps the game at your primary screen's refresh
+  rate.
 - **Off-center cursor in first person:** on Wayland, moving the mouse while closing the Esc menu could lock the cursor
   beside the center, further off at low frame rates. It now locks in the center.
+- **Blurry, trailing characters with TAA:** with the camera still, a moving character was blended with its old poses.
+  Those are now dropped.
+- **Sharp moving characters:** SGSR 2, FSR 3.1 and TAA now follow the real movement of your character and the ones near
+  you, so they no longer blur or ghost while they move. `NIGHTCAP_CHARACTER_MOTION=0` turns it off.
+- **Flickering edges with SGSR 2 and FSR 3.1:** hard edges and fine detail lost their history when nothing had changed.
+  They now stay steady and sharper while standing still.
 
 ## 0.2.6 - 2026-12-20
 

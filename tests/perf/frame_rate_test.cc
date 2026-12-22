@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "nightcap/perf/frame_rate.h"
+#include "nightcap/perf/vrr.h"
 
 #include <gtest/gtest.h>
 #include <sys/stat.h>
@@ -27,6 +28,36 @@ FrameRate fixed(int fps) { return {FrameRate::Mode::kFixed, fps}; }
 constexpr FrameRate kDefault{FrameRate::Mode::kClientDefault, 0};
 constexpr FrameRate kDisplay{FrameRate::Mode::kDisplay, 0};
 constexpr FrameRate kUnlimited{FrameRate::Mode::kUnlimited, 0};
+
+TEST(SavedSettingsCapTest, DisplaySavesTheScreenRefreshRate) {
+    EXPECT_EQ(saved_settings_cap(kDisplay, 144), 144);
+    EXPECT_EQ(saved_settings_cap(kDisplay, 119.88), 120);
+    EXPECT_EQ(saved_settings_cap(kDisplay, 0), std::nullopt);
+    EXPECT_EQ(saved_settings_cap(kDefault, 144), std::nullopt);
+}
+
+TEST(SavedSettingsCapTest, VrrSavesJustUnderTheRefreshRate) {
+    constexpr FrameRate kVrr{FrameRate::Mode::kVrr, 0};
+    EXPECT_EQ(saved_settings_cap(kVrr, 120), 117);
+    EXPECT_EQ(saved_settings_cap(kVrr, 143.91), 141);
+    EXPECT_EQ(saved_settings_cap(kVrr, 0), std::nullopt);
+}
+
+TEST(VrrTest, ConnectorsAreNamedAsDesktopsNameThem) {
+    EXPECT_EQ(DrmConnectorName(10, 3), "DP-3");
+    EXPECT_EQ(DrmConnectorName(11, 1), "HDMI-A-1");
+    EXPECT_EQ(DrmConnectorName(14, 1), "eDP-1");
+    EXPECT_EQ(DrmConnectorName(99, 1), "Unknown-1");
+}
+
+TEST(VrrTest, OnlyADefiniteNoRulesAScreenOut) {
+    const std::vector<VrrConnector> mixed{{"DP-2", false}, {"DP-3", true}};
+    EXPECT_EQ(VrrScreen(mixed, "DP-3"), VrrScreenState::kCapable);
+    EXPECT_EQ(VrrScreen(mixed, "DP-2"), VrrScreenState::kIncapable);
+    EXPECT_EQ(VrrScreen(mixed, "Dell"), VrrScreenState::kUnknown);
+    EXPECT_EQ(VrrScreen(std::vector<VrrConnector>{{"DP-2", false}}, ""), VrrScreenState::kIncapable);
+    EXPECT_EQ(VrrScreen({}, "DP-3"), VrrScreenState::kUnknown);
+}
 
 TEST(SavedSettingsCapTest, FixedRatesAreSavedAsAsked) {
     EXPECT_EQ(saved_settings_cap(kDefault), std::nullopt);

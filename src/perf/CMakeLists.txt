@@ -5,6 +5,7 @@ find_package(Threads REQUIRED)
 
 add_library(nightcap_perf STATIC
   frame_rate.cc
+  vrr.cc
   saved_graphics.cc
   game_mode.cc
   cpu_cores.cc

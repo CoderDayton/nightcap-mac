@@ -51,6 +51,8 @@ public:
     static constexpr float kCutDistance = 64.0F;
 
     Reprojection Next(const Camera& now);
+    // The camera Next compares with.
+    const std::optional<Camera>& last() const { return last_; }
     void Forget() { last_.reset(); }
 
 private:

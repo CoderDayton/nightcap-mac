@@ -47,6 +47,10 @@ SettingItem* ConfigController::Find(std::string_view key) const {
 
 SettingItem* ConfigController::item(const QString& key) const { return Find(key.toStdString()); }
 
+void ConfigController::SetVrrUnavailable(bool unavailable) {
+    if (editor_) Apply(editor_->SetVrrUnavailable(unavailable));
+}
+
 QStringList ConfigController::Apply(const settings::ChangeSet& changes) {
     QSet<SettingItem*> touched;
     const auto notify = [&](const std::vector<std::string>& keys, void (SettingItem::*signal)(), QList<int> roles) {

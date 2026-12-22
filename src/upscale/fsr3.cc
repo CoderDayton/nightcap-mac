@@ -26,8 +26,9 @@ constexpr std::uint32_t kLinearBinding = 1001;
 constexpr parts::Binding kLinear{kLinearBinding, VK_DESCRIPTOR_TYPE_SAMPLER};
 
 // Each pass's bindings, as its SPIR-V declares them.
-constexpr parts::Binding kInputsBindings[] = {{0, kCombined}, {1, kCombined}, {2, kCombined}, {3, kStorage},
-                                              {4, kStorage},  {5, kCombined}, {6, kCombined}, {7, kStorage}};
+constexpr parts::Binding kInputsBindings[] = {{0, kCombined}, {1, kCombined}, {2, kCombined},
+                                              {3, kStorage},  {4, kStorage},  {5, kCombined},
+                                              {6, kCombined}, {7, kStorage},  {8, kCombined}};
 constexpr parts::Binding kPrepareInputsBindings[] = {{0, kTexture}, {1, kTexture}, {2, kTexture},
                                                      {3, kStorage}, {4, kStorage}, {5, kStorage},
                                                      {6, kStorage}, {7, kStorage}, {8, kBuffer}};
@@ -51,7 +52,7 @@ constexpr parts::Binding kAccumulateBindings[] = {
 
 // One frame's eight sets.
 constexpr VkDescriptorPoolSize kPoolSizes[] = {
-    {kCombined, 5}, {kTexture, 40}, {kStorage, 36}, {kBuffer, 10}, {VK_DESCRIPTOR_TYPE_SAMPLER, 4}};
+    {kCombined, 6}, {kTexture, 40}, {kStorage, 36}, {kBuffer, 10}, {VK_DESCRIPTOR_TYPE_SAMPLER, 4}};
 
 // cbFSR3Upscaler, std140.
 struct Constants {
@@ -95,8 +96,9 @@ struct InputsPush {
     std::uint32_t reset;
     float jitter[2];
     float previous_jitter[2];
+    std::uint32_t has_own_motion;
 };
-static_assert(sizeof(InputsPush) == 96);
+static_assert(sizeof(InputsPush) == 100);
 
 // The SPD constants sit apart from the main block, at the largest offset
 // alignment Vulkan allows.
@@ -337,6 +339,7 @@ Result<void> Fsr3::RecordPasses(VkCommandBuffer commands, const SceneInputs& inp
         return spd_mips_.levels[std::min(level, spd_mips_.levels.size() - 1)];
     };
     const bool opaque = inputs.opaque != VK_NULL_HANDLE;
+    const bool own_motion = inputs.own_motion != VK_NULL_HANDLE;
     const VkSampler nearest = Upscaler::nearest();
 
     parts::Writes writes;
@@ -349,7 +352,9 @@ Result<void> Fsr3::RecordPasses(VkCommandBuffer commands, const SceneInputs& inp
         .Storage(in, 4, reactive_.view)
         .Sampled(in, 5, nearest, frame.previous_depth, VK_IMAGE_LAYOUT_GENERAL)
         .Sampled(in, 6, linear(), held_luma_[odd_ ? 0 : 1].view, VK_IMAGE_LAYOUT_GENERAL)
-        .Storage(in, 7, held_luma_[odd_ ? 1 : 0].view);
+        .Storage(in, 7, held_luma_[odd_ ? 1 : 0].view)
+        .Sampled(in, 8, nearest, own_motion ? inputs.own_motion : inputs.color,
+                 own_motion ? inputs.own_motion_layout : inputs.color_layout);
     const auto cb = [&](VkDescriptorSet set, std::uint32_t binding) {
         writes.Buffer(set, binding, params(), frame.offset, sizeof(Constants));
     };
@@ -469,6 +474,7 @@ Result<void> Fsr3::RecordPasses(VkCommandBuffer commands, const SceneInputs& inp
     push.jitter[1] = inputs.camera.jitter[1];
     push.previous_jitter[0] = constants.previous_jitter[0];
     push.previous_jitter[1] = constants.previous_jitter[1];
+    push.has_own_motion = own_motion ? 1 : 0;
     vkCmdPushConstants(commands, stages_[kInputs].layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof push, &push);
 
     const VkExtent2D change_size{render.width / 2, render.height / 2};

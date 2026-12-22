@@ -26,4 +26,5 @@ set(NIGHTCAP_UI_TEST_SOURCES
   ui/single_instance_test.cc
   ui/updates_test.cc
   ui/value_convert_test.cc
+  ui/vrr_controller_test.cc
   ui/worker_test.cc)

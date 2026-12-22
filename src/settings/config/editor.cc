@@ -129,7 +129,18 @@ bool ConfigEditor::IsSet(std::string_view key) const {
 bool ConfigEditor::IsActive(std::string_view key) const {
     const Setting* setting = FindSetting(key);
     if (setting == nullptr) return true;
-    return settings::IsActive(*setting, [this](std::string_view other) { return Stored(other); });
+    return settings::IsActive(*setting, [this](std::string_view other) {
+        Value value = Stored(other);
+        const auto* rate = std::get_if<config::FrameRateLimit>(&value);
+        if (vrr_unavailable_ && rate != nullptr && rate->mode == config::FrameRateLimit::Mode::kVrr) return Value();
+        return value;
+    });
+}
+
+ChangeSet ConfigEditor::SetVrrUnavailable(bool unavailable) {
+    const Snapshot before = Rows();
+    vrr_unavailable_ = unavailable;
+    return Diff(before);
 }
 
 bool ConfigEditor::IsChanged(std::string_view key) const {

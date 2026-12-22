@@ -37,6 +37,10 @@ void StopSceneUpscaling(std::string_view why);
 void SetSceneSharpness(float sharpness);
 // Whether SA-RCAS alone sharpens the 3D world.
 bool SceneSharpening();
+// On unless NIGHTCAP_CHARACTER_MOTION=0. The upscaler or TAA gets the real motion of
+// the characters nearest the camera, in place of its guess from the camera alone.
+void SetSceneCharacterMotion(bool on);
+bool SceneCharacterMotion();
 // Render targets the 3D world draws to are made at `percent` of the size the
 // client asks for; 100 makes them at full size. Applies to targets made after.
 void SetSceneRenderScale(int percent);

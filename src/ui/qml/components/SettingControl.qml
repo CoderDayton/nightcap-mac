@@ -69,7 +69,34 @@ Loader {
                 detail: control.setting.help
                 options: control.setting.choices
                 current: control.setting.choice
-                onPicked: value => control.setting.choose(value)
+                onPicked: value => {
+                    // Read first: choosing rebuilds the list.
+                    const notice = options.find(option => option.value === value)?.notice ?? ""
+                    if (control.setting.choose(value) && notice !== "") {
+                        noticeSheet.text = notice
+                        noticeSheet.open()
+                    }
+                }
+            }
+            Sheet {
+                id: noticeSheet
+
+                property string text: ""
+
+                objectName: "choiceNotice"
+                heading: qsTr("Check your display settings")
+
+                Words {
+                    Layout.fillWidth: true
+                    text: noticeSheet.text
+                    wrapMode: Text.Wrap
+                }
+                PushButton {
+                    Layout.alignment: Qt.AlignRight
+                    text: qsTr("OK")
+                    primary: true
+                    onClicked: noticeSheet.close()
+                }
             }
             NumberField {
                 id: rateField

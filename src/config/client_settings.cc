@@ -16,6 +16,7 @@ perf::FrameRate ToFrameRate(const FrameRateLimit& limit) {
     case FrameRateLimit::Mode::kDisplay: return {Mode::kDisplay, 0};
     case FrameRateLimit::Mode::kFixed: return {Mode::kFixed, limit.fixed_fps};
     case FrameRateLimit::Mode::kUnlimited: return {Mode::kUnlimited, 0};
+    case FrameRateLimit::Mode::kVrr: return {Mode::kVrr, 0};
     case FrameRateLimit::Mode::kUnmanaged: break;
     }
     return {};

@@ -5,13 +5,18 @@
 // still world) or none on screen (held by the camera, such as the player's
 // character). The includer declares `sampler2D PreviousDepth`, last frame's
 // conventional depth, and defines `float PreviousLuma(vec2 at)`, last frame's
-// ToneLuma at `at` in render pixels (texel centres at + 0.5).
+// ToneLuma at `at` in render pixels (texel centres at + 0.5), and `vec2
+// PreviousRange(vec2 at)`, the least and most of the four texels around it.
 
 // Relative distance two depths may differ by and still be one surface.
 const float kSlack = 0.05;
 // Mean tone-mapped luma difference of a patch above which neither motion
-// explains the pixel; its history is gone at twice this. Tunable.
+// explains the pixel; its history is gone at twice this.
 const float kMaxError = 0.08;
+// The same outside last frame's range, which must agree: the difference alone
+// counts the jitter on a hard edge, the range alone drops too much beside
+// what moved. Tuned with upscale-bench --walker and --quality.
+const float kMaxOutside = 0.03;
 const ivec2 kCross[5] = ivec2[5](ivec2(0, 0), ivec2(0, -1), ivec2(-1, 0), ivec2(1, 0), ivec2(0, 1));
 
 // How surely last frame held a different surface where this pixel's was,
@@ -41,6 +46,19 @@ float PatchError(vec2 at, float lumas[5], float weights[5], float total)
 {
     float sum = 0.0;
     for (int i = 0; i < 5; ++i) sum += weights[i] * abs(lumas[i] - PreviousLuma(at + vec2(kCross[i])));
+    return sum / total;
+}
+
+// The same against the range of last frame's texels, not their blend: a hard
+// edge the jitter snapped to the next pixel is no difference.
+float PatchOutside(vec2 at, float lumas[5], float weights[5], float total)
+{
+    float sum = 0.0;
+    for (int i = 0; i < 5; ++i)
+    {
+        vec2 range = PreviousRange(at + vec2(kCross[i]));
+        sum += weights[i] * max(max(range.x - lumas[i], lumas[i] - range.y), 0.0);
+    }
     return sum / total;
 }
 
@@ -81,10 +99,11 @@ HeldMotion ChooseMotionFrom(float lumas[5], float zs[5], ivec2 pixel, uvec2 rend
     HeldMotion out_;
     out_.held = keptMismatch < 0.5 && keptError <= kMaxError && keptError <= 0.5 * movedError &&
                 movedError - keptError >= 0.01;
-    float error = out_.held ? keptError : movedError;
     out_.mismatch = out_.held ? keptMismatch : DepthMismatch(moved * texel, expectedZ);
     // Fewer taps on the centre's surface make the error less sure.
-    out_.fromColour = clamp(error / kMaxError - 1.0, 0.0, 1.0) * (total / 5.0);
+    float outside = PatchOutside(out_.held ? kept : moved, lumas, weights, total);
+    float over = min(outside / kMaxOutside, (out_.held ? keptError : movedError) / kMaxError);
+    out_.fromColour = clamp(over - 1.0, 0.0, 1.0) * (total / 5.0);
     out_.mismatch = max(out_.mismatch, out_.fromColour);
     return out_;
 }

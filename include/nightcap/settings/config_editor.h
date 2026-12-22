@@ -69,6 +69,8 @@ public:
     // Several keys saved as one change and one undo step; an empty value resets its key.
     Result<ChangeSet> SetMany(std::span<const std::pair<std::string_view, Value>> values);
     Result<ChangeSet> Refresh();
+    // No connected screen can do VRR, so the game ignores a saved VRR limit and greying does too.
+    ChangeSet SetVrrUnavailable(bool unavailable);
 
     bool CanUndo() const { return !undo_.empty(); }
     bool CanRedo() const { return !redo_.empty(); }
@@ -76,6 +78,8 @@ public:
     Result<ChangeSet> Redo();
 
 private:
+    bool vrr_unavailable_ = false;
+
     struct Entry {
         std::vector<config::Edit> forward;
         std::vector<config::Edit> inverse;
