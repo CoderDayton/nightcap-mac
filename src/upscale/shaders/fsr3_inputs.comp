@@ -20,6 +20,7 @@ layout(binding = 4, r8) uniform writeonly image2D reactive;
 // ToneLuma, last frame's (linear filtered) and this frame's.
 layout(binding = 6) uniform sampler2D previous_luma;
 layout(binding = 7, r16f) uniform writeonly image2D luma;
+layout(binding = 8) uniform sampler2D OwnMotion;
 
 layout(push_constant) uniform Inputs {
   // This frame's clip space (NDC y up) to last frame's.
@@ -29,11 +30,18 @@ layout(push_constant) uniform Inputs {
   uint reset;
   vec2 jitter;
   vec2 previous_jitter;
+  uint has_own_motion;
 } p;
 
 float PreviousLuma(vec2 at) { return textureLod(previous_luma, at / vec2(p.render), 0.0).r; }
 
+vec2 PreviousRange(vec2 at) {
+  const vec4 l = textureGather(previous_luma, at / vec2(p.render), 0);
+  return vec2(min(min(l.x, l.y), min(l.z, l.w)), max(max(l.x, l.y), max(l.z, l.w)));
+}
+
 #include "held_motion.glsl"
+#include "own_motion.glsl"
 #include "reactive.glsl"
 
 void main() {
@@ -50,7 +58,11 @@ void main() {
   const vec4 previous = p.clip_to_previous * vec4(2.0 * uv.x - 1.0, 1.0 - 2.0 * uv.y, own_depth, 1.0);
   vec2 moved = vec2(0.0);
   float unexplained = 0.0;
-  if (abs(previous.w) > 1.0e-6) {
+  const vec3 own = p.has_own_motion != 0u && p.reset == 0u ? texelFetch(OwnMotion, at, 0).xyz : vec3(0.0);
+  if (HasOwnMotion(own)) {
+    // FSR 3.1 checks its depth against last frame's itself.
+    moved = own.xy;
+  } else if (abs(previous.w) > 1.0e-6) {
     const vec2 ndc = previous.xy / previous.w;
     const vec2 previous_uv = vec2(0.5 * ndc.x + 0.5, 0.5 - 0.5 * ndc.y);
     moved = previous_uv - uv;

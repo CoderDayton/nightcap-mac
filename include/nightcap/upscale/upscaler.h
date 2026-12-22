@@ -32,10 +32,17 @@ struct SceneInputs {
     VkImageView depth = VK_NULL_HANDLE;
     VkImageLayout depth_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     std::uint32_t depth_samples = 1;
+    // What `depth` views, which lets CharacterMotion test against it; none is slower.
+    VkImage depth_image = VK_NULL_HANDLE;
+    VkFormat depth_format = VK_FORMAT_UNDEFINED;
     // The scene as it was before its first see-through draw, the size of
     // `render` or larger, for the reactive mask; none leaves the mask empty.
     VkImageView opaque = VK_NULL_HANDLE;
     VkImageLayout opaque_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    // Where characters were last frame, the size of `render` or larger, as
+    // shaders/own_motion.glsl reads it; none leaves every pixel to the camera.
+    VkImageView own_motion = VK_NULL_HANDLE;
+    VkImageLayout own_motion_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     VkExtent2D render{};
     VkExtent2D display{};
     Reprojection camera;

@@ -26,6 +26,7 @@ layout(binding = 5, rgba16f) uniform writeonly image2D history_out;
 layout(binding = 6, r32f) uniform writeonly image2D depth_out;
 layout(binding = 7, r16f) uniform writeonly image2D luma_out;
 layout(binding = 8) uniform sampler2D opaque;
+layout(binding = 9) uniform sampler2D OwnMotion;
 
 layout(push_constant) uniform Taa {
   // This frame's clip space (NDC y up) to last frame's.
@@ -39,6 +40,7 @@ layout(push_constant) uniform Taa {
   float frames_still;
   float frames_moving;
   uint scene_depth;
+  uint has_own_motion;
 } p;
 
 // Tuned with upscale-bench --quality against a 64-sample reference.
@@ -50,14 +52,43 @@ const float kMoving = 20.0;
 // bound, which only clips the jitter's own variation.
 const float kGammaStill = 2.0;
 const float kGammaMoving = 1.0;
+// How far outside its box history may lie where nothing moved: detail thinner
+// than a pixel is missing from the box on some frames of the jitter.
+const float kFaint = 0.12;
 
 const int kTaps = 5;
 const ivec2 kOffsets[5] = ivec2[5](ivec2(0, 0), ivec2(0, -1), ivec2(-1, 0), ivec2(1, 0), ivec2(0, 1));
 
 float PreviousLuma(vec2 at) { return textureLod(previous_luma, at / vec2(p.size), 0.0).r; }
 
+vec2 PreviousRange(vec2 at) {
+  const vec4 l = textureGather(previous_luma, at / vec2(p.size), 0);
+  return vec2(min(min(l.x, l.y), min(l.z, l.w)), max(max(l.x, l.y), max(l.z, l.w)));
+}
+
 #include "held_motion.glsl"
+#include "own_motion.glsl"
 #include "reactive.glsl"
+
+float CurrentLuma(ivec2 at) { return ToneLuma(texelFetch(color, at, 0).rgb, 1.0); }
+
+float CurrentZ(ivec2 at) {
+  const float stored = texelFetch(depth, at, 0).r;
+  return p.scene_depth != 0u ? stored : 1.0 - stored;
+}
+
+vec2 PreviousUv(vec4 moved) {
+  const vec2 ndc = moved.xy / moved.w;
+  return vec2(0.5 * ndc.x + 0.5, 0.5 - 0.5 * ndc.y);
+}
+
+vec2 CameraShift(ivec2 at, float z) {
+  const vec2 uv = (vec2(at) + 0.5) / vec2(p.size);
+  const vec4 moved = p.clip_to_previous * vec4(2.0 * uv.x - 1.0, 1.0 - 2.0 * uv.y, 1.0 - z, 1.0);
+  return abs(moved.w) > 1.0e-6 ? (PreviousUv(moved) - uv) * vec2(p.size) : vec2(0.0);
+}
+
+#include "group_still.glsl"
 
 vec3 ToYCoCg(vec3 c) { return vec3(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b); }
 
@@ -96,12 +127,9 @@ vec3 Clip(vec3 h, vec3 lo, vec3 hi) {
   return most > 1.0 ? centre + away / most : h;
 }
 
-vec2 PreviousUv(vec4 moved) {
-  const vec2 ndc = moved.xy / moved.w;
-  return vec2(0.5 * ndc.x + 0.5, 0.5 - 0.5 * ndc.y);
-}
-
 void main() {
+  const vec2 drift = p.previous_jitter - p.jitter;
+  const float still = GroupStill(p.size, drift);
   const uvec2 pixel = gl_GlobalInvocationID.xy;
   if (any(greaterThanEqual(pixel, p.size))) return;
   const ivec2 at = ivec2(pixel);
@@ -154,20 +182,23 @@ void main() {
       p.clip_to_previous * vec4(2.0 * nearest_uv.x - 1.0, 1.0 - 2.0 * nearest_uv.y, nearest, 1.0);
   const vec4 moved_own = p.clip_to_previous * vec4(2.0 * uv.x - 1.0, 1.0 - 2.0 * uv.y, own_depth, 1.0);
   if (p.reset == 0u && abs(moved_nearest.w) > 1.0e-6 && abs(moved_own.w) > 1.0e-6) {
-    vec2 previous_uv = uv + PreviousUv(moved_nearest) - nearest_uv;
-    const float moving = clamp(length((previous_uv - uv) * vec2(p.size)) * kMoving, 0.0, 1.0);
+    const vec3 own = p.has_own_motion != 0u ? texelFetch(OwnMotion, at, 0).xyz : vec3(0.0);
+    const vec3 nearest_own = p.has_own_motion != 0u ? texelFetch(OwnMotion, nearest_at, 0).xyz : vec3(0.0);
+    vec2 previous_uv = uv + (HasOwnMotion(nearest_own) ? nearest_own.xy : PreviousUv(moved_nearest) - nearest_uv);
+    float moving = clamp(length((previous_uv - uv) * vec2(p.size)) * kMoving, 0.0, 1.0);
+    if (still == 0.0) moving = 1.0;
     float keep = 1.0;
     // The sky has no distance to compare.
-    if (own_depth < 1.0 - 1.0e-5) {
+    if (HasOwnMotion(own)) {
+      keep = 1.0 - OwnMismatch(own, at, p.size, drift);
+    } else if (own_depth < 1.0 - 1.0e-5) {
       float lumas[kTaps];
       lumas[0] = centre_luma;
       for (int i = 1; i < kTaps; ++i) lumas[i] = ToneLuma(taps[i], 1.0);
       const HeldMotion choice = ChooseMotionFrom(lumas, zs, at, p.size, PreviousUv(moved_own),
                                                  moved_own.z / moved_own.w, p.jitter, p.previous_jitter);
-      if (choice.held) previous_uv = uv;
-      // Still, a colour mismatch is the jitter on detail finer than a pixel,
-      // not a change: dropping history there is what flickers.
-      keep = 1.0 - mix(max(choice.mismatch - choice.fromColour, 0.0), choice.mismatch, moving);
+      if (choice.held && !HasOwnMotion(nearest_own)) previous_uv = uv;
+      keep = 1.0 - choice.mismatch;
     }
     if (p.has_opaque != 0u) keep *= 1.0 - SeeThroughMask(centre_rgb, texelFetch(opaque, at, 0).rgb);
     if (all(greaterThanEqual(previous_uv, vec2(0.0))) && all(lessThanEqual(previous_uv, vec2(1.0))) && keep > 0.0) {
@@ -176,7 +207,9 @@ void main() {
       const vec3 spread = mix(kGammaStill, kGammaMoving, moving) * sqrt(max(m2 / float(kTaps) - mean * mean, vec3(0.0)));
       const vec3 box_lo = mix(mean - spread, max(lo, mean - spread), moving);
       const vec3 box_hi = mix(mean + spread, min(hi, mean + spread), moving);
-      const vec3 kept = Clip(ToYCoCg(past.rgb), box_lo, box_hi);
+      const vec3 h = ToYCoCg(past.rgb);
+      vec3 kept = Clip(h, box_lo, box_hi);
+      kept = mix(kept, h, still * (1.0 - moving) * (1.0 - smoothstep(kFaint, 2.0 * kFaint, distance(h, kept))));
       frames = min(past.a * keep + 1.0, mix(p.frames_still, p.frames_moving, moving));
       // Weighted by 1 / (1 + luma), so one bright sample cannot flicker.
       const float w_now = (1.0 / frames) / (1.0 + current.x);

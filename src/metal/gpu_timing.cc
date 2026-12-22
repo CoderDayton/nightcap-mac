@@ -59,6 +59,8 @@ struct Totals {
     double upscale_ns = 0.0;
     double worst_upscale_ns = 0.0;
     std::uint64_t upscales = 0;
+    double motion_ns = 0.0;
+    std::uint64_t motions = 0;
     std::uint64_t buffers = 0;
     std::uint64_t frames = 0;
 };
@@ -79,7 +81,13 @@ void Report(Totals& t, std::uint64_t now_ns) {
                      t.upscale_ns / static_cast<double>(t.upscales) / 1e6, t.worst_upscale_ns / 1e6,
                      static_cast<unsigned long long>(t.upscales));
     }
+    if (t.motions != 0) {
+        std::fprintf(stderr, "[gpu]   character motion %.3f ms per run, %llu runs\n",
+                     t.motion_ns / static_cast<double>(t.motions) / 1e6, static_cast<unsigned long long>(t.motions));
+    }
     t.since_ns = now_ns;
+    t.motion_ns = 0.0;
+    t.motions = 0;
     t.busy_ns = t.upscale_ns = t.worst_upscale_ns = 0.0;
     t.upscales = t.buffers = t.frames = 0;
 }
@@ -165,6 +173,10 @@ void Collect(VkDevice device, VkQueryPool pool, bool frame) {
         t.upscale_ns += upscale;
         if (upscale > t.worst_upscale_ns) t.worst_upscale_ns = upscale;
         ++t.upscales;
+    }
+    if (const double motion = span(kMotionStart, kMotionEnd); motion >= 0.0) {
+        t.motion_ns += motion;
+        ++t.motions;
     }
     if (frame) ++t.frames;
     const std::uint64_t now_ns = graphics::pacing::Now();

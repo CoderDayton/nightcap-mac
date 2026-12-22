@@ -367,6 +367,45 @@ ShaderLayout::~ShaderLayout() {
     for (const VkDescriptorSetLayout set : sets) vkDestroyDescriptorSetLayout(vk, set, nullptr);
 }
 
+// The client's character shaders by what they take, as their names are all "main0".
+static std::optional<CharacterVertices> FindCharacter(const air::EntryPoint& vertex,
+                                                      const RenderPipelineDescriptor& descriptor) {
+    CharacterVertices out;
+    bool bones = false;
+    const air::Argument* position = nullptr;
+    const air::Argument* indices = nullptr;
+    const air::Argument* weights = nullptr;
+    const air::Argument* part = nullptr;
+    for (const air::Argument& argument : vertex.arguments) {
+        if (argument.kind == air::Argument::Kind::kBuffer) {
+            bones |= argument.index == CharacterVertices::kBonesSlot &&
+                     argument.buffer_size == CharacterVertices::kBonesBytes;
+            out.table |= argument.index == CharacterVertices::kTableSlot &&
+                         argument.buffer_size == CharacterVertices::kTableBytes;
+        }
+        if (argument.kind != air::Argument::Kind::kVertexInput) continue;
+        if (argument.name == "IN_Position") position = &argument;
+        if (argument.name == "IN_BoneIndices") indices = &argument;
+        if (argument.name == "IN_BoneWeights") weights = &argument;
+        if (argument.name == "IN_Extra" || argument.name == "IN_ColorExtra") {
+            // Only one of the two is whole numbers in a character's shader.
+            if (argument.type_name.starts_with("uint")) part = &argument;
+        }
+    }
+    out.weighted = indices != nullptr && weights != nullptr;
+    if (!bones || position == nullptr || (!out.weighted && part == nullptr)) return std::nullopt;
+    const std::array<const air::Argument*, 3> inputs{
+        position, out.weighted ? indices : part, out.weighted ? weights : nullptr};
+    for (std::size_t i = 0; i < inputs.size(); ++i) {
+        if (inputs[i] == nullptr) continue;
+        const VertexAttribute& attribute = descriptor.attributes[inputs[i]->index];
+        const VertexLayout& layout = descriptor.layouts[attribute.buffer_index];
+        if (layout.step_function != 1) return std::nullopt;
+        out.streams[i] = {attribute.buffer_index, attribute.offset, layout.stride, kVertexFormats[attribute.format]};
+    }
+    return out;
+}
+
 Result<std::unique_ptr<RenderPipeline>> RenderPipeline::Create(std::shared_ptr<Device> device,
                                                                const RenderPipelineDescriptor& descriptor) {
     if (descriptor.vertex == nullptr || descriptor.vertex->stage() != air::Stage::kVertex) {
@@ -404,6 +443,7 @@ Result<std::unique_ptr<RenderPipeline>> RenderPipeline::Create(std::shared_ptr<D
         out->vertex_inputs_.push_back(argument.index);
         out->vertex_buffers_ |= 1U << descriptor.attributes[argument.index].buffer_index;
     }
+    out->character_ = FindCharacter(vertex->entry, descriptor);
     for (std::size_t i = 0; i < kColorTargets; ++i) {
         const ColorTarget& color = descriptor.colors[i];
         NIGHTCAP_TRY(format, AttachmentFormat(color.pixel_format, VK_IMAGE_ASPECT_COLOR_BIT));

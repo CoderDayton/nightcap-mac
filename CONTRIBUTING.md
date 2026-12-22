@@ -156,7 +156,9 @@ depths) against an 8x8-supersampled reference, as PSNR still, while panning
 and while panning fast, plus flicker (luma's standard deviation on a still
 scene) and shimmer (how far frame-to-frame change strays from the
 reference's), with a no-anti-aliasing row at 100%. It scores the image
-unsharpened unless `--sharpness` is given. The opaque image
+unsharpened unless `--sharpness` is given. `--walker` scores a jittered,
+animated character instead, as the error on the body and beside it while it
+stands, walks, idles, is followed by the camera and is passed by it. The opaque image
 differs from colour in one block in ten; `--no-opaque` leaves it out, as when
 nothing see-through is drawn. Compare builds on
 the same GPU clocks: the synthetic frame gives steady relative numbers, and the

@@ -16,8 +16,8 @@ constexpr VkDescriptorType kSampled = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 constexpr VkDescriptorType kStorage = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
 
 constexpr parts::Binding kBindings[] = {{0, kSampled}, {1, kSampled}, {2, kSampled}, {3, kSampled}, {4, kSampled},
-                                        {5, kStorage}, {6, kStorage}, {7, kStorage}, {8, kSampled}};
-constexpr VkDescriptorPoolSize kPoolSizes[] = {{kSampled, 6}, {kStorage, 3}};
+                                        {5, kStorage}, {6, kStorage}, {7, kStorage}, {8, kSampled}, {9, kSampled}};
+constexpr VkDescriptorPoolSize kPoolSizes[] = {{kSampled, 7}, {kStorage, 3}};
 
 // Tuned with upscale-bench --quality: long history where nothing moves, short
 // where it does, so moving edges don't smear.
@@ -35,8 +35,9 @@ struct Push {
     float frames_still;
     float frames_moving;
     std::uint32_t scene_depth;
+    std::uint32_t has_own_motion;
 };
-static_assert(sizeof(Push) == 108);
+static_assert(sizeof(Push) == 112);
 
 }  // namespace
 
@@ -98,6 +99,7 @@ Result<void> Taa::RecordPasses(VkCommandBuffer commands, const SceneInputs& inpu
     NIGHTCAP_TRY(set, Allocate(frame.pool, set_layout_));
     const std::uint32_t before = at_ ^ 1U;
     const bool opaque = inputs.opaque != VK_NULL_HANDLE;
+    const bool own_motion = inputs.own_motion != VK_NULL_HANDLE;
     const bool scene_depth = ConvertsDepth(inputs);
     parts::Writes writes;
     writes.Sampled(set, 0, nearest(), inputs.color, inputs.color_layout)
@@ -110,7 +112,9 @@ Result<void> Taa::RecordPasses(VkCommandBuffer commands, const SceneInputs& inpu
         .Storage(set, 6, frame.depth)
         .Storage(set, 7, luma_[at_].view)
         .Sampled(set, 8, nearest(), opaque ? inputs.opaque : inputs.color,
-                 opaque ? inputs.opaque_layout : inputs.color_layout);
+                 opaque ? inputs.opaque_layout : inputs.color_layout)
+        .Sampled(set, 9, nearest(), own_motion ? inputs.own_motion : inputs.color,
+                 own_motion ? inputs.own_motion_layout : inputs.color_layout);
     writes.Send(device_.device());
 
     Push push{};
@@ -126,6 +130,7 @@ Result<void> Taa::RecordPasses(VkCommandBuffer commands, const SceneInputs& inpu
     push.frames_still = kFramesStill;
     push.frames_moving = kFramesMoving;
     push.scene_depth = scene_depth ? 1 : 0;
+    push.has_own_motion = own_motion ? 1 : 0;
     previous_jitter_ = inputs.camera.jitter;
 
     if (inputs.step) inputs.step("resolve");

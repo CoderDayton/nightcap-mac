@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -30,6 +31,10 @@ std::atomic<bool> g_native{false};
 std::atomic<upscale::UpscalerKind> g_kind{upscale::UpscalerKind::kSgsr2};
 std::atomic<float> g_sharpness{0.0F};
 std::atomic<bool> g_smaa{false};
+std::atomic<bool> g_character_motion{[] {
+    const char* const value = std::getenv("NIGHTCAP_CHARACTER_MOTION");
+    return value == nullptr || std::string_view(value) != "0";
+}()};
 std::mutex g_give_up_lock;
 std::function<void()> g_give_up;
 std::mutex g_skipped_lock;
@@ -136,6 +141,8 @@ bool SceneSmaa() { return !SceneUpscaling() && g_smaa.load(std::memory_order_rel
 const char* SceneEffectName() { return SceneUpscaling() ? SceneUpscalerName() : SceneSmaa() ? "SMAA" : "SA-RCAS"; }
 bool SceneSharpening() { return !SceneUpscaling() && g_sharpness.load(std::memory_order_relaxed) > 0.0F; }
 void StopSceneUpscaling(std::string_view why) { GiveUp(why); }
+void SetSceneCharacterMotion(bool on) { g_character_motion.store(on, std::memory_order_relaxed); }
+bool SceneCharacterMotion() { return g_character_motion.load(std::memory_order_relaxed); }
 void SetSceneSharpness(float sharpness) {
     g_sharpness.store(std::clamp(sharpness, 0.0F, 1.0F), std::memory_order_relaxed);
 }
@@ -250,7 +257,7 @@ void SceneUpscaler::NotePass(const PassScene& pass) {
     frame_passes_.clear();
 }
 
-void SceneUpscaler::PassEnded(const PassScene& pass) {
+void SceneUpscaler::PassEnded(PassScene& pass) {
     // An open menu adds a pass onto the drawable the upscaler just drew to: the
     // frame was upscaled, and that pass must not turn the jitter off.
     if (pass.color != nullptr && !pass.upscaled) {
@@ -263,6 +270,7 @@ void SceneUpscaler::PassEnded(const PassScene& pass) {
             const std::lock_guard guard(lock_);
             screen_area_ = pass.area;
             frame_scene_.reset();
+            characters_.clear();
             last_opaque_copies_ = std::exchange(opaque_copies_, 0);
         }
         if (!pass.upscaled && takeover_.FrameShown(pass.largest_target)) GiveUp();
@@ -318,6 +326,7 @@ void SceneUpscaler::PassEnded(const PassScene& pass) {
             }
         }
         scene_depth_ = pass.depth;
+        std::ranges::move(pass.characters, std::back_inserter(characters_));
     } else {
         cameraless_ = pass.drawn;
         camera_miss_ = pass.camera_miss;
@@ -623,6 +632,48 @@ Result<std::shared_ptr<Texture>> SceneUpscaler::Smoothed(const std::shared_ptr<D
     return smoothed_;
 }
 
+void SceneUpscaler::Follow(VkCommandBuffer commands, const upscale::Camera& now, const Texture* depth,
+                           const std::function<void(const std::shared_ptr<Buffer>&)>& hold,
+                           upscale::SceneInputs& inputs) {
+    std::optional<upscale::Camera> last = history_.last();
+    inputs.camera = history_.Next(now);
+    if (!SceneCharacterMotion() || character_motion_failed_ || characters_.empty()) {
+        tracker_.Forget();
+        return;
+    }
+    if (inputs.camera.reset) last.reset();
+    Result<void> done;
+    if (character_motion_ == nullptr) {
+        Result<std::unique_ptr<upscale::CharacterMotion>> made =
+            upscale::CharacterMotion::Create(device_.vulkan(), device_.queue_lock());
+        if (made) {
+            character_motion_ = std::move(*made);
+        } else {
+            done = std::unexpected(made.error());
+        }
+    }
+    if (done) {
+        const std::span<const CharacterTracker::Chosen> chosen =
+            tracker_.Follow(characters_, depth, now, last, inputs.render, character_motion_->Begin());
+        for (const CharacterTracker::Chosen& each : chosen) {
+            for (const CharacterDraw::Place& stream : each.draw->streams) {
+                if (stream.buffer != nullptr) hold(stream.buffer);
+            }
+            hold(each.draw->indices.buffer);
+        }
+        if (!chosen.empty()) {
+            done = character_motion_->Record(commands, tracker_.Meshes(), now.view_projection, last->view_projection,
+                                             inputs);
+        }
+        tracker_.Advance();
+    }
+    characters_.clear();
+    if (!done) {
+        character_motion_failed_ = true;
+        std::fprintf(stderr, "[upscale] character motion is off: %s\n", done.error().message.c_str());
+    }
+}
+
 upscale::Upscaler* SceneUpscaler::Upscaler() {
     if (upscaler_ == nullptr && !failed_) {
         Result<std::unique_ptr<upscale::Upscaler>> made =
@@ -762,9 +813,20 @@ Result<std::shared_ptr<Texture>> CommandBuffer::UpscaleScene(VkCommandBuffer com
         inputs.depth = depth.view();
         inputs.depth_layout = state.LayoutOf(depth);
         inputs.depth_samples = depth.descriptor().sample_count;
+        inputs.depth_image = depth.image();
+        inputs.depth_format = depth.format().format;
         inputs.render = render;
         inputs.display = display;
-        inputs.camera = upscaler.history().Next(frame->camera);
+        if (step) step("character motion");
+        gpu_timing::Write(commands, timing, gpu_timing::kMotionStart);
+        upscaler.Follow(
+            commands, frame->camera, &depth,
+            [&state](const std::shared_ptr<Buffer>& buffer) {
+                state.copies.Use(*buffer, false);
+                if (buffer->FirstUseBy(state.id)) state.submission.keep.push_back(buffer);
+            },
+            inputs);
+        if (inputs.own_motion != VK_NULL_HANDLE) gpu_timing::Write(commands, timing, gpu_timing::kMotionEnd);
         if (const std::shared_ptr<Texture>& opaque = upscaler.opaque(); frame->opaque && opaque != nullptr &&
                                                                         opaque->descriptor().width >= render.width &&
                                                                         opaque->descriptor().height >= render.height) {

@@ -383,7 +383,7 @@ protected:
         Sgsr2Test::SetUp();
         if (IsSkipped() || HasFatalFailure()) return;
         constexpr VkImageUsageFlags kSampled = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-        for (const int offset : {1, 0, -4, -8, -12, -16, kStripe, kStripe + 1}) {
+        for (const int offset : {1, 0, -4, -8, -12, -16, kStripe, kStripe + 1, kEdge, kEdge + 1}) {
             colors_[offset] = Make(kRender, VK_FORMAT_A2B10G10R10_UNORM_PACK32, kSampled, VK_IMAGE_ASPECT_COLOR_BIT);
         }
         for (Image& image : depths_) image = Make(kRender, VK_FORMAT_D32_SFLOAT, kSampled, VK_IMAGE_ASPECT_DEPTH_BIT);
@@ -406,8 +406,9 @@ protected:
             for (std::uint32_t y = 0; y < kRender.height; ++y) {
                 for (std::uint32_t x = 0; x < kRender.width; ++x) {
                     const int column = static_cast<int>(x);
-                    texels[at++] =
-                        offset < kStripe ? Ramp(column + offset) : Ramp(column == 30 + 3 * (offset - kStripe) ? 48 : 0);
+                    texels[at++] = offset < kStripe ? Ramp(column + offset)
+                                   : offset < kEdge ? Ramp(column == 30 + 3 * (offset - kStripe) ? 48 : 0)
+                                                    : Ramp(column >= 32 - (offset - kEdge) ? 48 : 0);
                 }
             }
         }
@@ -471,11 +472,15 @@ protected:
 
     // Pictures kStripe + k: dark, with one white column at x = 30 + 3k.
     static constexpr int kStripe = 200;
+    // One edge, dark to white at x = 31.5, as a jitter of a quarter pixel
+    // right (kEdge) and left (kEdge + 1) draws it: whole pixels, one apart.
+    static constexpr int kEdge = 300;
 
     struct Frame {
         int offset = 0;
         std::size_t depth = 1;
         float camera_x = 0.0F;
+        float jitter_x = 0.0F;
     };
 
     std::vector<int> Upscale(const std::vector<Frame>& frames) {
@@ -483,16 +488,18 @@ protected:
         auto sgsr2 = Upscaler::Create(kind_, *device_, queue_lock_);
         EXPECT_TRUE(sgsr2) << sgsr2.error().message;
         if (!sgsr2) return row;
+        const VkExtent2D display = kind_ == UpscalerKind::kTaa ? kRender : kDisplay;
         CameraHistory history;
         for (const Frame& frame : frames) {
             Camera camera;
             camera.view_projection = {1, 0, 0, frame.camera_x, 0, 1, 0, 0, 0, 0, 0, 0.1F, 0, 0, -1, 0};
+            camera.jitter = {frame.jitter_x, 0.0F};
             Run([&](VkCommandBuffer commands) {
                 SceneInputs inputs;
                 inputs.color = colors_.at(frame.offset).view;
                 inputs.depth = depths_[frame.depth].view;
                 inputs.render = kRender;
-                inputs.display = kDisplay;
+                inputs.display = display;
                 inputs.camera = history.Next(camera);
                 ASSERT_TRUE((*sgsr2)->Record(commands, inputs));
                 VkRenderingAttachmentInfo attachment{};
@@ -511,9 +518,9 @@ protected:
                 DrawTarget draw;
                 draw.colors[0] = VK_FORMAT_R8G8B8A8_UNORM;
                 draw.color_count = 1;
-                const VkViewport viewport{0, 0, static_cast<float>(kDisplay.width), static_cast<float>(kDisplay.height),
+                const VkViewport viewport{0, 0, static_cast<float>(display.width), static_cast<float>(display.height),
                                           0, 1};
-                ASSERT_TRUE((*sgsr2)->Draw(commands, draw, viewport, {{0, 0}, kDisplay}));
+                ASSERT_TRUE((*sgsr2)->Draw(commands, draw, viewport, {{0, 0}, display}));
                 vkCmdEndRendering(commands);
             });
         }
@@ -529,7 +536,9 @@ protected:
         });
         vmaInvalidateAllocation(device_->allocator(), readback_memory_, 0, VK_WHOLE_SIZE);
         const auto* pixels = static_cast<const std::uint8_t*>(readback_info_.pMappedData);
-        for (std::uint32_t x = 40; x < 88; ++x) row.push_back(pixels[(std::size_t{32} * kDisplay.width + x) * 4]);
+        for (std::uint32_t x = display.width * 5 / 16; x < display.width * 11 / 16; ++x) {
+            row.push_back(pixels[(std::size_t{display.height / 2} * kDisplay.width + x) * 4]);
+        }
         return row;
     }
 
@@ -571,6 +580,30 @@ TEST_F(Sgsr2RampTest, DropsWhatAnimatedAwayUnderAStillCamera) {
     const std::vector<int> animated = Upscale({{-16, 1}, {-16, 1}, {-16, 1}, {-16, 1}, {0, 1}});
     ASSERT_EQ(alone.size(), 48U);
     EXPECT_LT(Difference(animated, alone), 1.0) << "the old picture trailed";
+}
+
+TEST_F(Sgsr2RampTest, TaaDropsWhatAnimatedAwayUnderAStillCamera) {
+    kind_ = UpscalerKind::kTaa;
+    const std::vector<int> alone = Upscale({{0, 1}});
+    const std::vector<int> animated = Upscale({{-16, 1}, {-16, 1}, {-16, 1}, {-16, 1}, {0, 1}});
+    ASSERT_EQ(alone.size(), 24U);
+    EXPECT_LT(Difference(animated, alone), 1.0) << "the old picture trailed";
+}
+
+// The jitter moves a hard edge by a whole pixel under a still camera. That is
+// no change in the scene: history must steady the edge, not be dropped.
+TEST_F(Sgsr2RampTest, SteadiesAHardEdgeUnderJitter) {
+    std::vector<Frame> frames;
+    for (int k = 0; k < 16; ++k) frames.push_back({kEdge + k % 2, 1, 0.0F, k % 2 == 0 ? 0.25F : -0.25F});
+    std::vector<Frame> next = frames;
+    next.push_back(frames.front());
+    for (const UpscalerKind kind : {UpscalerKind::kSgsr2, UpscalerKind::kFsr3}) {
+        if (kind == UpscalerKind::kFsr3 && Fsr3::Unsupported(*device_) != nullptr) continue;
+        kind_ = kind;
+        const double raw = Difference(Upscale({frames[0]}), Upscale({frames[1]}));
+        const double jumped = Difference(Upscale(frames), Upscale(next));
+        EXPECT_LT(jumped, 0.05 * raw) << (kind == UpscalerKind::kFsr3 ? "FSR 3.1" : "SGSR 2") << " showed the jitter";
+    }
 }
 
 // A fast idle animation under a still camera: the picture flicks a texel

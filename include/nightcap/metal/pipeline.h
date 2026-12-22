@@ -152,6 +152,27 @@ struct RenderPipelineDescriptor {
     std::array<VertexLayout, kBufferSlots> layouts;
 };
 
+// Where a character's vertex shader finds its position and which of the 72
+// bones in vertex buffer 1 move it.
+struct CharacterVertices {
+    static constexpr std::uint32_t kBonesSlot = 1;
+    static constexpr std::uint32_t kTableSlot = 11;
+    static constexpr std::uint32_t kBonesBytes = 72 * 48;
+    // A record for each part, whose eighth float is its bone.
+    static constexpr std::uint32_t kTableBytes = 256 * 32;
+    struct Stream {
+        std::uint32_t slot = 0;
+        std::uint32_t offset = 0;
+        std::uint32_t stride = 0;
+        VkFormat format = VK_FORMAT_UNDEFINED;
+    };
+    // Position; then bones and weights, or a part number alone.
+    std::array<Stream, 3> streams{};
+    bool weighted = false;
+    // The part number is looked up in the table; otherwise it is the bone.
+    bool table = false;
+};
+
 enum class Primitive : std::uint64_t { kPoint = 0, kLine = 1, kLineStrip = 2, kTriangle = 3, kTriangleStrip = 4 };
 
 // What Vulkan 1.3 fixes when a pipeline is made and Metal sets while
@@ -182,6 +203,8 @@ public:
     std::optional<std::uint32_t> bloom_params_slot() const { return bloom_params_slot_; }
     // The fragment buffer slot whose ambient occlusion texel steps are fitted before each draw.
     std::optional<std::uint32_t> ao_steps_slot() const { return ao_steps_slot_; }
+    // None for anything but a character.
+    const std::optional<CharacterVertices>& character() const { return character_; }
     Result<VkPipeline> Get(const RenderVariant& variant);
     bool Made(const RenderVariant& variant);
 
@@ -204,6 +227,7 @@ private:
     const air::Argument* vertex_buffer_zero_ = nullptr;
     std::optional<std::uint32_t> bloom_params_slot_;
     std::optional<std::uint32_t> ao_steps_slot_;
+    std::optional<CharacterVertices> character_;
     std::array<VkFormat, kColorTargets> color_formats_{};
     VkFormat depth_format_ = VK_FORMAT_UNDEFINED;
     VkFormat stencil_format_ = VK_FORMAT_UNDEFINED;

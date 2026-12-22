@@ -31,6 +31,7 @@ add_library(nightcap_metal STATIC
   recorder.cc
   render_scale.cc
   resources.cc
+  character_tracker.cc
   scene_upscale.cc
   shader.cc
   upload_staging.cc
