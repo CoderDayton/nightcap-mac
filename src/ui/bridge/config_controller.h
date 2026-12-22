@@ -50,6 +50,7 @@ public:
 
     const settings::ConfigEditor* editor() const { return editor_ ? &*editor_ : nullptr; }
     SettingItem* Find(std::string_view key) const;
+    void SetVrrUnavailable(bool unavailable);
     bool Set(SettingItem& item, const settings::Value& value);
     bool Reset(SettingItem& item);
     bool SetMany(std::span<const std::pair<std::string_view, settings::Value>> values, const QString& status);

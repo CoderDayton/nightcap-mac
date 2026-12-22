@@ -1048,9 +1048,8 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
         std::fprintf(stderr, "nightcap: %s\n", error.c_str());
         return std::nullopt;
     }
-    // With the VRR limit, an Auto present mode waits for the screen, so frames can't tear past it.
-    const bool vrr_fifo = settings.graphics.present_mode == nightcap::config::PresentMode::kAuto &&
-                          settings.graphics.frame_rate_limit.mode == nightcap::config::FrameRateLimit::Mode::kVrr &&
+    // The VRR limit always waits for the screen, so frames can't tear past it.
+    const bool vrr_fifo = settings.graphics.frame_rate_limit.mode == nightcap::config::FrameRateLimit::Mode::kVrr &&
                           any_screen_can_do_vrr();
     nightcap::graphics::SetPresentModePolicy(nightcap::graphics::ResolvePresentModePolicy(
         vrr_fifo ? nightcap::config::PresentMode::kFifo : settings.graphics.present_mode, settings.graphics.vsync));

@@ -26,6 +26,8 @@ struct VrrStatus {
     QString blocked;
     // What to tell someone who picks it; empty when nothing needs saying.
     QString notice;
+    // No connected screen can do it: the game ignores a saved VRR limit.
+    bool unavailable = false;
 };
 
 // Asks this computer about the named screen. Blocks on the desktop's tool.

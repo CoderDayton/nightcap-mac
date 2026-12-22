@@ -97,6 +97,7 @@ constexpr std::string_view kProxyClears[] = {
 constexpr std::string_view kLoginClears[] = {"network.proxy_username", "network.proxy_password"};
 
 constexpr Check kPresentModeAuto[] = {{"graphics.present_mode", Test::kEqual, ""}};
+constexpr Check kNoVrrLimit[] = {{"graphics.frame_rate_limit", Test::kNotEqual, "vrr"}};
 constexpr Check kNeedsLocation[] = {{"overlay.location", Test::kOn, {}}};
 constexpr Check kNeedsAStat[] = {{"overlay.fps", Test::kOn, {}}, {"overlay.ping", Test::kOn, {}}};
 constexpr Check kFixedProxyEditable[] = {
@@ -151,15 +152,21 @@ std::vector<Setting> Rows() {
          .choices = kVsync,
          .aliases = kVsyncAliases,
          .active_when_any = kPresentModeAuto,
+         .active_when_all = kNoVrrLimit,
          .inactive_reason = "Present mode decides"},
-        Tip(Pick("graphics.present_mode", "Present mode",
-                 "How frames reach the screen. Auto follows VSync; FIFO waits for the display; Mailbox shows the "
+        {.key = "graphics.present_mode",
+         .control = Control::kChoice,
+         .label = "Present mode",
+         .help = "How frames reach the screen. Auto follows VSync; FIFO waits for the display; Mailbox shows the "
                  "newest frame without tearing; Immediate shows frames at once and can tear.",
-                 kPresentModes, kPresentModeAliases),
-            "How finished frames reach your screen. Auto suits most people.\n"
-            "• FIFO: the same as VSync on\n"
-            "• Mailbox: no tearing, low delay\n"
-            "• Immediate: least delay, but the picture can tear"),
+         .tip = "How finished frames reach your screen. Auto suits most people.\n"
+                "• FIFO: the same as VSync on\n"
+                "• Mailbox: no tearing, low delay\n"
+                "• Immediate: least delay, but the picture can tear",
+         .choices = kPresentModes,
+         .aliases = kPresentModeAliases,
+         .active_when_all = kNoVrrLimit,
+         .inactive_reason = "VRR uses FIFO"},
         {.key = "graphics.anti_aliasing",
          .control = Control::kChoice,
          .label = "Anti-aliasing",

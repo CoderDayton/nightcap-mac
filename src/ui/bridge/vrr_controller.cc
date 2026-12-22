@@ -82,8 +82,9 @@ VrrSetting SwayVrrSetting(const QByteArray& json, const QString& screen) {
 VrrSource MakeVrrSource(QString desktops, bool sway) {
     return [desktops = std::move(desktops), sway](const QString& screen) -> VrrStatus {
         const std::vector<perf::VrrConnector> connectors = perf::ReadVrrConnectors();
-        if (perf::VrrScreen(connectors, screen.toStdString()) == perf::VrrScreenState::kIncapable)
-            return {VrrController::tr("This screen doesn't support VRR"), {}};
+        const bool none = perf::VrrScreen(connectors, {}) == perf::VrrScreenState::kIncapable;
+        if (none || perf::VrrScreen(connectors, screen.toStdString()) == perf::VrrScreenState::kIncapable)
+            return {VrrController::tr("This screen doesn't support VRR"), {}, none};
         VrrSetting setting = VrrSetting::kUnknown;
         QString how;
         if (sway) {
@@ -135,6 +136,7 @@ void VrrController::refresh() {
             busy_ = false;
             if (SettingItem* item = config_->Find(kKey))
                 item->SetChoiceState(QStringLiteral("vrr"), status.blocked, status.notice);
+            config_->SetVrrUnavailable(status.unavailable);
         },
         OnQuit::kCancel);
 }

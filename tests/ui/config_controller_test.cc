@@ -247,6 +247,22 @@ TEST_F(ConfigControllerTest, TheFrameRateRowKeepsItsCustomNumber) {
     EXPECT_EQ(config.status(), QStringLiteral("Frame rate limit set to 144 fps"));
 }
 
+TEST_F(ConfigControllerTest, VrrGreysOutPresentModeAndVsync) {
+    ConfigController& config = Open();
+    SettingItem* rate = config.item(QStringLiteral("graphics.frame_rate_limit"));
+    SettingItem* present = config.item(QStringLiteral("graphics.present_mode"));
+    SettingItem* vsync = config.item(QStringLiteral("graphics.vsync"));
+    ASSERT_TRUE(rate != nullptr && present != nullptr && vsync != nullptr);
+    EXPECT_TRUE(present->active());
+    EXPECT_TRUE(vsync->active());
+    ASSERT_TRUE(rate->choose(QStringLiteral("vrr")));
+    EXPECT_FALSE(present->active());
+    EXPECT_FALSE(vsync->active());
+    config.SetVrrUnavailable(true);
+    EXPECT_TRUE(present->active());
+    EXPECT_TRUE(vsync->active());
+}
+
 TEST_F(ConfigControllerTest, ABlockedChoiceCannotBePicked) {
     ConfigController& config = Open();
     SettingItem* rate = config.item(QStringLiteral("graphics.frame_rate_limit"));
