@@ -84,6 +84,12 @@ float PreviousLuma(vec2 at)
     return mix(mix(luma.w, luma.z, f.x), mix(luma.x, luma.y, f.x), f.y);
 }
 
+vec2 PreviousRange(vec2 at)
+{
+    vec4 luma = vec4(textureGather(PreviousYCoCg, at * params.ViewportSizeInverse, 0) >> 21u) / 2047.5;
+    return vec2(min(min(luma.x, luma.y), min(luma.z, luma.w)), max(max(luma.x, luma.y), max(luma.z, luma.w)));
+}
+
 #include "held_motion.glsl"
 
 // The group's 8x8 pixels and a 1-texel border, edge-clamped as texelFetch

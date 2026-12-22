@@ -10,6 +10,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace nightcap::upscale::bench {
@@ -21,12 +22,15 @@ struct Shot {
     float camera_x = 0.0F;
     // In pixels, x right and y down: the image moves by it, as in game.
     std::array<float, 2> jitter{};
+    // World x of a character at z = -4, if there is one.
+    std::optional<float> walker{};
 };
 
 // One sample a pixel: A2B10G10R10 colour and reverse-Z depth (0.1 / distance).
 void DrawAliased(const Shot& shot, std::uint32_t* colour, float* depth);
 
-// `grid` x `grid` samples a pixel, unjittered, as 8-bit RGBA.
+// `grid` x `grid` samples a pixel, unjittered, as 8-bit RGB; alpha is how
+// much of the pixel the walker covers.
 std::vector<std::uint8_t> DrawReference(const Shot& shot, int grid);
 
 }  // namespace nightcap::upscale::bench

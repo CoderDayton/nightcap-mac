@@ -14,6 +14,7 @@ namespace {
 struct Hit {
     std::array<float, 3> colour;
     float distance;  // 0: the sky
+    bool walker = false;
 };
 
 float Fract(float v) { return v - std::floor(v); }
@@ -33,6 +34,24 @@ Hit Trace(const Shot& shot, float px, float py) {
         if (std::abs(wx) < 3.0F && std::abs(wy - (0.3F * wx + 0.25F)) < 0.0012F) return {{0.95F, 0.95F, 0.9F}, z};
         if (wy > -0.9F && wy < 1.6F && Fract((wx + 10.0F) / 0.7F) < 0.03F) return {{0.3F, 0.2F, 0.12F}, z};
         if (wy < -0.7F + 0.04F * wx) return {{0.75F, 0.32F, 0.2F}, z};
+    }
+    if (shot.walker) {
+        // White skin, a black fringe, dark striped clothes and sloped arms.
+        constexpr float z = 4.0F;
+        const float wx = shot.camera_x + nx * z - *shot.walker, wy = ny * z;
+        if (std::abs(wx) < 0.18F && wy >= 0.5F && wy < 0.9F) {
+            const bool eye = std::abs(std::abs(wx) - 0.07F) < 0.02F && std::abs(wy - 0.72F) < 0.035F;
+            const bool mouth = std::abs(wx) < 0.07F && std::abs(wy - 0.6F) < 0.01F;
+            const bool hair = wy > 0.74F + 0.08F * Fract(wx / 0.045F);
+            return {eye || mouth || hair ? std::array{0.03F, 0.03F, 0.03F} : std::array{0.95F, 0.93F, 0.92F}, z, true};
+        }
+        if (const float out = std::abs(wx) - 0.35F;
+            out >= 0.0F && out < 0.6F && std::abs(wy - (0.35F - 0.3F * out)) < 0.07F) {
+            return {{0.92F, 0.91F, 0.9F}, z, true};
+        }
+        if (std::abs(wx) < 0.35F && wy > -1.0F && wy < 0.5F) {
+            return {Fract(wy / 0.09F) < 0.2F ? std::array{0.5F, 0.12F, 0.15F} : std::array{0.1F, 0.1F, 0.13F}, z, true};
+        }
     }
     {
         constexpr float z = 8.0F;
@@ -89,12 +108,14 @@ std::vector<std::uint8_t> DrawReference(const Shot& shot, int grid) {
     Rows(shot.height, [&](std::uint32_t y) {
         for (std::uint32_t x = 0; x < shot.width; ++x) {
             std::array<float, 3> sum{};
+            int walker = 0;
             for (int sy = 0; sy < grid; ++sy) {
                 for (int sx = 0; sx < grid; ++sx) {
                     const Hit hit =
                         Trace(shot, static_cast<float>(x) + (static_cast<float>(sx) + 0.5F) / static_cast<float>(grid),
                               static_cast<float>(y) + (static_cast<float>(sy) + 0.5F) / static_cast<float>(grid));
                     for (std::size_t c = 0; c < 3; ++c) sum[c] += hit.colour[c];
+                    walker += hit.walker ? 1 : 0;
                 }
             }
             std::uint8_t* p = &out[(std::size_t{y} * shot.width + x) * 4];
@@ -102,7 +123,7 @@ std::vector<std::uint8_t> DrawReference(const Shot& shot, int grid) {
                 const float mean = sum[c] / static_cast<float>(grid * grid);
                 p[c] = static_cast<std::uint8_t>(std::lround(std::clamp(mean, 0.0F, 1.0F) * 255.0F));
             }
-            p[3] = 255;
+            p[3] = static_cast<std::uint8_t>(255 * walker / (grid * grid));
         }
     });
     return out;

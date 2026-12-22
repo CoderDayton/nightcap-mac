@@ -33,6 +33,11 @@ layout(push_constant) uniform Inputs {
 
 float PreviousLuma(vec2 at) { return textureLod(previous_luma, at / vec2(p.render), 0.0).r; }
 
+vec2 PreviousRange(vec2 at) {
+  const vec4 l = textureGather(previous_luma, at / vec2(p.render), 0);
+  return vec2(min(min(l.x, l.y), min(l.z, l.w)), max(max(l.x, l.y), max(l.z, l.w)));
+}
+
 #include "held_motion.glsl"
 #include "reactive.glsl"
 

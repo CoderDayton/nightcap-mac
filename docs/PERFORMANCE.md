@@ -93,25 +93,26 @@ comparison.
 | At 1280×720 | Still PSNR | Flicker | Pan PSNR | Fast pan PSNR | Shimmer |
 |---|---:|---:|---:|---:|---:|
 | None | 23.49 dB | 0 | 23.47 dB | 23.35 dB | 10.04 |
-| TAA | 34.27 dB | 0.178 | 27.87 dB | 25.13 dB | 8.42 |
-| FSR 3.1 | 35.00 dB | 0.288 | 26.01 dB | 25.67 dB | 8.25 |
-| SGSR 2 at 100% | 30.03 dB | 0.875 | 26.59 dB | 24.08 dB | 9.05 |
+| TAA | 33.82 dB | 0.243 | 27.74 dB | 25.10 dB | 8.45 |
+| FSR 3.1 | 35.05 dB | 0.197 | 25.62 dB | 25.63 dB | 8.30 |
+| SGSR 2 at 100% | 30.45 dB | 0.818 | 26.65 dB | 24.04 dB | 9.11 |
 
-At 960×540 TAA leads on all but the fast pan: 32.74 dB still against FSR 3.1's
-29.39, and 0.23 flicker against 1.08. Higher PSNR is closer to an 8×8
+At 960×540 FSR 3.1 leads TAA still, 33.26 dB to 32.37, and TAA leads in the pan,
+27.61 dB to 26.33. Higher PSNR is closer to an 8×8
 supersampled reference; flicker and shimmer are on a 0–255 luma scale, lower is
 steadier. Neither upscaler is offered at 1:1: SGSR 2 loses to TAA on every
-measure, and FSR 3.1's small leads in fast motion cost 2.7 times the GPU time.
+measure, and FSR 3.1's small leads cost 2.7 times the GPU time.
 
 | At 3440×1360, RTX 4090 at its own clocks | GPU time per frame |
 |---|---:|
 | TAA | 0.27 ms |
-| SGSR 2 at 100% | 0.41 ms |
+| SGSR 2 at 100% | 0.42 ms |
 | FSR 3.1 | 0.74 ms |
 
 Each includes the 0.04 ms depth copy and the 0.04 ms SA-RCAS pass. TAA is one
-pass that reads 5 colour and depth texels, five bilinear history reads and a
-last-frame luma per pixel. With its depth copies and output it holds 76 MiB of
+pass that reads 5 colour and depth texels, five bilinear history reads and
+last frame's luma around each pixel, and checks each 8×8 group for motion of
+its own. With its depth copies and output it holds 76 MiB of
 GPU images at 1920×1080 and 166 MiB at 3440×1360, against 178 and 390 MiB for
 FSR 3.1 at 1:1.
 

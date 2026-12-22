@@ -18,6 +18,7 @@
 #include <format>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -49,6 +50,8 @@ struct Options {
     bool opaque = true;
     // Image quality against an analytic scene instead of GPU time.
     bool quality = false;
+    // The same, of a character that moves on its own or with the camera.
+    bool walker = false;
     std::string json;
 };
 
@@ -65,9 +68,26 @@ struct Quality {
     std::uint64_t checksum = 0xcbf29ce484222325ULL;
 };
 
+// RMS luma error, 0-255, on the walker and on the 24 pixels either side of it,
+// where a trail would show.
+struct WalkerCase {
+    const char* name;
+    float camera_step, walker_step, sway;
+    double body = 0, beside = 0;
+};
+using WalkerCases = std::array<WalkerCase, 5>;
+// Steps are in world units a frame: 0.02 is 4.3 pixels at 1720 wide.
+constexpr WalkerCases kWalkerCases{
+    {{"stands", 0, 0, 0},
+     {"walks", 0, 0.02F, 0},
+     {"idles", 0, 0, 0.01F},
+     {"followed", 0.02F, 0.02F, 0},
+     {"passed", 0.02F, 0, 0}}};
+
 constexpr const char* kUsage =
     "usage: upscale-bench [--upscaler sgsr2,fsr3,taa|all] [--scale 50,67,80,100] [--display 3440x1360]\n"
-    "                     [--frames 300] [--sharpness 0.8] [--still] [--no-opaque] [--json FILE] [--quality]\n";
+    "                     [--frames 300] [--sharpness 0.8] [--still] [--no-opaque] [--json FILE] [--quality]\n"
+    "                     [--walker]\n";
 
 bool Parse(int argc, char** argv, Options& options) {
     for (int i = 1; i < argc; ++i) {
@@ -81,6 +101,8 @@ bool Parse(int argc, char** argv, Options& options) {
             options.still = true;
         } else if (arg == "--quality") {
             options.quality = true;
+        } else if (arg == "--walker") {
+            options.walker = true;
         } else if (arg == "--no-opaque") {
             options.opaque = false;
         } else if (value == nullptr) {
@@ -289,8 +311,12 @@ public:
     }
 
     // Converges on a still camera, then pans; null measures the aliased frame.
-    Quality Measure(Upscaler* upscaler, VkExtent2D render, const Options& options) {
+    // `walkers` scores those cases instead; `alone` drops history every frame.
+    Quality Measure(Upscaler* upscaler, VkExtent2D render, const Options& options, WalkerCases* walkers = nullptr,
+                    bool alone = false) {
         constexpr int kWarm = 64, kMeasured = 16, kGrid = 8;
+        constexpr int kWalkerWarm = 40, kWalkerMeasured = 8;
+        constexpr std::uint32_t kBeside = 24;
         constexpr float kPanPerFrame = 0.004F;
         const VkExtent2D display = options.display;
         MakeQualityImages(render, display);
@@ -326,8 +352,8 @@ public:
 
         CameraHistory history;
         std::uint64_t checksum = Quality{}.checksum;
-        const auto frame = [&](int n, float camera_x) -> const std::uint8_t* {
-            bench::Shot shot{render.width, render.height, camera_x, {}};
+        const auto frame = [&](int n, float camera_x, std::optional<float> walker = {}) -> const std::uint8_t* {
+            bench::Shot shot{render.width, render.height, camera_x, {}, walker};
             if (upscaler != nullptr) shot.jitter = JitterAt(static_cast<std::uint32_t>(n), phases);
             bench::DrawAliased(shot, colour, depth);
             if (upscaler == nullptr) return unpack();
@@ -344,6 +370,7 @@ public:
             inputs.depth = depth_.view;
             inputs.render = render;
             inputs.display = display;
+            if (alone) history.Forget();
             inputs.camera = history.Next(camera);
             if (const Result<void> recorded = upscaler->Record(commands_, inputs); !recorded) {
                 std::fprintf(stderr, "upscale-bench: %s\n", recorded.error().message.c_str());
@@ -359,6 +386,46 @@ public:
         };
 
         Quality out;
+        if (walkers != nullptr) {
+            int n = 0;
+            for (WalkerCase& c : *walkers) {
+                double body = 0, beside = 0;
+                std::size_t body_pixels = 0, beside_pixels = 0;
+                for (int i = 0; i < kWalkerWarm + kWalkerMeasured; ++i, ++n) {
+                    const float t = static_cast<float>(i);
+                    const float x = c.camera_step * t;
+                    const float walker = c.walker_step * t + c.sway * std::sin(0.8F * t);
+                    const std::uint8_t* image = frame(n, x, walker);
+                    if (i < kWalkerWarm) continue;
+                    // The same for every upscaler and scale.
+                    std::vector<std::uint8_t>& truth = walker_references_[n];
+                    if (truth.empty()) {
+                        truth = bench::DrawReference({display.width, display.height, x, {}, walker}, kGrid);
+                    }
+                    for (std::uint32_t y = 0; y < display.height; ++y) {
+                        const std::uint8_t* row = &truth[std::size_t{y} * display.width * 4];
+                        std::uint32_t first = display.width, last = 0;
+                        for (std::uint32_t px = 0; px < display.width; ++px) {
+                            if (row[px * 4 + 3] == 0) continue;
+                            first = std::min(first, px);
+                            last = px;
+                        }
+                        if (first == display.width) continue;
+                        const std::uint32_t from = first > kBeside ? first - kBeside : 0;
+                        for (std::uint32_t px = from; px < std::min(last + kBeside + 1, display.width); ++px) {
+                            const double d =
+                                luma(image + (std::size_t{y} * display.width + px) * 4) - luma(row + px * 4);
+                            const bool on = px >= first && px <= last;
+                            (on ? body : beside) += d * d;
+                            ++(on ? body_pixels : beside_pixels);
+                        }
+                    }
+                }
+                c.body = std::sqrt(body / static_cast<double>(std::max<std::size_t>(body_pixels, 1)));
+                c.beside = std::sqrt(beside / static_cast<double>(std::max<std::size_t>(beside_pixels, 1)));
+            }
+            return out;
+        }
         const std::vector<std::uint8_t> still = bench::DrawReference({display.width, display.height, 0.0F, {}}, kGrid);
         std::vector<double> sum(display_pixels), squares(display_pixels);
         int n = 0;
@@ -666,6 +733,7 @@ private:
     VmaAllocation upload_memory_ = nullptr, readback_memory_ = nullptr;
     void* upload_mapped_ = nullptr;
     void* readback_mapped_ = nullptr;
+    std::map<int, std::vector<std::uint8_t>> walker_references_;
 };
 
 }  // namespace
@@ -683,6 +751,34 @@ int main(int argc, char** argv) {
     std::printf("%s, display %ux%u, %d frames after %d to warm up, sharpness %.2f, camera %s\n", bench.gpu().c_str(),
                 options.display.width, options.display.height, options.frames, options.warmup, options.sharpness,
                 options.still ? "still" : "moving");
+    if (options.walker) {
+        std::printf("\n  body/beside RMS error    %5s", "scale");
+        for (const WalkerCase& c : kWalkerCases) std::printf(" %13s", c.name);
+        std::printf("\n");
+        for (const int scale : options.scales) {
+            const auto scaled = [scale](std::uint32_t size) {
+                return static_cast<std::uint32_t>(std::lround(static_cast<double>(size) * scale / 100.0));
+            };
+            const VkExtent2D render{scaled(options.display.width), scaled(options.display.height)};
+            for (const UpscalerKind kind : options.kinds) {
+                if (!Runs(kind, scale)) continue;
+                for (const bool alone : {false, true}) {
+                    auto made = bench.Make(kind);
+                    if (!made) {
+                        std::fprintf(stderr, "upscale-bench: %s\n", made.error().message.c_str());
+                        return 1;
+                    }
+                    WalkerCases cases = kWalkerCases;
+                    bench.Measure(made->get(), render, options, &cases, alone);
+                    std::printf("  %-10s%-15s%4d%%", UpscalerName(kind), alone ? "no history" : "", scale);
+                    for (const WalkerCase& c : cases) std::printf("  %5.2f/%5.2f", c.body, c.beside);
+                    std::printf("\n");
+                    std::fflush(stdout);
+                }
+            }
+        }
+        return 0;
+    }
     if (options.quality) {
         std::printf("\n  %-24s %8s %8s %8s %8s %8s %8s\n", "method", "scale", "still dB", "flicker", "pan dB",
                     "fast dB", "shimmer");
