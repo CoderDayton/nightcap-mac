@@ -23,10 +23,8 @@ This file lists Nightcap Mac's releases.
 
 ### Launcher
 
-- **Rejoining a server that shut down:** Rejoin now asks Roblox about the server when you click it, and joins another
-  one of the game if it is gone. This sends your sign-in to Roblox's join service; Check servers turns it off.
-- **No more open and closed labels:** the servers list no longer shows them or player counts, and the Remove closed
-  servers setting is gone.
+- **Rejoining a server that shut down:** Rejoin now joins another one of the game.
+- **No more open and closed labels:** player counts and Remove closed servers are gone too.
 
 ## 0.2.6 - 2026-12-20
 
