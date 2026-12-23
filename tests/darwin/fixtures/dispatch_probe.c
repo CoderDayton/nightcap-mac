@@ -43,6 +43,14 @@ void dispatch_set_context(dispatch_object_t, void*);
 void dispatch_set_finalizer_f(dispatch_object_t, dispatch_function_t);
 void dispatch_release(dispatch_object_t);
 dispatch_data_t dispatch_data_create(const void*, size_t, dispatch_queue_t, dispatch_block_t);
+typedef struct dispatch_source_s* dispatch_source_t;
+extern const struct dispatch_source_type_s _dispatch_source_type_data_add;
+dispatch_source_t dispatch_source_create(const struct dispatch_source_type_s*, unsigned long, unsigned long,
+                                         dispatch_queue_t);
+void dispatch_source_set_event_handler(dispatch_source_t, dispatch_block_t);
+void dispatch_source_merge_data(dispatch_source_t, unsigned long);
+unsigned long dispatch_source_get_data(dispatch_source_t);
+void dispatch_resume(dispatch_object_t);
 
 dispatch_queue_t probe_main_queue(void) { return &_dispatch_main_q; }
 dispatch_queue_t probe_global_queue(long id, unsigned long flags) { return dispatch_get_global_queue(id, flags); }
@@ -165,5 +173,17 @@ dispatch_data_t probe_data_wrap(const void* bytes, size_t size, dispatch_queue_t
       fn(ctx);
     });
 }
+
+// A running data source whose handler calls fn(ctx).
+dispatch_source_t probe_data_source(dispatch_queue_t q, host_fn fn, void* ctx) {
+    dispatch_source_t s = dispatch_source_create(&_dispatch_source_type_data_add, 0, 0, q);
+    dispatch_source_set_event_handler(s, ^{
+      fn(ctx);
+    });
+    dispatch_resume(s);
+    return s;
+}
+void probe_source_merge(dispatch_source_t s, unsigned long value) { dispatch_source_merge_data(s, value); }
+unsigned long probe_source_data(dispatch_source_t s) { return dispatch_source_get_data(s); }
 
 int main(void) { return 0; }

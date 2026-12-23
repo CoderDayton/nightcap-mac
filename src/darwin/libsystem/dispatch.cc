@@ -1068,12 +1068,14 @@ void arm(Source* source) {
     }
 }
 
+void queue_data_handler(Source* source);
+
+// `queued` stays set while the handler runs, so data merged meanwhile waits for the next run.
 void run_data_handler(void* context) {
     auto* source = static_cast<Source*>(context);
     void* handler = nullptr;
     {
         std::lock_guard lock(source->mutex);
-        source->queued = false;
         source->data = std::exchange(source->pending, 0);
         if (source->data != 0 && !source->cancelled.load(std::memory_order_acquire) && source->handler != nullptr) {
             handler = block_copy(source->handler);
@@ -1082,6 +1084,11 @@ void run_data_handler(void* context) {
     if (handler != nullptr) {
         invoke_block(handler);
         block_release(handler);
+    }
+    {
+        std::lock_guard lock(source->mutex);
+        source->queued = false;
+        queue_data_handler(source);
     }
     release(source);
 }
