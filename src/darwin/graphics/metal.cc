@@ -693,7 +693,9 @@ void settle_frames() {}
 void expose_window(int) {}
 std::vector<fnd::Id> layers_over_window() { return {}; }
 void sync_layers() {}
-bool present_window_pixels(int, const std::uint32_t*, int, int, std::size_t) { return false; }
+graphics::PaintResult present_window_pixels(int, const std::uint32_t*, int, int, std::size_t) {
+    return graphics::PaintResult::kFailed;
+}
 #endif
 
 }  // namespace mtl
