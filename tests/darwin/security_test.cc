@@ -235,6 +235,7 @@ struct TlsReport {
     long peer_chain;
     char alpn[16];
     char echoed[8];
+    int restored;
 };
 
 constexpr int kTrustUnspecified = 4, kTrustRecoverable = 5, kRequirementFailed = -67050, kAuthFailed = -25293;
@@ -305,6 +306,14 @@ TEST_F(DarwinSecurity, TheBuiltInCheckAcceptsOnlyTheNameOrAddressAskedFor) {
         EXPECT_NE(status, 0) << other;
         EXPECT_NE(status, kWouldBlock) << other;
     }
+
+    TlsReport report{};
+    report.restored = -1;
+    probe<void (*)(const unsigned char*, long, TlsReport*)>(linker_, "_probe_tls")(
+        blob.data(), static_cast<long>(blob.size()), &report);
+    ASSERT_EQ(report.step, 0) << "status " << report.status;
+    EXPECT_EQ(report.unanchored, kTrustRecoverable);
+    EXPECT_EQ(report.restored, kTrustUnspecified);
     ::unsetenv("SSL_CERT_FILE");
 }
 

@@ -289,6 +289,7 @@ typedef struct {
     long peer_chain;  // certificates in the client's peer trust
     char alpn[16];    // protocol the client negotiated
     char echoed[8];   // what came back from the server
+    int restored;     // set to -1 to ask for the trust result after a reset to the system's anchors
 } TlsReport;
 
 #define CHECK(n, expr)              \
@@ -314,6 +315,10 @@ static void evaluate_peer(SSLContextRef client, CFTypeRef server_cert, TlsReport
     SecTrustSetAnchorCertificates(trust, anchors);
     SecTrustEvaluate(trust, &report->anchored);
     CFRelease(anchors);
+    if (report->restored == -1) {
+        SecTrustSetAnchorCertificates(trust, 0);
+        SecTrustEvaluate(trust, &report->restored);
+    }
     CFRelease(trust);
 }
 

@@ -183,8 +183,8 @@ std::int32_t trust_set_anchors(Id trust, Id anchors) {
         for (Id item : *items)
             if (certificate_x509(item) != nullptr) t->anchors.push_back(objc::retain(item));
     }
-    t->anchors_set = true;
-    t->anchors_only = true;
+    // NULL restores the system's anchors; an empty array trusts none.
+    t->anchors_set = t->anchors_only = anchors != nullptr;
     return kSuccess;
 }
 
