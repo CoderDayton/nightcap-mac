@@ -16,10 +16,12 @@ constexpr std::pair<const char*, const char*> kFlags[] = {
     {"FIntDebugForceMSAASamples", "1"},
 };
 
-// Studio's previous-session check can truncate this session's own memory-profile file while a worker
-// writes through its mapping, which kills Studio at startup with SIGBUS.
 constexpr std::pair<const char*, const char*> kStudioFlags[] = {
+    // Studio's previous-session check can truncate this session's own memory-profile file while a worker
+    // writes through its mapping, which kills Studio at startup with SIGBUS.
     {"FIntMmapForMemProfStorageThrottle", "0"},
+    // File, Edit and View otherwise go to the macOS menu bar, which nothing here shows.
+    {"FFlagDebugForceSystemMenuToShowOnMac", "True"},
 };
 
 }

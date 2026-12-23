@@ -38,5 +38,11 @@ TEST(LaunchFlagsTest, StudioWritesItsMemoryProfileWithoutAMapping) {
     EXPECT_EQ(flags.at("FIntMmapForMemProfStorageThrottle"), "0");
 }
 
+TEST(LaunchFlagsTest, OnlyStudioDrawsItsMenuBarInTheWindow) {
+    const nlohmann::json studio = nlohmann::json::parse(StudioLaunchFlags());
+    EXPECT_EQ(studio.value("FFlagDebugForceSystemMenuToShowOnMac", ""), "True");
+    EXPECT_FALSE(With(nlohmann::json::object()).contains("FFlagDebugForceSystemMenuToShowOnMac"));
+}
+
 }  // namespace
 }  // namespace nightcap::run
