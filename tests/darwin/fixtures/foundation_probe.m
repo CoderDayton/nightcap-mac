@@ -1192,6 +1192,7 @@ int probe_cf_socket_data(void) {
 - (NSUInteger)length;
 - (id)attributesAtIndex:(NSUInteger)index effectiveRange:(NSRange*)range;
 - (NSUInteger)count;
+- (id)mutableCopy;
 @end
 
 extern CFTypeRef CFAttributedStringCreateMutable(const void*, CFIndex);
@@ -1215,6 +1216,8 @@ int probe_cf_attributed_string_runs(void) {
     result += 100 * (int)[[probe attributesAtIndex:3 effectiveRange:&keyed] count];
     result += 1000 * (keyed.location == 3 && keyed.length == 1);
     result += 10000 * ([[probe attributesAtIndex:6 effectiveRange:&plain] count] == 0 && plain.location == 4 && plain.length == 7);
+    id<AttributedProbe> copied = [(id)probe copy], mutated = [(id)probe mutableCopy];
+    result += 100000 * ([copied length] == 11 && [mutated length] == 11 && [[copied attributesAtIndex:3 effectiveRange:&keyed] count] == 1);
     CFRelease(key);
     CFRelease(world);
     CFRelease(hello);

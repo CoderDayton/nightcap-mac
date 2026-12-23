@@ -186,6 +186,7 @@ void attributed_dealloc(Id self, Sel) {
     objc::instance_dispose(self);
 }
 
+Class g_attributed;
 Class g_mutable_attributed;
 void ensure_attributed_classes();
 
@@ -277,6 +278,18 @@ void objc_add_attribute(Id self, Sel, Id name, Id value, NSRange range) {
 }
 void objc_remove_attribute(Id self, Sel, Id name, NSRange range) { attributed_remove(self, range_of(range), name); }
 void objc_replace(Id self, Sel, NSRange range, Id string) { attributed_replace(self, range_of(range), string); }
+// Runs share attribute dictionaries, which are replaced and never changed in place.
+Id clone(Class cls, Id self) {
+    Id out = make_instance(cls);
+    auto* s = new AttributedState(attributed_of(self));
+    for (const Run& run : s->runs) objc::retain(run.attributes);
+    state_slot(out) = s;
+    return out;
+}
+Id objc_copy(Id self, Sel, void*) {
+    return is_kind(self, g_mutable_attributed) ? clone(g_attributed, self) : objc::retain(self);
+}
+Id objc_mutable_copy(Id self, Sel, void*) { return clone(g_mutable_attributed, self); }
 // The data is read as UTF-8 text whatever its declared type.
 Id objc_init_data(Id self, Sel, Id data, Id, Id* document_attributes, Id* error) {
     if (document_attributes != nullptr) *document_attributes = nullptr;
@@ -293,20 +306,22 @@ Id objc_init_data(Id self, Sel, Id data, Id, Id* document_attributes, Id* error)
 void ensure_attributed_classes() {
     static std::once_flag once;
     std::call_once(once, [] {
-        Class immutable = Builder("NSAttributedString", &objc::g_nsobject_class)
-                              .ivar("_impl")
-                              .method("init", objc_init)
-                              .method("initWithString:", objc_init_string)
-                              .method("initWithString:attributes:", objc_init_string_attributes)
-                              .method("string", attributed_string)
-                              .method("length", attributed_length)
-                              .method("attributesAtIndex:effectiveRange:", attributed_attributes_at)
-                              .method("attributesAtIndex:longestEffectiveRange:inRange:", attributed_longest_at)
-                              .method("dataFromRange:documentAttributes:error:", attributed_data_from)
-                              .method("initWithData:options:documentAttributes:error:", objc_init_data)
-                              .method("dealloc", attributed_dealloc)
-                              .finish();
-        g_mutable_attributed = Builder("NSMutableAttributedString", immutable)
+        g_attributed = Builder("NSAttributedString", &objc::g_nsobject_class)
+                           .ivar("_impl")
+                           .method("copyWithZone:", objc_copy)
+                           .method("mutableCopyWithZone:", objc_mutable_copy)
+                           .method("init", objc_init)
+                           .method("initWithString:", objc_init_string)
+                           .method("initWithString:attributes:", objc_init_string_attributes)
+                           .method("string", attributed_string)
+                           .method("length", attributed_length)
+                           .method("attributesAtIndex:effectiveRange:", attributed_attributes_at)
+                           .method("attributesAtIndex:longestEffectiveRange:inRange:", attributed_longest_at)
+                           .method("dataFromRange:documentAttributes:error:", attributed_data_from)
+                           .method("initWithData:options:documentAttributes:error:", objc_init_data)
+                           .method("dealloc", attributed_dealloc)
+                           .finish();
+        g_mutable_attributed = Builder("NSMutableAttributedString", g_attributed)
                                    .method("addAttribute:value:range:", objc_add_attribute)
                                    .method("removeAttribute:range:", objc_remove_attribute)
                                    .method("replaceCharactersInRange:withString:", objc_replace)

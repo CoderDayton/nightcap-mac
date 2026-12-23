@@ -402,7 +402,11 @@ Id manager_attributes(Id, Sel, Id path, Id* error) {
     if (error != nullptr) *error = nullptr;
     const char* file = utf8_pointer(path);
     struct stat st{};
-    if (hidden(file) || lstat(file, &st) != 0) return nullptr;
+    if (hidden(file) || lstat(file, &st) != 0) {
+        // 260 is NSFileReadNoSuchFileError.
+        if (error != nullptr) *error = make_nserror("NSCocoaErrorDomain", 260, "The file doesn't exist.");
+        return nullptr;
+    }
     const char* type = S_ISDIR(st.st_mode)   ? "NSFileTypeDirectory"
                        : S_ISLNK(st.st_mode) ? "NSFileTypeSymbolicLink"
                        : S_ISREG(st.st_mode) ? "NSFileTypeRegular"

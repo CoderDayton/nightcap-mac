@@ -72,7 +72,7 @@ TEST_F(DarwinFoundation, CfSocketDeliversDataOnTheRunLoopAndClosesOnInvalidate) 
 }
 
 TEST_F(DarwinFoundation, CfAttributedStringKeepsRunsAndMergesNeighbours) {
-    EXPECT_EQ(call("_probe_cf_attributed_string_runs"), 11 + 100 + 1000 + 10000);
+    EXPECT_EQ(call("_probe_cf_attributed_string_runs"), 11 + 100 + 1000 + 10000 + 100000);
 }
 
 TEST_F(DarwinFoundation, CfCreateFunctionsAutoreleaseNothing) {
