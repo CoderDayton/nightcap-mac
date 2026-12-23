@@ -21,6 +21,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <vector>
 
 #include "fnd_string.h"
 
@@ -153,10 +154,28 @@ Id locale_current(Class cls, Sel) {
     static Id instance = make_instance(cls);
     return instance;
 }
-Id locale_identifier_get(Id, Sel) { return string_utf8(locale_identifier()); }
-Id locale_language(Id, Sel) { return string_utf8(locale_identifier().substr(0, locale_identifier().find('_'))); }
-Id locale_country(Id, Sel) {
-    const std::string id = locale_identifier();
+// A locale made from a name keeps it; the current one follows the environment.
+std::string identifier_of(Id self) {
+    const std::string* named = state<std::string>(self);
+    return named != nullptr ? *named : locale_identifier();
+}
+Id locale_init_identifier(Id self, Sel, Id identifier) {
+    delete state<std::string>(self);
+    state_slot(self) = identifier != nullptr ? new std::string(utf8_of(identifier)) : nullptr;
+    return self;
+}
+void locale_dealloc(Id self, Sel) {
+    delete state<std::string>(self);
+    state_slot(self) = nullptr;
+    objc::instance_dispose(self);
+}
+Id locale_identifier_get(Id self, Sel) { return string_utf8(identifier_of(self)); }
+Id locale_language(Id self, Sel) {
+    const std::string id = identifier_of(self);
+    return string_utf8(id.substr(0, id.find('_')));
+}
+Id locale_country(Id self, Sel) {
+    const std::string id = identifier_of(self);
     const std::size_t underscore = id.find('_');
     return underscore == std::string::npos ? nullptr : string_utf8(id.substr(underscore + 1));
 }
@@ -165,7 +184,7 @@ Id locale_object_for_key(Id self, Sel, Id key) {
     if (name == "kCFLocaleCountryCodeKey") return locale_country(self, nullptr);
     if (name == "kCFLocaleLanguageCodeKey") return locale_language(self, nullptr);
     if (name == "kCFLocaleIdentifierKey") return locale_identifier_get(self, nullptr);
-    const std::string identifier = locale_identifier();
+    const std::string identifier = identifier_of(self);
     const LocaleFacts& facts = locale_facts(identifier);
     static const std::map<std::string, std::string LocaleFacts::*, std::less<>> kText{
         {"kCFLocaleDecimalSeparatorKey", &LocaleFacts::decimal},
@@ -296,6 +315,57 @@ bool zone_equal(Id self, Sel, Id other) {
 }
 std::uint64_t zone_hash(Id self, Sel) { return std::hash<std::string>{}(zone_of(self).name); }
 Id zone_copy(Id self, Sel, void*) { return objc::retain(self); }
+
+// Qt searches for transitions from -DBL_MAX, far outside what std::chrono takes.
+constexpr double kZoneSecondsLimit = 1e11;
+
+// The stretch of the tz database around a moment; nothing for a fixed offset or a TZ rule string.
+std::optional<std::chrono::sys_info> zone_period(const Zone& zone, double unix_seconds) {
+    if (zone.fixed) return std::nullopt;
+    const std::chrono::time_zone* tz = zone.tz != nullptr ? zone.tz : find_zone(zone.name);
+    if (tz == nullptr) return std::nullopt;
+    const auto seconds =
+        static_cast<std::int64_t>(std::floor(std::clamp(unix_seconds, -kZoneSecondsLimit, kZoneSecondsLimit)));
+    return tz->get_info(std::chrono::sys_seconds{std::chrono::seconds{seconds}});
+}
+double daylight_offset(const Zone& zone, double unix_seconds) {
+    const auto period = zone_period(zone, unix_seconds);
+    return period ? std::chrono::duration<double>(period->save).count() : 0;
+}
+std::optional<double> next_transition(const Zone& zone, double after) {
+    const auto period = zone_period(zone, after);
+    if (!period) return std::nullopt;
+    const auto end = static_cast<double>(period->end.time_since_epoch().count());
+    return end > after && end < kZoneSecondsLimit ? std::optional<double>(end) : std::nullopt;
+}
+double zone_daylight_offset_for(Id self, Sel, Id date) { return daylight_offset(zone_of(self), unix_of(date)); }
+bool zone_is_daylight_for(Id self, Sel, Id date) { return daylight_offset(zone_of(self), unix_of(date)) != 0; }
+Id zone_next_transition_after(Id self, Sel, Id date) {
+    const std::optional<double> next = next_transition(zone_of(self), unix_of(date));
+    return next ? cmsg(objc::class_named("NSDate"), "dateWithTimeIntervalSince1970:", *next) : nullptr;
+}
+// The C library has no long zone names, so every style answers the abbreviation of its season.
+Id zone_localized_name(Id self, Sel, std::int64_t style, Id) {
+    const Zone& zone = zone_of(self);
+    const bool daylight = style == 2 || style == 3, generic = style >= 4;
+    double at = unix_of(nullptr);
+    for (int i = 0; i < 2 && !generic && (daylight_offset(zone, at) != 0) != daylight; ++i)
+        at = next_transition(zone, at).value_or(at);
+    return string_utf8(zone_info(zone, at).abbreviation);
+}
+// The default zone is read once, so there is no cache to drop.
+void zone_reset_system(Class, Sel) {}
+Id zone_known_names(Class, Sel) {
+    static Id names = [] {
+        const std::chrono::tzdb& db = std::chrono::get_tzdb();
+        std::vector<Id> items;
+        items.reserve(db.zones.size() + db.links.size());
+        for (const std::chrono::time_zone& zone : db.zones) items.push_back(string_utf8(zone.name()));
+        for (const std::chrono::time_zone_link& link : db.links) items.push_back(string_utf8(link.name()));
+        return new_array(items);
+    }();
+    return names;
+}
 
 // ---- NSUserDefaults: one store, shared with CFPreferences, saved where macOS keeps it.
 
@@ -602,9 +672,12 @@ const LocaleFacts& locale_facts(const std::string& identifier) {
 void define_misc() {
     Class root = &objc::g_nsobject_class;
     Builder("NSLocale", root)
+        .ivar("_impl")
         .cmethod("currentLocale", locale_current)
         .cmethod("systemLocale", locale_current)
         .cmethod("autoupdatingCurrentLocale", locale_current)
+        .method("initWithLocaleIdentifier:", locale_init_identifier)
+        .method("dealloc", locale_dealloc)
         .method("localeIdentifier", locale_identifier_get)
         .method("languageCode", locale_language)
         .method("countryCode", locale_country)
@@ -617,6 +690,12 @@ void define_misc() {
         .cmethod("localTimeZone", zone_default)
         .cmethod("timeZoneWithName:", zone_with_name)
         .cmethod("timeZoneForSecondsFromGMT:", zone_with_offset)
+        .cmethod("knownTimeZoneNames", zone_known_names)
+        .cmethod("resetSystemTimeZone", zone_reset_system)
+        .method("daylightSavingTimeOffsetForDate:", zone_daylight_offset_for)
+        .method("isDaylightSavingTimeForDate:", zone_is_daylight_for)
+        .method("nextDaylightSavingTimeTransitionAfterDate:", zone_next_transition_after)
+        .method("localizedName:locale:", zone_localized_name)
         .method("name", zone_name_get)
         .method("abbreviation", zone_abbreviation)
         .method("abbreviationForDate:", zone_abbreviation_for)

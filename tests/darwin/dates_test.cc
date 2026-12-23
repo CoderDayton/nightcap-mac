@@ -6,6 +6,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <optional>
 #include <sstream>
 
@@ -110,6 +111,40 @@ TEST_F(DarwinDates, ZonesAnswerPerDate) {
     EXPECT_EQ(zone(19 * 3600), nullptr);
     EXPECT_NE(msg<signed char>(zone(3600), "isEqual:", zone(3600)), 0);
     EXPECT_EQ(msg<signed char>(zone(3600), "isEqual:", zone(7200)), 0);
+}
+
+// The calls Qt 5's Mac time zone backend makes; Studio aborted at the first one.
+TEST_F(DarwinDates, ZonesAnswerWhatQtAsks) {
+    msg<void>(cls("NSTimeZone"), "resetSystemTimeZone");
+    Id names = msg(msg(cls("NSTimeZone"), "knownTimeZoneNames"), "objectEnumerator");
+    bool chicago_listed = false, central_listed = false;
+    for (Id name = msg(names, "nextObject"); name != nullptr; name = msg(names, "nextObject")) {
+        chicago_listed |= fnd::utf8_of(name) == "America/Chicago";
+        central_listed |= fnd::utf8_of(name) == "US/Central";
+    }
+    EXPECT_TRUE(chicago_listed);
+    EXPECT_TRUE(central_listed) << "links are names too";
+
+    Id chicago = msg(cls("NSTimeZone"), "timeZoneWithName:", text("America/Chicago"));
+    ASSERT_NE(chicago, nullptr);
+    EXPECT_EQ(msg<double>(chicago, "daylightSavingTimeOffsetForDate:", date(1689000000)), 3600) << "July";
+    EXPECT_EQ(msg<double>(chicago, "daylightSavingTimeOffsetForDate:", date(kMoment)), 0) << "November";
+    EXPECT_NE(msg<signed char>(chicago, "isDaylightSavingTimeForDate:", date(1689000000)), 0);
+    EXPECT_EQ(msg<signed char>(chicago, "isDaylightSavingTimeForDate:", date(kMoment)), 0);
+
+    Id next = msg(chicago, "nextDaylightSavingTimeTransitionAfterDate:", date(1689000000));
+    ASSERT_NE(next, nullptr);
+    EXPECT_EQ(unix_of(next), 1699167600) << "2023-11-05 07:00 UTC";
+    Id first = msg(chicago, "nextDaylightSavingTimeTransitionAfterDate:", date(-std::numeric_limits<double>::max()));
+    ASSERT_NE(first, nullptr);
+    EXPECT_LT(unix_of(first), 0) << "the zone's first transition";
+    EXPECT_EQ(msg(zone(3600), "nextDaylightSavingTimeTransitionAfterDate:", date(0)), nullptr);
+
+    Id german = msg(msg(cls("NSLocale"), "alloc"), "initWithLocaleIdentifier:", text("de_DE"));
+    EXPECT_EQ(fnd::utf8_of(msg(german, "localeIdentifier")), "de_DE");
+    EXPECT_EQ(fnd::utf8_of(msg(chicago, "localizedName:locale:", std::int64_t{1}, german)), "CST");
+    EXPECT_EQ(fnd::utf8_of(msg(chicago, "localizedName:locale:", std::int64_t{3}, german)), "CDT");
+    objc::release(german);
 }
 
 TEST_F(DarwinDates, ParsesWhatItFormats) {
