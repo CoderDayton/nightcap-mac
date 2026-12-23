@@ -312,17 +312,42 @@ Id bitmap_init(Id self, Sel, unsigned char**, std::int64_t width, std::int64_t h
     return self;
 }
 // The image's pixels as RGBA bytes, the layout the other initializer and the cursor read.
+std::vector<unsigned char> rgba_of(const cg::Pixels& source) {
+    std::vector<unsigned char> rgba(source.width * source.height * 4);
+    for (std::size_t i = 0; i < source.width * source.height; ++i) {
+        const std::uint32_t argb = source.argb[i];
+        unsigned char* p = rgba.data() + i * 4;
+        p[0] = static_cast<unsigned char>(argb >> 16), p[1] = static_cast<unsigned char>(argb >> 8);
+        p[2] = static_cast<unsigned char>(argb), p[3] = static_cast<unsigned char>(argb >> 24);
+    }
+    return rgba;
+}
+
+// Premultiplied RGBA shrunk to width x height, each pixel the mean of those it replaces.
+std::vector<unsigned char> shrink(const std::vector<unsigned char>& from, std::size_t from_width,
+                                  std::size_t from_height, std::size_t width, std::size_t height) {
+    std::vector<unsigned char> out(width * height * 4);
+    for (std::size_t y = 0; y < height; ++y) {
+        const std::size_t y0 = y * from_height / height, y1 = (y + 1) * from_height / height;
+        for (std::size_t x = 0; x < width; ++x) {
+            const std::size_t x0 = x * from_width / width, x1 = (x + 1) * from_width / width;
+            const std::size_t count = (y1 - y0) * (x1 - x0);
+            for (std::size_t c = 0; c < 4; ++c) {
+                std::size_t sum = 0;
+                for (std::size_t v = y0; v < y1; ++v)
+                    for (std::size_t u = x0; u < x1; ++u) sum += from[(v * from_width + u) * 4 + c];
+                out[(y * width + x) * 4 + c] = static_cast<unsigned char>((sum + count / 2) / count);
+            }
+        }
+    }
+    return out;
+}
+
 Id bitmap_init_cg(Id self, Sel, Id cg_image) {
     const cg::Pixels* source = cg_image != nullptr ? cg::image_pixels(cg_image) : nullptr;
     if (source == nullptr || source->width == 0 || source->height == 0) return nullptr;
     auto* bitmap = new Bitmap;
-    bitmap->pixels.resize(source->width * source->height * 4);
-    for (std::size_t i = 0; i < source->width * source->height; ++i) {
-        const std::uint32_t argb = source->argb[i];
-        unsigned char* p = bitmap->pixels.data() + i * 4;
-        p[0] = static_cast<unsigned char>(argb >> 16), p[1] = static_cast<unsigned char>(argb >> 8);
-        p[2] = static_cast<unsigned char>(argb), p[3] = static_cast<unsigned char>(argb >> 24);
-    }
+    bitmap->pixels = rgba_of(*source);
     bitmap->plane = bitmap->pixels.data();
     state_slot(self) = static_cast<Obj*>(bitmap);
     set_number_prop(self, "pixelsWide", static_cast<double>(source->width));
@@ -416,9 +441,27 @@ Id dock_tile(Id, Sel) {
 
 Id g_current_cursor = nullptr;
 Id cursor_shared(Class cls, Sel sel) {
-    static Id shared[3] = {};
+    // Shape numbers as Backend::set_cursor lists them; a name not here is the arrow.
+    static constexpr std::pair<std::string_view, int> kShapes[] = {
+        {"IBeamCursor", 1},
+        {"pointingHandCursor", 2},
+        {"crosshairCursor", 4},
+        {"resizeLeftRightCursor", 5},
+        {"_windowResizeEastWestCursor", 5},
+        {"resizeUpDownCursor", 6},
+        {"_windowResizeNorthSouthCursor", 6},
+        {"_windowResizeNorthEastSouthWestCursor", 7},
+        {"_windowResizeNorthWestSouthEastCursor", 8},
+        {"operationNotAllowedCursor", 9},
+        {"openHandCursor", 10},
+        {"closedHandCursor", 10},
+    };
+    static Id shared[11] = {};
     const std::string_view name = sel;
-    const int shape = name == "IBeamCursor" ? 1 : name == "pointingHandCursor" ? 2 : 0;
+    int shape = 0;
+    for (const auto& [known, number] : kShapes) {
+        if (name == known) shape = number;
+    }
     if (shared[shape] == nullptr) {
         shared[shape] = objc::retain(fresh(cls));
         set_number_prop(shared[shape], "shape", shape);
@@ -439,6 +482,33 @@ void cursor_set(Id self, Sel) {
             appkit_backend().set_cursor(3, bitmap->plane, static_cast<int>(number_prop(rep, "pixelsWide")),
                                         static_cast<int>(number_prop(rep, "pixelsHigh")), static_cast<int>(hot.v[0]),
                                         static_cast<int>(hot.v[1]));
+            return;
+        }
+        // An image made from a CGImage, as Qt makes its own cursors, has no representation.
+        const Id image = object_prop(self, "image");
+        const Id cg_image = object_prop(image, "cgImage");
+        const cg::Pixels* source = cg_image != nullptr ? cg::image_pixels(cg_image) : nullptr;
+        if (source != nullptr && source->width != 0 && source->height != 0) {
+            std::vector<unsigned char> rgba = rgba_of(*source);
+            std::size_t width = source->width, height = source->height;
+            // Qt draws its cursors in the screen's pixels; the backend shows one pixel per point.
+            const Size points = image_size(image, nullptr);
+            const auto wide = static_cast<std::size_t>(std::lround(points.width));
+            const auto high = static_cast<std::size_t>(std::lround(points.height));
+            if (wide != 0 && high != 0 && wide <= width && high <= height) {
+                rgba = shrink(rgba, width, height, wide, high);
+                width = wide, height = high;
+            }
+            // A cursor's colors are not multiplied by its alpha.
+            for (std::size_t i = 0; i < rgba.size(); i += 4) {
+                const unsigned alpha = rgba[i + 3];
+                if (alpha == 0 || alpha == 255) continue;
+                for (std::size_t c = i; c < i + 3; ++c)
+                    rgba[c] = static_cast<unsigned char>(std::min(255u, (rgba[c] * 255u + alpha / 2) / alpha));
+            }
+            const Slot& hot = slot(self, "hotSpot");
+            appkit_backend().set_cursor(3, rgba.data(), static_cast<int>(width), static_cast<int>(height),
+                                        static_cast<int>(hot.v[0]), static_cast<int>(hot.v[1]));
             return;
         }
     }
@@ -836,7 +906,8 @@ void text_paste(Id self, Sel, Id) {
 }
 
 Id tracking_init(Id self, Sel, Rect rect, std::uint64_t options, Id owner, Id info) {
-    slot(self, "rect").v[0] = rect.origin.x;
+    Slot& area = slot(self, "rect");
+    area.v[0] = rect.origin.x, area.v[1] = rect.origin.y, area.v[2] = rect.size.width, area.v[3] = rect.size.height;
     set_number_prop(self, "options", static_cast<double>(options));
     set_object_prop(self, "owner", owner);
     set_object_prop(self, "userInfo", info);

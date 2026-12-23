@@ -118,7 +118,8 @@ public:
     virtual std::string clipboard() = 0;
     virtual void set_clipboard(const std::string& text) = 0;
     virtual void set_cursor_visible(bool visible) = 0;
-    // Shape 0 arrow, 1 text, 2 pointing hand, 3 custom: rgba is w*h*4 bytes, hot spot in pixels.
+    // Shape 0 arrow, 1 text, 2 pointing hand, 3 custom (rgba is w*h*4 bytes, hot spot in pixels), 4 crosshair,
+    // 5 left-right resize, 6 up-down, 7 NE-SW, 8 NW-SE, 9 not allowed, 10 hand grab.
     virtual void set_cursor(int shape, const unsigned char* rgba, int width, int height, int hot_x, int hot_y) {
         (void)shape, (void)rgba, (void)width, (void)height, (void)hot_x, (void)hot_y;
     }
@@ -177,6 +178,18 @@ public:
     std::string clipboard() override { return clipboard_; }
     void set_clipboard(const std::string& text) override { clipboard_ = text; }
     void set_cursor_visible(bool) override {}
+    struct CursorPicture {
+        std::vector<unsigned char> rgba;
+        int width = 0, height = 0, hot_x = 0, hot_y = 0;
+    };
+    void set_cursor(int shape, const unsigned char* rgba, int width, int height, int hot_x, int hot_y) override {
+        cursor_shape_ = shape;
+        cursor_picture_ = {{}, width, height, hot_x, hot_y};
+        if (rgba != nullptr) cursor_picture_.rgba.assign(rgba, rgba + width * height * 4);
+    }
+    int cursor_shape() const { return cursor_shape_; }
+    const CursorPicture& cursor_picture() const { return cursor_picture_; }
+    void move_mouse(double x, double y) { mouse_x_ = x, mouse_y_ = y; }
     int create_gl_context(int, int, int) override { return 0; }
     void destroy_gl_context(int) override {}
     void make_current(int, int) override {}
@@ -202,6 +215,9 @@ private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
     std::string clipboard_;
+    int cursor_shape_ = 0;
+    CursorPicture cursor_picture_;
+    double mouse_x_ = 0, mouse_y_ = 0;
 };
 
 // Null when the build has no SDL3 window host or it fails to initialise.

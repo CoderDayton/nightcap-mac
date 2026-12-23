@@ -242,16 +242,19 @@ void resize_subviews(Id self, Size old) {
 // A view moved, hid, or came or went since the Metal layers' surfaces last followed.
 std::atomic<bool> g_views_changed{false};
 void views_changed() { g_views_changed.store(true, std::memory_order_relaxed); }
+void redraw_from_scratch(Id window);
 
 void view_set_frame(Id self, Sel, Rect frame) {
     State& s = S(self);
     const Size old = s.frame.size;
+    const Point from = s.frame.origin;
     s.frame = frame;
     s.bounds.size = frame.size;
     const bool resized = old.width != frame.size.width || old.height != frame.size.height;
     if (resized) resize_subviews(self, old);
     if (s.window != nullptr && s.window != self) {
         views_changed();
+        if (resized || from.x != frame.origin.x || from.y != frame.origin.y) redraw_from_scratch(s.window);
         gl_view_changed(self);
         if (resized) msg<void>(self, "updateTrackingAreas");
     }
@@ -278,6 +281,7 @@ Id view_subviews(Id self, Sel) { return array_from(S(self).subviews); }
 void attach_window(Id view, Id window) {
     const bool changed = S(view).window != window;
     if (changed) msg<void>(view, "willChangeValueForKey:", constant_string("window"));
+    if (changed) redraw_from_scratch(S(view).window), redraw_from_scratch(window);
     S(view).window = window;
     views_changed();
     if (changed) msg<void>(view, "didChangeValueForKey:", constant_string("window"));
@@ -318,6 +322,7 @@ void view_add_subview_positioned(Id self, Sel, Id sub, std::int64_t position, Id
                                   : std::find(list.begin(), list.end(), relative);
     if (relative != nullptr && at != list.end() && position > 0) ++at;
     list.insert(at, sub);
+    redraw_from_scratch(S(self).window);
 }
 
 void view_remove(Id self, Sel) { view_detach(self); }
@@ -414,6 +419,7 @@ Id view_hit_test_message(Id self, Sel, Point p) {
 
 bool view_hidden(Id view) { return number_prop(view, "hidden") != 0; }
 void view_set_hidden(Id self, Sel, signed char hidden) {
+    if (view_hidden(self) != (hidden != 0)) redraw_from_scratch(S(self).window);
     set_number_prop(self, "hidden", hidden != 0 ? 1 : 0);
     views_changed();
 }
@@ -444,6 +450,7 @@ struct Canvas {
     std::vector<std::uint32_t> pixels;  // Premultiplied ARGB.
     int width = 0, height = 0;
     double scale = 1;
+    bool stale = false;  // Holds drawing from views that have moved or gone.
 };
 std::map<Id, Canvas> g_canvases;
 std::set<Id> g_dirty_windows;
@@ -459,6 +466,13 @@ void mark_dirty(Id window) {
     if (window == nullptr) return;
     g_dirty_windows.insert(window);
     g_any_dirty.store(true, std::memory_order_relaxed);
+}
+
+void redraw_from_scratch(Id window) {
+    const auto canvas = g_canvases.find(window);
+    if (canvas == g_canvases.end()) return;
+    canvas->second.stale = true;
+    mark_dirty(window);
 }
 
 // Cleared to black when the window's size in pixels changes.
@@ -484,10 +498,19 @@ void present_canvas(Id window) {
     const auto it = g_canvases.find(window);
     if (it == g_canvases.end() || S(window).backend_id == 0) return;
     const Canvas& c = it->second;
-    if (!mtl::present_window_pixels(S(window).backend_id, c.pixels.data(), c.width, c.height,
-                                    static_cast<std::size_t>(c.width) * 4)) {
+    switch (mtl::present_window_pixels(S(window).backend_id, c.pixels.data(), c.width, c.height,
+                                       static_cast<std::size_t>(c.width) * 4)) {
+    case graphics::PaintResult::kShown: break;
+    case graphics::PaintResult::kBusy:
+        // Drawn again on the next pump, which must not wait for an event first.
+        redraw_from_scratch(window);
+        appkit_backend().wake();
+        break;
+    case graphics::PaintResult::kFailed: {
         static std::once_flag said;
         std::call_once(said, [] { std::fputs("[nightcap] AppKit: a window's drawing could not be shown\n", stderr); });
+        break;
+    }
     }
 }
 
@@ -773,9 +796,14 @@ void display_dirty_windows() {
     const std::set<Id> windows = std::exchange(g_dirty_windows, {});
     for (Id window : windows) {
         if (!std::ranges::contains(all_windows(), window) || !S(window).visible) continue;
+        const auto held = g_canvases.find(window);
+        const bool stale = held != g_canvases.end() && held->second.stale;
         // No canvas for a window whose views all present through layers.
-        if (!tree_draws(S(window).content_view) || canvas_for(window) == nullptr) continue;
-        if (draw_tree(S(window).content_view)) present_canvas(window);
+        if (!stale && !tree_draws(S(window).content_view)) continue;
+        Canvas* const canvas = canvas_for(window);
+        if (canvas == nullptr) continue;
+        if (std::exchange(canvas->stale, false)) std::ranges::fill(canvas->pixels, 0xff000000u);
+        if (draw_tree(S(window).content_view) || stale) present_canvas(window);
     }
 }
 

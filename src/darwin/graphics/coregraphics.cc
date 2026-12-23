@@ -115,6 +115,8 @@ int associate_mouse(bool connected) {
     if (connected) {
         g_lock_centered.store(false, std::memory_order_relaxed);
         ak::clear_centre_warp();
+    } else {
+        ak::take_warp_before_lock();
     }
     return 0;
 }
@@ -124,6 +126,7 @@ int warp_cursor(Point point) {
     const bool was_centred = centred ? g_lock_centered.exchange(true, std::memory_order_relaxed)
                                      : g_lock_centered.exchange(false, std::memory_order_relaxed);
     if (centred && !was_centred) ak::note_centre_warp(point.x, point.y);
+    if (!locked && host_displays()) ak::note_warp_before_lock(point.x, point.y);
     if (locked && !centred) g_place_warps.fetch_add(1, std::memory_order_relaxed);
     static std::atomic<int> logged{-1};
     const int decision = locked ? (centred ? 1 : 0) : -1;
@@ -181,7 +184,15 @@ void event_dealloc(Id self, objc::Sel) {
     objc::instance_dispose(self);
 }
 
-Id event_create(void*) { return event_new(0); }
+// Its location is the pointer's.
+Id event_create(void*) {
+    Id event = event_new(0);
+    if (host_displays()) {
+        const ak::Point pointer = ak::pointer_from_top_left();
+        event_of(event).location = Point{pointer.x, pointer.y};
+    }
+    return event;
+}
 Id event_create_keyboard(void*, std::uint16_t key, bool down) {
     Id event = event_new(down ? 10 : 11);
     event_of(event).integers[9] = key;

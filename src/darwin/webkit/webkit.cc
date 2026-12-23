@@ -1152,7 +1152,8 @@ void web_moved_to_window(Id self, Sel) {
     if (Id window = msg(self, "window"); window != nullptr) {
         if (!moved->windowless) return;
         moved->windowless = false;
-        if (msg(window, "contentView") != self && !in_qt_window(window)) {
+        if (in_qt_window(window)) return;
+        if (msg(window, "contentView") != self) {
             if (!moved->page->send(Control::show_window(true)))
                 std::fputs("[nightcap] web view: the browser window could not be shown or hidden\n", stderr);
         } else if (msg<signed char>(window, "isVisible") != 0) {

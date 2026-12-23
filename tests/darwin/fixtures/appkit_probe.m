@@ -102,6 +102,8 @@ typedef struct {
 @interface NSCursor : NSObject
 + (id)currentCursor;
 + (id)arrowCursor;
++ (id)resizeUpDownCursor;
++ (id)_windowResizeEastWestCursor;
 - (id)initWithImage:(id)image hotSpot:(NSPoint)hot;
 - (void)set;
 @end
@@ -143,6 +145,7 @@ static id g_tracking;
 static id g_rect_cursor;
 static double g_x, g_y, g_moved_x, g_moved_y;
 static id g_window;
+static int g_view_moves, g_tracker_moves;
 
 @interface Counter : NSView
 @end
@@ -181,6 +184,7 @@ static id g_window;
 }
 - (void)mouseMoved:(id)event {
     NSPoint p = [event locationInWindow];
+    g_view_moves++;
     g_moved_x = p.x;
     g_moved_y = p.y;
     g_moved_dx += (int)(float)[event deltaX];
@@ -1324,6 +1328,8 @@ extern void* CGImageCreateCopyWithColorSpace(void* image, void* space);
 @interface NSView (BackingStore)
 - (BOOL)lockFocusIfCanDraw;
 - (void)unlockFocus;
+- (void)setNeedsDisplay:(BOOL)needed;
+- (void)setFrame:(NSRect)frame;
 @end
 @interface NSImage (BackingStore)
 - (id)initWithCGImage:(void*)image size:(NSSize)size;
@@ -1360,5 +1366,122 @@ int probe_widget_flush_end(void) {
     [[g_window contentView] unlockFocus];
     return 0;
 }
+
+// Qt's mouse move helper: not a view, and only a tracking area's owner.
+@interface Tracker : NSObject
+@end
+@implementation Tracker
+- (void)mouseMoved:(id)event {
+    g_tracker_moves++;
+}
+@end
+
+static id moves_area(NSRect rect, NSUInteger options, id owner) {
+    return [[NSTrackingArea alloc] initWithRect:rect options:0x02 | 0x40 | options owner:owner userInfo:nil];
+}
+
+// Three areas asking for moves: Qt's (a zero rect over the visible view), one the pointer is outside, and one
+// the view owns itself.
+int probe_track_moves(void) {
+    id view = [g_window contentView];
+    id helper = [[Tracker alloc] init];
+    [view addTrackingArea:moves_area((NSRect){{0, 0}, {0, 0}}, 0x200, helper)];
+    [view addTrackingArea:moves_area((NSRect){{300, 200}, {10, 10}}, 0, helper)];
+    [view addTrackingArea:moves_area((NSRect){{0, 0}, {0, 0}}, 0x200, view)];
+    g_view_moves = g_tracker_moves = 0;
+    return 0;
+}
+// Takes the next area away while its own move is being delivered.
+static id g_doomed_area;
+@interface Remover : NSObject
+@end
+@implementation Remover
+- (void)mouseMoved:(id)event {
+    [[g_window contentView] removeTrackingArea:g_doomed_area];
+}
+@end
+int probe_track_removed(void) {
+    id view = [g_window contentView];
+    [view addTrackingArea:moves_area((NSRect){{0, 0}, {0, 0}}, 0x200, [[Remover alloc] init])];
+    g_doomed_area = moves_area((NSRect){{0, 0}, {0, 0}}, 0x200, [[Tracker alloc] init]);
+    [view addTrackingArea:g_doomed_area];
+    g_tracker_moves = 0;
+    return 0;
+}
+int probe_view_moves(void) { return g_view_moves; }
+int probe_tracker_moves(void) { return g_tracker_moves; }
+
+int probe_cursor_left_right(void) {
+    [[NSCursor _windowResizeEastWestCursor] set];
+    return 0;
+}
+int probe_cursor_up_down(void) {
+    [[NSCursor resizeUpDownCursor] set];
+    return 0;
+}
+// 4x4 pixels as Qt makes its images: from a CGImage, with no representation.
+static NSImage* image_of(unsigned int* pixels, NSSize size) {
+    void* provider = CGDataProviderCreateWithData(0, pixels, 16 * sizeof *pixels, 0);
+    void* painted = CGImageCreate(4, 4, 8, 32, 16, [[NSColorSpace deviceRGBColorSpace] CGColorSpace], 2 | (2 << 12),
+                                  provider, 0, NO, 0);
+    return [[NSImage alloc] initWithCGImage:painted size:size];
+}
+static NSImage* red_image(void) {
+    static unsigned int red[16];
+    for (int i = 0; i < 16; ++i) red[i] = 0xffff0000u;
+    return image_of(red, (NSSize){0, 0});
+}
+
+int probe_cursor_from_cg_image(void) {
+    [[[NSCursor alloc] initWithImage:red_image() hotSpot:(NSPoint){1, 2}] set];
+    return 0;
+}
+
+// As Qt makes a cursor on a 2x screen: 4x4 pixels shown as 2x2 points, its left half clear.
+int probe_cursor_at_two_x(void) {
+    static unsigned int half[16];
+    for (int i = 0; i < 16; ++i) half[i] = i % 4 < 2 ? 0 : 0xffff0000u;
+    [[[NSCursor alloc] initWithImage:image_of(half, (NSSize){2, 2}) hotSpot:(NSPoint){1, 1}] set];
+    return 0;
+}
+
+// Fills itself with red, as Qt's widgets draw: an image into the focused view.
+@interface Painter : NSView
+@end
+@implementation Painter
+- (void)drawRect:(NSRect)rect {
+    [red_image() drawInRect:[self bounds]
+                   fromRect:(NSRect) { {0, 0}, {4, 4} }
+                  operation:1
+                   fraction:1.0
+             respectFlipped:YES
+                      hints:nil];
+}
+@end
+
+static id g_painter;
+int probe_painter_add(void) {
+    g_painter = [[Painter alloc] initWithFrame:(NSRect){{10, 10}, {20, 20}}];
+    [[g_window contentView] addSubview:g_painter];
+    [g_painter setNeedsDisplay:YES];
+    return 0;
+}
+int probe_painter_hide(void) {
+    [g_painter setHidden:YES];
+    return 0;
+}
+int probe_painter_show(void) {
+    [g_painter setHidden:NO];
+    return 0;
+}
+int probe_painter_move(void) {
+    [g_painter setFrame:(NSRect){{100, 10}, {20, 20}}];
+    return 0;
+}
+int probe_painter_remove(void) {
+    [g_painter removeFromSuperview];
+    return 0;
+}
+int probe_focus_content(void) { return [[g_window contentView] lockFocusIfCanDraw]; }
 
 int main(void) { return 0; }

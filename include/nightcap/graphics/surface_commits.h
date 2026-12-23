@@ -13,6 +13,9 @@
 
 namespace nightcap::graphics {
 
+// Busy: a present held the window's surface for longer than a commit waits, so trying again can work.
+enum class PaintResult : std::uint8_t { kShown, kBusy, kFailed };
+
 // With Wayland explicit sync, one present sends the window surface's acquire point, buffer and commit as separate
 // requests. A commit from another thread between them carries an acquire point without a buffer, a protocol error
 // that ends the connection. Presents hold this lock, and SDL calls that commit the window surface take it too.

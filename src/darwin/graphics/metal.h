@@ -11,6 +11,7 @@
 
 #include "foundation/fnd.h"
 #include "nightcap/base/result.h"
+#include "nightcap/graphics/surface_commits.h"
 
 namespace nightcap::metal {
 class Buffer;
@@ -48,8 +49,9 @@ void sync_layers();
 // The layers whose surfaces show over their window's own, bottom first.
 std::vector<fnd::Id> layers_over_window();
 // Shows CPU-drawn XRGB pixels (the window's size in pixels) on backend `window`'s own surface, under its layers.
-// False where one layer presents on that surface, or off Wayland.
-bool present_window_pixels(int window, const std::uint32_t* pixels, int width, int height, std::size_t stride);
+// Fails where one layer presents on that surface, or off Wayland.
+graphics::PaintResult present_window_pixels(int window, const std::uint32_t* pixels, int width, int height,
+                                            std::size_t stride);
 
 #if NIGHTCAP_HAVE_METAL
 

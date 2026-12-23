@@ -123,6 +123,48 @@ bool input_trace() {
     return on;
 }
 
+constexpr std::uint64_t kTrackingMouseMoved = 0x02, kTrackingInVisibleRect = 0x200;
+
+// Whether a message sent to `target` passes `object` on its way up.
+bool on_responder_chain(Id target, Id window, Id object) {
+    for (Id view = target; view != nullptr; view = S(view).superview) {
+        if (view == object) return true;
+    }
+    return object == window;
+}
+
+// Areas that ask for moves get them at their owner: Qt's views leave -mouseMoved: to a helper object. Owners on
+// the responder chain already have the move. A handler may change the areas or take the view out of its window, so
+// `target` must be retained and the rest is held here.
+void track_move(Id window, Id target, Point at, Id event) {
+    Id view = objc::retain(target);
+    while (view != nullptr) {
+        const std::vector<Id> areas = S(view).tracking_areas;
+        for (Id area : areas) objc::retain(area);
+        for (Id area : areas) {
+            if (!std::ranges::contains(S(view).tracking_areas, area)) continue;
+            const auto options = static_cast<std::uint64_t>(number_prop(area, "options"));
+            if ((options & kTrackingMouseMoved) == 0) continue;
+            Id owner = object_prop(area, "owner");
+            if (owner == nullptr || on_responder_chain(target, window, owner) || !responds(owner, "mouseMoved:"))
+                continue;
+            if ((options & kTrackingInVisibleRect) == 0) {
+                const Point local = msg<Point, Point, Id>(view, "convertPoint:fromView:", at, nullptr);
+                const Slot& rect = slot(area, "rect");
+                if (local.x < rect.v[0] || local.y < rect.v[1] || local.x >= rect.v[0] + rect.v[2] ||
+                    local.y >= rect.v[1] + rect.v[3])
+                    continue;
+            }
+            msg<void>(owner, "mouseMoved:", event);
+        }
+        for (Id area : areas) objc::release(area);
+        Id parent = S(view).superview;
+        if (parent != nullptr) objc::retain(parent);
+        objc::release(view);
+        view = parent;
+    }
+}
+
 void window_send_event(Id window, Sel, Id event) {
     const auto type = static_cast<std::int64_t>(number_prop(event, "type"));
     const char* selector = selector_for(type);
@@ -150,7 +192,16 @@ void window_send_event(Id window, Sel, Id event) {
         std::fprintf(stderr, "[nightcap] input %s -> %s\n", selector,
                      target != nullptr ? objc::class_name_of(objc::class_of(target)) : "nobody");
     }
-    if (target != nullptr) objc::send<void>(target, objc::sel_register(selector), event);
+    if (target == nullptr) return;
+    if (type != kMoved) {
+        objc::send<void>(target, objc::sel_register(selector), event);
+        return;
+    }
+    objc::retain(target);
+    objc::send<void>(target, objc::sel_register(selector), event);
+    const Slot& at = slot(event, "locationInWindow");
+    track_move(window, target, Point{at.v[0], at.v[1]}, event);
+    objc::release(target);
 }
 
 void dispatch_event(Id event) {
@@ -185,6 +236,7 @@ struct PointerState {
 PointerState g_pointer;
 std::mutex g_warp_lock;
 double g_warp_x = 0, g_warp_y = 0;
+std::optional<Point> g_warp_before_lock;
 
 constexpr std::uint64_t kTrackingEnteredAndExited = 0x01;
 constexpr std::int64_t kEntered = 8, kExited = 9;
@@ -318,6 +370,7 @@ void convert_raw(const appkit::RawEvent& raw, Id app) {
     if (motion) {
         const std::lock_guard guard(g_warp_lock);
         dx += std::exchange(g_warp_x, 0.0), dy += std::exchange(g_warp_y, 0.0);
+        g_warp_before_lock.reset();
     }
     if (type != kScroll) {
         g_pointer.carry_x += dx, g_pointer.carry_y += dy;
@@ -354,10 +407,8 @@ void convert_raw(const appkit::RawEvent& raw, Id app) {
 }
 
 Point mouse_location_class(Class, Sel) {
-    appkit_backend();
-    double x = 0, y = 0;
-    appkit_backend().mouse_position(x, y);
-    return Point{x, screen_height() - y};
+    const Point pointer = pointer_from_top_left();
+    return Point{pointer.x, screen_height() - pointer.y};
 }
 
 Point window_mouse_location(Id window, Sel) {
@@ -841,15 +892,34 @@ void forget_drag_target(Id view) {
 }
 
 void note_centre_warp(double global_x, double global_y) {
-    const Point cursor = mouse_location_class(nullptr, nullptr);
+    const Point cursor = pointer_from_top_left();
     const std::lock_guard guard(g_warp_lock);
-    g_warp_x += global_x - cursor.x;
-    g_warp_y += global_y - (screen_height() - cursor.y);
+    g_warp_x += global_x - cursor.x, g_warp_y += global_y - cursor.y;
 }
 
 void clear_centre_warp() {
     const std::lock_guard guard(g_warp_lock);
     g_warp_x = g_warp_y = 0.0;
+    g_warp_before_lock.reset();
+}
+
+Point pointer_from_top_left() {
+    Point at{};
+    appkit_backend().mouse_position(at.x, at.y);
+    return at;
+}
+
+void note_warp_before_lock(double global_x, double global_y) {
+    const Point cursor = pointer_from_top_left();
+    const std::lock_guard guard(g_warp_lock);
+    g_warp_before_lock = Point{global_x - cursor.x, global_y - cursor.y};
+}
+
+void take_warp_before_lock() {
+    const std::lock_guard guard(g_warp_lock);
+    if (!g_warp_before_lock) return;
+    g_warp_x += g_warp_before_lock->x, g_warp_y += g_warp_before_lock->y;
+    g_warp_before_lock.reset();
 }
 
 int application_main(int, char**) {

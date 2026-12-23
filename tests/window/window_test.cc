@@ -127,6 +127,76 @@ TEST_F(WindowHostTest, ANewTitleFromAnotherThreadReachesTheGameWindowOnTheNextPu
     EXPECT_STREQ(SDL_GetWindowTitle(host::SdlWindowOf(again)), "Roblox");
 }
 
+// Studio's editor opens while a splash holds the game window's part, so the grab policy never drives its cursor.
+TEST_F(WindowHostTest, TheClientsCursorShowsOverAWindowThatIsNotTheGame) {
+    ASSERT_TRUE(host::Start(640, 480, "Roblox"));
+    ASSERT_NE(host::OpenWindow(Plain(64, 48)), 0U);
+    SDL_Window* const editor = host::SdlWindowOf(host::OpenWindow(Plain(640, 480)));
+    ASSERT_NE(editor, nullptr);
+    SDL_ShowWindow(editor);
+    SDL_WarpMouseInWindow(editor, 10, 10);
+    Pump();
+    ASSERT_EQ(SDL_GetMouseFocus(), editor);
+    const SDL_Cursor* const before = SDL_GetCursor();
+
+    auto image = std::make_shared<CursorImage>();
+    image->width = image->height = 8;
+    image->rgba.assign(8 * 8 * 4, 0xff);
+    host::ShowRobloxCursor(CursorShape::kCustom, image);
+    EXPECT_NE(SDL_GetCursor(), before);
+}
+
+// Studio locks the mouse while the camera turns, in the editor's window and after the splash has gone.
+TEST_F(WindowHostTest, TheClientsMouseLockHoldsAWindowThatIsNotTheGame) {
+    // The offscreen driver has no relative mode.
+    ASSERT_TRUE(SDL_SetHintWithPriority(SDL_HINT_VIDEO_DRIVER, "dummy", SDL_HINT_OVERRIDE));
+    ASSERT_TRUE(host::Start(640, 480, "Roblox"));
+    const std::uint32_t splash = host::OpenWindow(Plain(64, 48));
+    ASSERT_NE(splash, 0U);
+    static bool locked;
+    locked = false;
+    ASSERT_TRUE(host::HookMouseLock(MouseLockHook{
+        [](void*, MouseLock* lock) {
+            lock->current_position = locked;
+            lock->any_window = true;
+            return true;
+        },
+        this}));
+    const std::uint32_t id = host::OpenWindow(Plain(640, 480));
+    SDL_Window* const editor = host::SdlWindowOf(id);
+    ASSERT_NE(editor, nullptr);
+    host::CloseWindow(splash);
+    SDL_ShowWindow(editor);
+    SDL_RaiseWindow(editor);
+    SDL_WarpMouseInWindow(editor, 40, 30);
+    Pump();
+    ASSERT_EQ(SDL_GetKeyboardFocus(), editor);
+    ASSERT_EQ(SDL_GetMouseFocus(), editor);
+    EXPECT_FALSE(SDL_GetWindowRelativeMouseMode(editor));
+
+    locked = true;
+    Pump();
+    EXPECT_TRUE(SDL_GetWindowRelativeMouseMode(editor));
+    for (const platform::PlatformEvent& event : Pump()) {
+        EXPECT_FALSE(std::holds_alternative<platform::MouseMotionEvent>(event.payload)) << "holding still is no motion";
+    }
+
+    locked = false;
+    Pump();
+    EXPECT_FALSE(SDL_GetWindowRelativeMouseMode(editor));
+    float x = 0, y = 0;
+    SDL_GetMouseState(&x, &y);
+    EXPECT_EQ(x, 40);
+    EXPECT_EQ(y, 30);
+
+    locked = true;
+    Pump();
+    ASSERT_TRUE(SDL_GetWindowRelativeMouseMode(editor));
+    host::CloseWindow(id);
+    Pump();
+    host::HookMouseLock(std::nullopt);
+}
+
 TEST_F(WindowHostTest, TheGameWindowStaysHiddenUntilAFrame) {
     ASSERT_TRUE(host::Start(640, 480, "Roblox"));
     const std::uint32_t game = host::OpenWindow(Plain(640, 480));

@@ -185,6 +185,12 @@ std::optional<Point> key_window_centre();
 bool is_key_window_centre(double global_x, double global_y);
 void note_centre_warp(double global_x, double global_y);
 void clear_centre_warp();
+// On macOS the first motion after a warp includes it. Studio warps the pointer and then locks it, and takes the warp
+// off the first motion it gets.
+void note_warp_before_lock(double global_x, double global_y);
+void take_warp_before_lock();
+// CoreGraphics' global space: y counts down from the main display's top.
+Point pointer_from_top_left();
 void define_all();
 void define_core();
 void define_app();

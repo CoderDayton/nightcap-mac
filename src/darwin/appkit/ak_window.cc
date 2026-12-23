@@ -11,6 +11,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -116,6 +117,7 @@ public:
                     lock->center = locked && mouse_lock_centered();
                     lock->current_position = locked && !lock->center;
                     lock->place_warps = mouse_place_warps();
+                    lock->any_window = host_displays();
                     return true;
                 },
                 this});
@@ -299,9 +301,23 @@ public:
             }
             cursor_stock_ = matched_stock_;
         } else {
-            cursor_shape_ = shape == 1   ? window::CursorShape::kText
-                            : shape == 2 ? window::CursorShape::kPointer
-                                         : window::CursorShape::kArrow;
+            // In Backend::set_cursor's order; 3 is a custom cursor that came without pixels.
+            using window::CursorShape;
+            static constexpr std::array kShapes{
+                CursorShape::kArrow,
+                CursorShape::kText,
+                CursorShape::kPointer,
+                CursorShape::kArrow,
+                CursorShape::kCrosshair,
+                CursorShape::kResizeEastWest,
+                CursorShape::kResizeNorthSouth,
+                CursorShape::kResizeNeSw,
+                CursorShape::kResizeNwSe,
+                CursorShape::kNotAllowed,
+                CursorShape::kMove,
+            };
+            const auto index = static_cast<std::size_t>(shape);
+            cursor_shape_ = index < kShapes.size() ? kShapes[index] : CursorShape::kArrow;
         }
     }
 

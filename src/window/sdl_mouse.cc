@@ -48,12 +48,75 @@ SDL_Cursor* SdlCursorCache::Resolve(CursorShape shape, const CursorImagePtr& ima
 }
 
 SDL_Cursor* SdlCursorCache::System(CursorShape shape) {
-    std::size_t slot = 0;
     SDL_SystemCursor id = SDL_SYSTEM_CURSOR_DEFAULT;
-    if (shape == CursorShape::kPointer) slot = 1, id = SDL_SYSTEM_CURSOR_POINTER;
-    if (shape == CursorShape::kText) slot = 2, id = SDL_SYSTEM_CURSOR_TEXT;
+    switch (shape) {
+    case CursorShape::kPointer: id = SDL_SYSTEM_CURSOR_POINTER; break;
+    case CursorShape::kText: id = SDL_SYSTEM_CURSOR_TEXT; break;
+    case CursorShape::kCrosshair: id = SDL_SYSTEM_CURSOR_CROSSHAIR; break;
+    case CursorShape::kResizeEastWest: id = SDL_SYSTEM_CURSOR_EW_RESIZE; break;
+    case CursorShape::kResizeNorthSouth: id = SDL_SYSTEM_CURSOR_NS_RESIZE; break;
+    case CursorShape::kResizeNeSw: id = SDL_SYSTEM_CURSOR_NESW_RESIZE; break;
+    case CursorShape::kResizeNwSe: id = SDL_SYSTEM_CURSOR_NWSE_RESIZE; break;
+    case CursorShape::kNotAllowed: id = SDL_SYSTEM_CURSOR_NOT_ALLOWED; break;
+    case CursorShape::kMove: id = SDL_SYSTEM_CURSOR_MOVE; break;
+    case CursorShape::kHidden:
+    case CursorShape::kArrow:
+    case CursorShape::kCustom: break;
+    }
+    const auto slot = static_cast<std::size_t>(shape);
     if (system_[slot] == nullptr) system_[slot] = SDL_CreateSystemCursor(id);
     return system_[slot];
+}
+
+void OutsideCursor::Show(CursorShape shape, const CursorImagePtr& image, bool hidden) {
+    if (!shown_) before_ = SDL_GetCursor(), was_visible_ = SDL_CursorVisible(), shown_ = true;
+    if (hidden || shape == CursorShape::kHidden) {
+        if (SDL_CursorVisible()) SDL_HideCursor();
+        return;
+    }
+    // SDL_SetCursor goes to the compositor even when nothing changed, and this runs every poll.
+    SDL_Cursor* const cursor = cache_.Resolve(shape, image);
+    if (cursor != nullptr && cursor != SDL_GetCursor()) SDL_SetCursor(cursor);
+    if (!SDL_CursorVisible()) SDL_ShowCursor();
+}
+
+void OutsideCursor::Restore() {
+    if (!shown_) return;
+    shown_ = false;
+    if (before_ != nullptr) SDL_SetCursor(before_);
+    if (was_visible_) {
+        SDL_ShowCursor();
+    } else {
+        SDL_HideCursor();
+    }
+}
+
+void OutsideLock::Follow(SDL_Window* window, bool xwayland) {
+    if (window == window_) return;
+    Release();
+    if (window == nullptr) return;
+    SDL_SetHint(SDL_HINT_MOUSE_EMULATE_WARP_WITH_RELATIVE, "0");
+    // XWayland can't hold a visible cursor still.
+    SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_CURSOR_VISIBLE, xwayland ? "0" : "1");
+    float x = 0.0F, y = 0.0F;
+    SDL_GetMouseState(&x, &y);
+    const graphics::SurfaceCommits::Hold commits = graphics::WindowSurfaceCommits().ForCommit();
+    if (!SDL_SetWindowRelativeMouseMode(window, true)) return;
+    window_ = window;
+    anchor_ = WindowPoint{x, y};
+}
+
+void OutsideLock::Pin() {
+    // Without keyboard focus relative mode is suspended, and a warp would move the real pointer.
+    if (window_ != nullptr && SDL_GetKeyboardFocus() == window_) SDL_WarpMouseInWindow(window_, anchor_.x, anchor_.y);
+}
+
+void OutsideLock::Release() {
+    if (window_ == nullptr) return;
+    const graphics::SurfaceCommits::Hold commits = graphics::WindowSurfaceCommits().ForCommit();
+    Pin();
+    SDL_SetWindowRelativeMouseMode(window_, false);
+    window_ = nullptr;
 }
 
 SDL_Cursor* SdlCursorCache::Build(const CursorImagePtr& image) {

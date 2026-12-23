@@ -73,7 +73,7 @@ void HeadlessBackend::minimize(int) {}
 void HeadlessBackend::restore(int) {}
 void HeadlessBackend::set_fullscreen(int, bool) {}
 std::vector<Display> HeadlessBackend::displays() { return {Display{0, 0, 1920, 1080, 1, 60, "Headless"}}; }
-void HeadlessBackend::mouse_position(double& x, double& y) { x = y = 0; }
+void HeadlessBackend::mouse_position(double& x, double& y) { x = mouse_x_, y = mouse_y_; }
 
 void HeadlessBackend::poll(int timeout_ms, std::vector<RawEvent>& out) {
     {

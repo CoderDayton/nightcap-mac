@@ -9,6 +9,8 @@
 #include <memory>
 #include <vector>
 
+#include "nightcap/graphics/surface_commits.h"
+
 struct SDL_Window;
 
 namespace nightcap::graphics {
@@ -47,7 +49,7 @@ public:
     void Refresh(bool wanted = false);
     // Shows XRGB pixels, rows `stride` bytes apart, on the window's own surface under the children. Sized in the
     // window's pixels; a later resize replaces them with the plain fill until the next paint.
-    bool Paint(const std::uint32_t* pixels, int width, int height, std::size_t stride);
+    PaintResult Paint(const std::uint32_t* pixels, int width, int height, std::size_t stride);
 
 private:
     std::unique_ptr<Impl> impl_;

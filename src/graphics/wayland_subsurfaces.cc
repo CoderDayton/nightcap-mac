@@ -402,13 +402,14 @@ void WaylandSubsurfaces::Refresh(bool wanted) {
     s.Commit(resized);
 }
 
-bool WaylandSubsurfaces::Paint(const std::uint32_t* pixels, int width, int height, std::size_t stride) {
+PaintResult WaylandSubsurfaces::Paint(const std::uint32_t* pixels, int width, int height, std::size_t stride) {
     Impl& s = *impl_;
-    if (pixels == nullptr || width <= 0 || height <= 0) return false;
+    if (pixels == nullptr || width <= 0 || height <= 0) return PaintResult::kFailed;
     const SurfaceCommits::Hold hold = WindowSurfaceCommits().ForCommit();
-    if (!hold.held() || !s.NewFill(width, height, pixels, stride)) return false;
+    if (!hold.held()) return PaintResult::kBusy;
+    if (!s.NewFill(width, height, pixels, stride)) return PaintResult::kFailed;
     s.Commit(true);
-    return true;
+    return PaintResult::kShown;
 }
 
 }  // namespace nightcap::graphics

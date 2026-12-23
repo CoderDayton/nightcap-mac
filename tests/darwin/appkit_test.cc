@@ -133,6 +133,30 @@ TEST_F(DarwinAppKit, AWidgetBackingStoreReachesTheWindowCanvas) {
     call("_probe_widget_flush_end");
 }
 
+TEST_F(DarwinAppKit, AWidgetLeavesNothingWhereItNoLongerIs) {
+    constexpr std::uint32_t kRed = 0xffff0000u, kBlack = 0xff000000u;
+    // The content is 400x300; the widget covers rows 270 to 289 of the canvas.
+    const auto pixel = [this](int x) {
+        call("_probe_pump");
+        EXPECT_EQ(call("_probe_focus_content"), 1);
+        const std::optional<ak::FocusTarget> target = ak::focus_target();
+        const std::uint32_t found = target ? target->pixels[280 * target->width + x] : 0;
+        call("_probe_widget_flush_end");
+        return found;
+    };
+    call("_probe_painter_add");
+    ASSERT_EQ(pixel(15), kRed);
+    call("_probe_painter_hide");
+    EXPECT_EQ(pixel(15), kBlack);
+    call("_probe_painter_show");
+    EXPECT_EQ(pixel(15), kRed);
+    call("_probe_painter_move");
+    EXPECT_EQ(pixel(15), kBlack);
+    EXPECT_EQ(pixel(105), kRed);
+    call("_probe_painter_remove");
+    EXPECT_EQ(pixel(105), kBlack);
+}
+
 TEST_F(DarwinAppKit, ContentViewFillsTheContentRect) {
     EXPECT_EQ(call("_probe_content_width"), 400);
     EXPECT_EQ(call("_probe_content_height"), 300);
@@ -383,6 +407,52 @@ TEST_F(DarwinAppKit, PointerCrossingsReachTrackingAreaOwners) {
 
 TEST_F(DarwinAppKit, AViewsCursorRectSetsTheCursor) { EXPECT_EQ(call("_probe_cursor_rect"), 1); }
 
+// Qt's views leave -mouseMoved: off themselves and take moves at their tracking area's owner.
+TEST_F(DarwinAppKit, MovesReachTheOwnerOfATrackingAreaThatAsksForThem) {
+    call("_probe_track_moves");
+    appkit::RawEvent moved;
+    moved.kind = appkit::EventKind::kMouseMoved;
+    moved.x = 100;
+    moved.y = 50;
+    deliver(moved);
+    EXPECT_EQ(call("_probe_tracker_moves"), 1);
+    EXPECT_EQ(call("_probe_view_moves"), 1);
+}
+
+TEST_F(DarwinAppKit, AnAreaRemovedDuringAMoveGetsNoMove) {
+    call("_probe_track_removed");
+    appkit::RawEvent moved;
+    moved.kind = appkit::EventKind::kMouseMoved;
+    moved.x = 100;
+    moved.y = 50;
+    deliver(moved);
+    EXPECT_EQ(call("_probe_tracker_moves"), 0);
+}
+
+TEST_F(DarwinAppKit, ResizeCursorsReachTheBackendAsResizeCursors) {
+    call("_probe_cursor_left_right");
+    EXPECT_EQ(backend()->cursor_shape(), 5);
+    call("_probe_cursor_up_down");
+    EXPECT_EQ(backend()->cursor_shape(), 6);
+}
+
+TEST_F(DarwinAppKit, ACursorMadeFromACGImageKeepsItsPicture) {
+    call("_probe_cursor_from_cg_image");
+    EXPECT_EQ(backend()->cursor_shape(), 3);
+    EXPECT_EQ(backend()->cursor_picture().width, 4);
+    EXPECT_EQ(backend()->cursor_picture().hot_y, 2);
+}
+
+TEST_F(DarwinAppKit, ACursorMadeForATwoXScreenShowsAtItsSizeInPoints) {
+    call("_probe_cursor_at_two_x");
+    const appkit::HeadlessBackend::CursorPicture& shown = backend()->cursor_picture();
+    EXPECT_EQ(shown.width, 2);
+    EXPECT_EQ(shown.height, 2);
+    EXPECT_EQ(shown.hot_x, 1);
+    EXPECT_EQ(shown.hot_y, 1);
+    EXPECT_EQ(shown.rgba, (std::vector<unsigned char>{0, 0, 0, 0, 255, 0, 0, 255, 0, 0, 0, 0, 255, 0, 0, 255}));
+}
+
 TEST_F(DarwinAppKit, ViewsUpdateTheirTrackingAreasWhenPlacedAndResized) {
     const int placed = call("_probe_tracking_updates");
     EXPECT_GE(placed, 1);
@@ -524,6 +594,44 @@ TEST_F(DarwinAppKit, TheFirstMotionAfterACentreLockCarriesTheWarp) {
     deliver(moved);
     EXPECT_EQ(call("_probe_moved_dx") - before, 1);
     associate(true);
+}
+
+// Studio reads the pointer, warps it, then disconnects it, and takes the warp off the first motion.
+TEST_F(DarwinAppKit, AWarpJustBeforeStudiosLockIsInTheFirstMotion) {
+    struct CgPoint {
+        double x, y;
+    };
+    const loader::HostLibrary coregraphics = make_coregraphics();
+    const auto associate =
+        reinterpret_cast<int (*)(bool)>(*coregraphics.find("_CGAssociateMouseAndMouseCursorPosition"));
+    const auto warp = reinterpret_cast<int (*)(CgPoint)>(*coregraphics.find("_CGWarpMouseCursorPosition"));
+    const auto create = reinterpret_cast<void* (*)(void*)>(*coregraphics.find("_CGEventCreate"));
+    const auto location = reinterpret_cast<CgPoint (*)(void*)>(*coregraphics.find("_CGEventGetLocation"));
+    appkit::RawEvent moved;
+    moved.kind = appkit::EventKind::kMouseMoved;
+    moved.dx = 1;
+
+    use_host_displays(true);
+    backend()->move_mouse(120, 90);
+    const CgPoint from = location(create(nullptr));
+    EXPECT_EQ(from.x, 120);
+    EXPECT_EQ(from.y, 90);
+    warp(CgPoint{150, 90});
+    associate(false);
+    int before = call("_probe_moved_dx");
+    deliver(moved);
+    EXPECT_EQ(call("_probe_moved_dx") - before, 31);
+    before = call("_probe_moved_dx");
+    deliver(moved);
+    EXPECT_EQ(call("_probe_moved_dx") - before, 1);
+    associate(true);
+
+    // A warp with no lock after it moves nothing here, so no motion carries it.
+    warp(CgPoint{300, 90});
+    before = call("_probe_moved_dx");
+    deliver(moved);
+    EXPECT_EQ(call("_probe_moved_dx") - before, 1);
+    use_host_displays(false);
 }
 
 TEST_F(DarwinAppKit, AQuitRequestedFromAnotherThreadAsksTheAppOnItsMainThread) {

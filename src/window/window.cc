@@ -105,6 +105,10 @@ struct Host {
     std::shared_ptr<ImeBridge> ime;
     std::unique_ptr<platform::RelativeModeTracker> relative;
     std::unique_ptr<SteamOverlayBridge> steam;
+    std::unique_ptr<OutsideCursor> outside_cursor;
+    OutsideLock outside_lock;
+    // Kept here as well as in the grab, which goes with the game window.
+    std::optional<MouseLockHook> client_lock;
 
     bool quit_requested = false;
     bool own_quit_pending = false;
@@ -784,6 +788,7 @@ void CloseWindow(std::uint32_t id) {
     const std::optional<TableEntry> entry = Lookup(id);
     if (!entry) return;
     Host* host = MainHost();
+    if (host != nullptr && host->outside_lock.window() == entry->window) host->outside_lock.Release();
     if (entry->game && host != nullptr) {
         SaveNow(*host);
         ReleaseGameOwners(*host);
@@ -862,6 +867,19 @@ bool MakeFullscreen(std::uint32_t id, bool fullscreen) {
     return host != nullptr && ChangeFullscreen(*host, fullscreen, "client request");
 }
 
+namespace {
+
+// The focused window the client's lock holds when that isn't the game window, which the grab policy drives.
+SDL_Window* WindowToLock(const Host& host) {
+    SDL_Window* const focused = SDL_GetKeyboardFocus();
+    if (focused == nullptr || focused == host.game_window || !host.client_lock) return nullptr;
+    MouseLock lock;
+    if (!host.client_lock->fn(host.client_lock->context, &lock)) return nullptr;
+    return lock.any_window && (lock.center || lock.current_position) ? focused : nullptr;
+}
+
+}
+
 bool DispatchEvents() {
     if (!g_initialised.load()) return false;
     Host& host = *MainHost();
@@ -882,6 +900,7 @@ bool DispatchEvents() {
         std::fprintf(stderr, "  [input] SDL pointer capture state update failed\n");
     }
     if (mouse != nullptr) SendRecenter(host, *mouse);
+    host.outside_lock.Follow(WindowToLock(host), host.xwayland);
 
     const std::uint64_t now = SDL_GetTicksNS();
     if (!(WantsUnthrottledPresents() && host.has_os_pumped && now - host.last_os_pump_ns < kUnthrottledPumpNs)) {
@@ -906,6 +925,7 @@ bool DispatchEvents() {
     }
     if (mouse != nullptr) SendRecenter(host, *mouse);
     if (mouse != nullptr) mouse->grab.Pin();
+    host.outside_lock.Pin();
     if (mouse != nullptr && mouse->x11) {
         if (const std::optional<WindowPoint> at = mouse->grab.HeldAt()) {
             mouse->x11->Hold(*at);
@@ -998,6 +1018,7 @@ void HookBeforeVisibilityChange(void (*before)()) { g_before_visibility.store(be
 
 bool HookMouseLock(std::optional<MouseLockHook> hook) {
     const std::shared_ptr<GameMouse> mouse = Mouse();
+    if (Host* const host = g_initialised.load() ? MainHost() : nullptr) host->client_lock = hook;
     if (!hook) {
         if (mouse != nullptr) mouse->grab.DetachLockQuery();
         return true;
@@ -1009,7 +1030,18 @@ void MarkInGame(bool in_game) {
     if (const std::shared_ptr<GameMouse> mouse = Mouse()) mouse->grab.SetInGame(in_game);
 }
 
+// The grab policy drives the cursor over the game window. Studio's editor opens while a splash holds that part,
+// so over any other window the shape goes straight to SDL.
 void ShowRobloxCursor(CursorShape shape, CursorImagePtr image, bool hidden) {
+    if (Host* const host = g_initialised.load() ? MainHost() : nullptr) {
+        SDL_Window* const over = SDL_GetMouseFocus();
+        if (over != nullptr && over != host->game_window) {
+            if (host->outside_cursor == nullptr) host->outside_cursor = std::make_unique<OutsideCursor>();
+            host->outside_cursor->Show(shape, image, hidden);
+            return;
+        }
+        if (host->outside_cursor != nullptr) host->outside_cursor->Restore();
+    }
     if (const std::shared_ptr<GameMouse> mouse = Mouse()) mouse->grab.ReportCursor(shape, std::move(image), hidden);
 }
 
@@ -1133,6 +1165,7 @@ void Stop() {
     Host& host = *MainHost();
     if (g_trace.load(std::memory_order_relaxed)) std::fprintf(stderr, "  [window] shutdown\n");
     SaveNow(host);
+    host.outside_lock.Release();
     ReleaseGameOwners(host);
     if (host.saver != nullptr) {
         if (const Result<void> drained = host.saver->Drain(); !drained) {
@@ -1148,6 +1181,7 @@ void Stop() {
     g_game_id.store(0);
     for (const auto& [id, entry] : windows) SDL_DestroyWindow(entry.window);
     host.relative.reset();
+    host.outside_cursor.reset();
     platform::StopSdlApplication();
     g_host.reset();
     g_state_path.clear();
