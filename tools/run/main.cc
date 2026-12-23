@@ -100,6 +100,7 @@
 #ifdef NIGHTCAP_HAS_DESKTOP_GIO
 #include "nightcap/desktop/appearance.h"
 #include "nightcap/desktop/browser.h"
+#include "nightcap/desktop/files.h"
 #include "nightcap/desktop/notification.h"
 #endif
 #ifdef NIGHTCAP_HAS_NETWORK_GIO
@@ -202,6 +203,17 @@ nightcap::Result<void> spawn_with_cpus_before_limit(const nightcap::instance::La
                                    [&] { started = nightcap::instance::spawn_after_exit(command); });
     return started;
 }
+
+#ifdef NIGHTCAP_HAS_DESKTOP_GIO
+bool hand_file_to_desktop(nightcap::darwin::FileRequest request, const std::string& path) {
+    switch (request) {
+    case nightcap::darwin::FileRequest::kOpen: return nightcap::desktop::OpenLocalFile(path);
+    case nightcap::darwin::FileRequest::kShowInFolder: return nightcap::desktop::ShowInFolder(path);
+    case nightcap::darwin::FileRequest::kTrash: return nightcap::desktop::MoveToTrash(path);
+    }
+    return false;
+}
+#endif
 
 std::optional<std::size_t> ask_alert(const nightcap::darwin::AlertRequest& alert) {
     if (!g_alert_dialogs) return std::nullopt;
@@ -1105,7 +1117,7 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
         return std::nullopt;
     }
 
-    const bool opengl_by_flag = !*headless && nightcap::run::follow_opengl_flag(environment, paths);
+    const bool opengl_by_flag = !studio && !*headless && nightcap::run::follow_opengl_flag(environment, paths);
     auto log = nightcap::diagnostics::SessionLog::Start(environment, paths, {self_program()});
     if (opengl_by_flag) std::fputs("[nightcap] FFlagDebugGraphicsPreferOpenGL is on: drawing with OpenGL\n", stderr);
     if (!*headless) nightcap::run::fall_back_to_opengl(environment);
@@ -1682,8 +1694,12 @@ int main(int argc, char** argv, char** envp) {
         update_here = true;
     }
 #endif
+    // Roblox Studio gets Nightcap's process setup but none of what exists for playing.
+    const bool studio =
+        command.studio || (command.executable_index >= 0 &&
+                           std::filesystem::path(argv[command.executable_index]).filename() == "RobloxStudio");
     // launch.* is the game's; Studio keeps none of it.
-    if (!command.child && !command.studio) {
+    if (!command.child && !studio) {
         if (const std::optional<int> status = run_launch_options(environment, paths, argc, argv)) return *status;
     }
     // A restart drops the link; without --play the bare command would open the launcher.
@@ -1711,8 +1727,6 @@ int main(int argc, char** argv, char** envp) {
     }
 #endif
     std::filesystem::path executable = installed ? std::filesystem::path{} : argv[first];
-    // Roblox Studio gets Nightcap's process setup but none of what exists for playing.
-    const bool studio = command.studio || executable.filename() == "RobloxStudio";
     // The Player leaves its sign-in in the keychain for Studio; separate keychains keep the two signed in apart.
     if (studio) nightcap::darwin::set_keychain_name("studio");
     // Qt places Studio's windows by the real displays; the Player keeps the single display it has always seen.
@@ -1843,7 +1857,8 @@ int main(int argc, char** argv, char** envp) {
         // A child's windows are not the game's, so only the session keeps geometry.
         std::filesystem::path window_state;
         if (!child) window_state = paths.state_root() / (studio ? "studio/window-state.json" : "window-state.json");
-        nightcap::darwin::set_appkit_backend(nightcap::darwin::appkit::make_sdl_backend(window_state));
+        nightcap::darwin::set_appkit_backend(
+            nightcap::darwin::appkit::make_sdl_backend(window_state, paths.cache_root() / "studio/window-colors"));
     }
     if (session && session->settings.input.controller_deadzone > 0) {
         nightcap::darwin::set_stick_deadzone(session->settings.input.controller_deadzone / 100.0);
@@ -1901,6 +1916,7 @@ int main(int argc, char** argv, char** envp) {
     if (session && !headless) {
         nightcap::darwin::set_notification_handler(nightcap::desktop::ShowDesktopNotification);
         nightcap::darwin::set_browser_handler(nightcap::desktop::OpenInDesktopBrowser);
+        if (studio) nightcap::darwin::set_file_handler(hand_file_to_desktop);
     }
 #endif
     if (session && !studio && !prepare_client_files(environment, paths, *session, bundle, headless)) return 1;

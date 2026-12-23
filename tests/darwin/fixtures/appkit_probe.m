@@ -936,7 +936,7 @@ static NSWindow* make_popup(NSRect rect, NSInteger level) {
     [window setDelegate:[PopupWatcher new]];
     return window;
 }
-static NSWindow *g_menu, *g_submenu, *g_tooltip, *g_panel;
+static NSWindow *g_menu, *g_submenu, *g_tooltip, *g_panel, *g_looks;
 
 static int g_panel_keys;
 @interface ToolPanel : NSWindow
@@ -1051,7 +1051,8 @@ int probe_close_popups(void) {
     [g_menu close];
     [g_tooltip close];
     [g_panel close];
-    g_submenu = g_menu = g_tooltip = g_panel = nil;
+    [g_looks close];
+    g_submenu = g_menu = g_tooltip = g_panel = g_looks = nil;
     return 0;
 }
 
@@ -1195,6 +1196,82 @@ int probe_alert_sheet_answer(void) {
     [[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
     return (int)g_sheet_answer;
 }
+
+@interface NSSavePanel : NSObject
++ (id)savePanel;
+- (void)setTitle:(id)title;
+- (void)setPrompt:(id)prompt;
+- (void)setDirectoryURL:(id)url;
+- (void)setNameFieldStringValue:(id)name;
+- (void)setAllowedFileTypes:(id)types;
+- (id)URL;
+- (BOOL)isVisible;
+- (void)close;
+- (NSInteger)runModal;
+- (void)beginWithCompletionHandler:(void (^)(NSInteger))handler;
+- (void)beginSheetModalForWindow:(id)window completionHandler:(void (^)(NSInteger))handler;
+@end
+@interface NSOpenPanel : NSSavePanel
++ (id)openPanel;
+- (void)setCanChooseFiles:(BOOL)files;
+- (void)setCanChooseDirectories:(BOOL)directories;
+- (void)setAllowsMultipleSelection:(BOOL)many;
+- (id)URLs;
+@end
+@interface NSURL (Panels)
++ (id)fileURLWithPath:(id)path;
+- (id)path;
+@end
+@interface NSArray (Panels)
++ (id)arrayWithObjects:(id)first, ...;
+- (id)objectAtIndex:(NSUInteger)index;
+@end
+@interface NSString (Panels)
++ (id)stringWithUTF8String:(const char*)text;
+- (const char*)UTF8String;
+@end
+
+static NSSavePanel* g_files;
+static NSInteger g_files_answer = -1;
+
+int probe_open_panel(int folders) {
+    NSOpenPanel* panel = [[NSOpenPanel alloc] init];
+    [panel setTitle:@"Import"];
+    [panel setPrompt:@"Import"];
+    [panel setCanChooseFiles:!folders];
+    [panel setCanChooseDirectories:YES];
+    [panel setAllowsMultipleSelection:YES];
+    [panel setAllowedFileTypes:[NSArray arrayWithObjects:@"fbx", @"obj", @"not an extension", nil]];
+    g_files = panel;
+    return (int)[panel runModal];
+}
+const char* probe_open_panel_path(int index) {
+    id urls = [(NSOpenPanel*)g_files URLs];
+    return (NSUInteger)index < [urls count] ? [[[urls objectAtIndex:index] path] UTF8String] : "";
+}
+
+int probe_save_panel(const char* folder, int sheet) {
+    g_files_answer = -1;
+    g_files = [[NSSavePanel alloc] init];
+    [g_files setDirectoryURL:[NSURL fileURLWithPath:[NSString stringWithUTF8String:folder]]];
+    [g_files setNameFieldStringValue:@"Place"];
+    [g_files setAllowedFileTypes:[NSArray arrayWithObjects:@"rbxl", nil]];
+    void (^answered)(NSInteger) = ^(NSInteger answer) {
+      g_files_answer = answer;
+    };
+    if (sheet)
+        [g_files beginSheetModalForWindow:g_window completionHandler:answered];
+    else
+        [g_files beginWithCompletionHandler:answered];
+    return (int)g_files_answer;
+}
+int probe_save_panel_answer(void) {
+    [[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+    return (int)g_files_answer;
+}
+int probe_save_panel_visible(void) { return [g_files isVisible]; }
+void probe_save_panel_close(void) { [g_files close]; }
+const char* probe_save_panel_path(void) { return [[[g_files URL] path] UTF8String]; }
 
 @interface NSTimer : NSObject
 + (id)scheduledTimerWithTimeInterval:(double)interval
@@ -1360,6 +1437,54 @@ int probe_modal_session(void) {
     return [NSApp runModalForWindow:nil] == -1001 ? 1 : -6;
 }
 
+@interface NSObject (DialogWait)
++ (id)distantFuture;
++ (id)distantPast;
+- (void)postEvent:(id)event atStart:(BOOL)start;
+@end
+extern const void* CFRunLoopGetMain(void);
+extern const void* CFRunLoopObserverCreate(const void*, unsigned long, unsigned char, long,
+                                           void (*)(const void*, unsigned long, void*), void*);
+extern void CFRunLoopAddObserver(const void*, const void*, const void*);
+extern const void* const kCFRunLoopCommonModes;
+
+static int g_waits;
+static void count_wait(const void* observer, unsigned long activity, void* unused) {
+    (void)observer, (void)activity, (void)unused;
+    ++g_waits;
+}
+
+// Qt's dialog loop: run the session, wait for an event, put it back for the session to send. Returns the waits of three
+// passes that start with a posted event, times 10, plus those of one call whose date has passed.
+int probe_dialog_waits(void) {
+    id app = [NSApplication sharedApplication];
+    id window = [[NSWindow alloc] initWithContentRect:(NSRect){{0, 0}, {50, 50}} styleMask:1 backing:2 defer:NO];
+    const void* observer = CFRunLoopObserverCreate(0, 1UL << 5, 1, 0, count_wait, 0);
+    CFRunLoopAddObserver(CFRunLoopGetMain(), observer, kCFRunLoopCommonModes);
+    void* session = [app beginModalSessionForWindow:window];
+    [app postEvent:[NSEvent otherEventWithType:15
+                                      location:(NSPoint){0, 0}
+                                 modifierFlags:0
+                                     timestamp:0
+                                  windowNumber:0
+                                       context:nil
+                                       subtype:0
+                                         data1:0
+                                         data2:0]
+           atStart:NO];
+    g_waits = 0;
+    for (int pass = 0; pass < 3; ++pass) {
+        id event = [app nextEventMatchingMask:~0UL untilDate:[NSDate distantFuture] inMode:nil dequeue:YES];
+        if (event != nil) [app postEvent:event atStart:YES];
+        [app runModalSession:session];
+    }
+    const int waits = g_waits;
+    g_waits = 0;
+    [app nextEventMatchingMask:~0UL untilDate:[NSDate distantPast] inMode:nil dequeue:YES];
+    [app endModalSession:session];
+    return waits * 10 + g_waits;
+}
+
 @interface NSWindow (Sheet)
 - (void)beginSheet:(id)sheet completionHandler:(void (^)(NSInteger))handler;
 - (void)endSheet:(id)sheet returnCode:(NSInteger)code;
@@ -1389,6 +1514,8 @@ int probe_sheet(void) {
 @interface NSView (Drag)
 - (id)beginDraggingSessionWithItems:(id)items event:(id)event source:(id)source;
 - (NSRect)visibleRect;
+- (NSRect)convertRect:(NSRect)rect toView:(NSView*)view;
+- (NSRect)convertRect:(NSRect)rect fromView:(NSView*)view;
 @end
 
 static int g_drag_ended;
@@ -1421,6 +1548,23 @@ int probe_visible_rect(void) {
     if (seen.origin.x != 0 || seen.origin.y != 0 || seen.size.width != 20 || seen.size.height != 20) return -1;
     NSRect whole = [parent visibleRect];
     return whole.size.width == 100 && whole.size.height == 100 ? 1 : -2;
+}
+
+// The y a rect 20 from a flipped view's top has in its unflipped parent; negative when it doesn't come back.
+int probe_flipped_rect(void) {
+    NSView* parent = [[NSView alloc] initWithFrame:(NSRect){{0, 0}, {100, 100}}];
+    Flipped* flipped = [[Flipped alloc] initWithFrame:(NSRect){{0, 0}, {100, 100}}];
+    [parent addSubview:flipped];
+    NSRect placed = [flipped convertRect:(NSRect){{10, 20}, {30, 40}} toView:parent];
+    NSRect back = [flipped convertRect:placed fromView:parent];
+    if (placed.origin.x != 10 || placed.size.height != 40 || back.origin.x != 10 || back.origin.y != 20) return -1;
+    return (int)placed.origin.y;
+}
+int probe_flipped_visible_height(void) {
+    NSView* parent = [[NSView alloc] initWithFrame:(NSRect){{0, 0}, {100, 100}}];
+    Flipped* flipped = [[Flipped alloc] initWithFrame:(NSRect){{0, 0}, {100, 100}}];
+    [parent addSubview:flipped];
+    return (int)[flipped visibleRect].size.height;
 }
 
 @interface NSColor (Conversion)
@@ -1648,6 +1792,141 @@ static NSImage* red_image(void) {
     return image_of(red, (NSSize){0, 0});
 }
 
+@interface NSWindow (ImageDrag)
+- (void)dragImage:(id)image
+               at:(NSPoint)at
+           offset:(NSSize)offset
+            event:(id)event
+       pasteboard:(id)pasteboard
+           source:(id)source
+        slideBack:(BOOL)slide;
+@end
+@interface NSView (Drop)
+- (void)registerForDraggedTypes:(id)types;
+@end
+@interface NSDraggingItem : NSObject
+- (id)initWithPasteboardWriter:(id)writer;
+- (void)setDraggingFrame:(NSRect)frame contents:(id)contents;
+@end
+@interface NSObject (DraggingInfo)
+- (NSPoint)draggingLocation;
+- (NSUInteger)draggingSourceOperationMask;
+- (id)draggingPasteboard;
+- (id)name;
+@end
+
+// What the views of a drag hear, one letter each; a run of updates is one.
+static char g_drag_log[64];
+static int g_drag_logged, g_drag_as_session;
+static NSUInteger g_drop_answer = 1, g_drop_mask;
+static NSPoint g_drop_at;
+static id g_drop_board;
+static void drag_log(char what) {
+    if (what == 'U' && g_drag_logged > 0 && g_drag_log[g_drag_logged - 1] == 'U') return;
+    if (g_drag_logged < 63) g_drag_log[g_drag_logged++] = what;
+}
+@interface PictureSource : NSObject
+@end
+@implementation PictureSource
+- (NSUInteger)draggingSession:(id)session sourceOperationMaskForDraggingContext:(NSInteger)context {
+    (void)session;
+    return context == 1 ? 17 : 0;
+}
+- (void)draggingSession:(id)session endedAtPoint:(NSPoint)point operation:(NSUInteger)operation {
+    (void)session;
+    (void)point;
+    drag_log((char)('0' + operation));
+}
+@end
+@interface DragView : NSView
+@end
+@implementation DragView
+- (void)mouseDown:(id)event {
+    id source = [PictureSource new];
+    if (g_drag_as_session) {
+        NSDraggingItem* item = [[NSDraggingItem alloc] initWithPasteboardWriter:nil];
+        [item setDraggingFrame:(NSRect) { {1, 1}, {4, 4} } contents:red_image()];
+        [self beginDraggingSessionWithItems:@[ item ] event:event source:source];
+        drag_log('b');
+        return;
+    }
+    NSPoint at = [event locationInWindow];
+    [[self window] dragImage:red_image()
+                          at:(NSPoint){at.x - 1, at.y - 2}
+                      offset:(NSSize){0, 0}
+                       event:event
+                  pasteboard:[NSPasteboard pasteboardWithName:@"Apple CFPasteboard drag"]
+                      source:source
+                   slideBack:YES];
+    drag_log('r');
+}
+- (void)mouseDragged:(id)event {
+    (void)event;
+    drag_log('d');
+}
+- (void)mouseUp:(id)event {
+    (void)event;
+    drag_log('u');
+}
+@end
+@interface DropView : NSView
+@end
+@implementation DropView
+- (NSUInteger)draggingEntered:(id)info {
+    drag_log('E');
+    g_drop_at = [info draggingLocation];
+    g_drop_mask = [info draggingSourceOperationMask];
+    return g_drop_answer;
+}
+- (NSUInteger)draggingUpdated:(id)info {
+    drag_log('U');
+    g_drop_at = [info draggingLocation];
+    return g_drop_answer;
+}
+- (void)draggingExited:(id)info {
+    (void)info;
+    drag_log('X');
+}
+- (BOOL)performDragOperation:(id)info {
+    g_drop_board = [info draggingPasteboard];
+    drag_log('P');
+    return YES;
+}
+- (void)concludeDragOperation:(id)info {
+    (void)info;
+    drag_log('C');
+}
+@end
+
+// The window's left half starts a drag when pressed, and its right half takes one.
+int probe_drag_views(int as_session) {
+    g_drag_as_session = as_session;
+    NSView* content = [[NSView alloc] initWithFrame:(NSRect){{0, 0}, {400, 300}}];
+    [content addSubview:[[DragView alloc] initWithFrame:(NSRect){{0, 0}, {200, 300}}]];
+    DropView* drop = [[DropView alloc] initWithFrame:(NSRect){{200, 0}, {200, 300}}];
+    [drop registerForDraggedTypes:@[ @"public.data" ]];
+    [content addSubview:drop];
+    [g_window setContentView:content];
+    return 0;
+}
+int probe_drop_menu(void) {
+    g_menu = make_popup((NSRect){{70, 250}, {100, 80}}, 101);
+    DropView* drop = [[DropView alloc] initWithFrame:(NSRect){{0, 0}, {100, 80}}];
+    [drop registerForDraggedTypes:@[ @"public.data" ]];
+    [g_menu setContentView:drop];
+    [g_menu orderFront:nil];
+    return (int)[g_menu windowNumber];
+}
+int probe_drop_answer(int answer) {
+    g_drop_answer = (NSUInteger)answer;
+    return 0;
+}
+const char* probe_drag_log(void) { return g_drag_log; }
+int probe_drop_x(void) { return (int)g_drop_at.x; }
+int probe_drop_y(void) { return (int)g_drop_at.y; }
+int probe_drop_mask(void) { return (int)g_drop_mask; }
+void* probe_drop_board_name(void) { return (__bridge void*)[g_drop_board name]; }
+
 int probe_cursor_from_cg_image(void) {
     [[[NSCursor alloc] initWithImage:red_image() hotSpot:(NSPoint){1, 2}] set];
     return 0;
@@ -1705,3 +1984,56 @@ int probe_painter_remove(void) {
 int probe_focus_content(void) { return [[g_window contentView] lockFocusIfCanDraw]; }
 
 int main(void) { return 0; }
+
+@interface NSColor (WindowLooks)
++ (id)colorWithSRGBRed:(double)red green:(double)green blue:(double)blue alpha:(double)alpha;
+@end
+@interface NSWindow (WindowLooks)
+- (void)setBackgroundColor:(id)color;
+- (void)setTitlebarAppearsTransparent:(BOOL)clear;
+- (void)setHasShadow:(BOOL)shadow;
+- (void)setOpaque:(BOOL)opaque;
+- (double)alphaValue;
+- (void)setAlphaValue:(double)alpha;
+- (void)flushWindow;
+@end
+
+// As Studio colors a dialog, in either order.
+int probe_open_colored_dialog(int color_first) {
+    [g_looks close];
+    g_looks = [[NSWindow alloc] initWithContentRect:(NSRect){{0, 0}, {200, 100}} styleMask:3 backing:2 defer:NO];
+    if (!color_first) [g_looks setTitlebarAppearsTransparent:YES];
+    [g_looks setBackgroundColor:[NSColor colorWithSRGBRed:0.2 green:0.4 blue:1 alpha:1]];
+    if (color_first) [g_looks setTitlebarAppearsTransparent:YES];
+    return (int)[g_looks windowNumber];
+}
+int probe_recolor_dialog(void) {
+    [g_looks setBackgroundColor:[NSColor colorWithSRGBRed:1 green:1 blue:1 alpha:0]];
+    [g_looks setBackgroundColor:[NSColor colorWithSRGBRed:1 green:1 blue:1 alpha:1]];
+    return 0;
+}
+int probe_open_shadowed_menu(int opaque) {
+    [g_looks close];
+    g_looks = make_popup((NSRect){{70, 250}, {100, 80}}, 101);
+    [g_looks setOpaque:opaque != 0];
+    [g_looks setHasShadow:YES];
+    [g_looks setContentView:[[NSView alloc] initWithFrame:(NSRect){{0, 0}, {100, 80}}]];
+    [g_looks orderFront:nil];
+    return (int)[g_looks windowNumber];
+}
+int probe_reopen_looks(void) {
+    [g_looks orderOut:nil];
+    [g_looks orderFront:nil];
+    return (int)[g_looks windowNumber];
+}
+int probe_draw_looks(int begin) {
+    if (begin) return [[g_looks contentView] lockFocusIfCanDraw];
+    [[g_looks contentView] unlockFocus];
+    [g_looks flushWindow];
+    return 1;
+}
+int probe_fade_looks(int percent) {
+    const int before = (int)([g_looks alphaValue] * 100);
+    [g_looks setAlphaValue:percent / 100.0];
+    return before;
+}

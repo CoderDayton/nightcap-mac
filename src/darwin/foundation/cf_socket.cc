@@ -357,7 +357,8 @@ void perform(void* info) {
         call(s, socket, kConnect, nullptr, error != 0 ? &darwin_error : nullptr);
     }
     if (write != 0) call(s, socket, kWrite, nullptr, nullptr);
-    if (read_kind != 0) perform_read_kind(s, socket, read_kind);
+    // A callout above may have invalidated the socket and closed its descriptor.
+    if (read_kind != 0 && s.valid.load(std::memory_order_acquire)) perform_read_kind(s, socket, read_kind);
     const std::lock_guard lock(s.mutex);
     rearm(socket, s);
 }

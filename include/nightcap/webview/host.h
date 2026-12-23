@@ -8,6 +8,7 @@
 #include <optional>
 #include <vector>
 
+#include "nightcap/base/fd.h"
 #include "nightcap/base/result.h"
 #include "nightcap/runtime/env.h"
 #include "nightcap/webview/protocol.h"
@@ -27,6 +28,8 @@ public:
 };
 
 std::optional<std::filesystem::path> find_helper(const runtime::Environment& environment);
-Result<std::unique_ptr<Helper>> launch(const std::filesystem::path& helper, HelperStart start);
+// With `display`, a PanelDisplay's client socket, that is the only display the helper sees.
+Result<std::unique_ptr<Helper>> launch(const std::filesystem::path& helper, HelperStart start,
+                                       UniqueFd display = UniqueFd());
 
 }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "nightcap/diagnostics/session_log.h"
+#include "nightcap/instance/instance_lock.h"
 #include "nightcap/instance/running_game.h"
 #include "nightcap/runtime/roblox_cache.h"
 #include "nightcap/settings/services.h"
@@ -15,6 +16,10 @@ Result<CacheClear> ClearCache(const CachePaths& paths, const std::optional<insta
     if (!lock) {
         const bool game = running && instance::probe_game(*running).state != instance::GameState::kNotRunning;
         return CacheClear{game ? CacheClearStatus::kInUse : CacheClearStatus::kClearing, 0};
+    }
+    if (!paths.studio_lock.empty()) {
+        const Result<bool> studio = instance::lock_held(paths.studio_lock);
+        if (!studio || *studio) return CacheClear{CacheClearStatus::kInUse, 0};
     }
     NIGHTCAP_TRY(bytes, runtime::ClearRobloxCache(*lock, paths.roblox_data));
     return CacheClear{CacheClearStatus::kCleared, bytes};

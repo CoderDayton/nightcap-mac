@@ -1,0 +1,382 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include <fcntl.h>
+#include <gtest/gtest.h>
+#include <poll.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <string>
+#include <vector>
+
+#include "nightcap/webview/panel_display.h"
+#include "nightcap/webview/panel_keys.h"
+#include "panel/surface.h"
+#include "webview/panel_client.h"
+
+namespace nightcap::webview {
+namespace {
+
+using graphics::Box;
+using panel::Request;
+
+constexpr std::uint32_t kRed = 0xffff0000, kGreen = 0xff00ff00, kHalfBlue = 0x80000080;
+
+class PanelTest : public ::testing::Test, protected PanelClient {
+protected:
+    void SetUp() override { open({200, 100, 1}); }
+
+    void open(PanelSize size) {
+        PanelDisplay::Host host;
+        host.changed = [this] { ++changes_; };
+        host.cursor = [this](std::uint32_t shape) { cursor_ = shape; };
+        host.clipboard = [this] { return clipboard_; };
+        host.copied = [this](std::string text) { clipboard_ = std::move(text); };
+        auto opened = PanelDisplay::open(size, "keymap", std::move(host));
+        ASSERT_TRUE(opened);
+        display_ = std::move(*opened);
+        connect(display_->take_client());
+    }
+    void serve() override { display_->dispatch(); }
+
+    std::vector<std::uint32_t> picture(int width = 200, int height = 100) {
+        std::vector<std::uint32_t> pixels(static_cast<std::size_t>(width * height), 0);
+        display_->draw({pixels.data(), width, height, 0, 0}, {0, 0, width, height});
+        return pixels;
+    }
+
+    std::unique_ptr<PanelDisplay> display_;
+    int changes_ = 0;
+    std::uint32_t cursor_ = 99;
+    std::string clipboard_;
+};
+
+TEST_F(PanelTest, PageWindowFillsThePanelAndDrawsIntoIt) {
+    const Window w = window();
+    const Request* size = find(configured_, w.role, 0);
+    ASSERT_NE(size, nullptr);
+    EXPECT_EQ(words(*size).at(0), 200u);
+    EXPECT_EQ(words(*size).at(1), 100u);
+    paint(w.surface, 200, 100, kRed);
+    exchange();
+    EXPECT_EQ(changes_, 1);
+    EXPECT_FALSE(display_->take_damage().empty());
+    const auto pixels = picture();
+    EXPECT_EQ(pixels.front(), kRed);
+    EXPECT_EQ(pixels.back(), kRed);
+}
+
+TEST_F(PanelTest, DrawsOnlyTheAskedBoxAtItsPlace) {
+    const Window w = window();
+    paint(w.surface, 200, 100, kRed);
+    exchange();
+    std::vector<std::uint32_t> pixels(300 * 120, 7);
+    display_->draw({pixels.data(), 300, 120, 50, 10}, {0, 0, 20, 5});
+    EXPECT_EQ(pixels[10 * 300 + 50], kRed);
+    EXPECT_EQ(pixels[14 * 300 + 69], kRed);
+    EXPECT_EQ(pixels[10 * 300 + 49], 7u);
+    EXPECT_EQ(pixels[10 * 300 + 70], 7u);
+    EXPECT_EQ(pixels[15 * 300 + 50], 7u);
+}
+
+TEST_F(PanelTest, DamageIsWhatThePageRepainted) {
+    const Window w = window();
+    paint(w.surface, 200, 100, kRed);
+    exchange();
+    (void)display_->take_damage();
+    const std::uint32_t painted = buffer(200, 100, kGreen);
+    send(w.surface, 1).u32(painted).i32(0).i32(0);
+    send(w.surface, 9).i32(10).i32(20).i32(30).i32(40);
+    send(w.surface, 6);
+    exchange();
+    const graphics::Damage damage = display_->take_damage();
+    ASSERT_EQ(damage.boxes().size(), 1u);
+    EXPECT_EQ(damage.boxes().front(), (Box{10, 20, 40, 60}));
+    const auto pixels = picture();
+    EXPECT_EQ(pixels[20 * 200 + 10], kGreen);
+    EXPECT_EQ(pixels[0], kRed);
+}
+
+TEST_F(PanelTest, BuffersComeBackAtOnce) {
+    const Window w = window();
+    const std::uint32_t painted = buffer(200, 100, kRed);
+    send(w.surface, 1).u32(painted).i32(0).i32(0);
+    send(w.surface, 6);
+    EXPECT_NE(find(exchange(), painted, 0), nullptr);
+}
+
+TEST_F(PanelTest, OnlyAVisiblePageGetsFrames) {
+    const Window w = window();
+    paint(w.surface, 200, 100, kRed);
+    const std::uint32_t callback = take();
+    send(w.surface, 3).u32(callback);
+    send(w.surface, 6);
+    EXPECT_EQ(find(exchange(), callback, 0), nullptr);
+    display_->set_visible(true);
+    EXPECT_NE(find(exchange(), callback, 0), nullptr);
+
+    const std::uint32_t second = take();
+    send(w.surface, 3).u32(second);
+    send(w.surface, 6);
+    EXPECT_EQ(find(exchange(), second, 0), nullptr);
+    pollfd wake{display_->wake_fd(), POLLIN, 0};
+    ASSERT_EQ(::poll(&wake, 1, 1000), 1);
+    EXPECT_NE(find(exchange(), second, 0), nullptr);
+}
+
+TEST_F(PanelTest, APageStillPaintingGetsOnlyTheNewestSize) {
+    const Window w = window();
+    exchange();
+    display_->resize({210, 100, 1});
+    display_->resize({220, 100, 1});
+    display_->resize({230, 100, 1});
+    const auto first = exchange();
+    EXPECT_EQ(std::ranges::count_if(first, [&](const Request& e) { return e.object == w.role && e.opcode == 0; }), 1);
+    EXPECT_EQ(words(*find(first, w.role, 0)).at(0), 210u);
+    acknowledge(first, w.xdg);
+    const auto second = exchange();
+    ASSERT_NE(find(second, w.role, 0), nullptr);
+    EXPECT_EQ(words(*find(second, w.role, 0)).at(0), 230u);
+}
+
+TEST_F(PanelTest, PopupStaysInsideThePanelAndBlends) {
+    const Window w = window();
+    paint(w.surface, 200, 100, kRed);
+    exchange();
+    const Window menu = popup(w, {150, 80, 170, 90}, 60, 40);
+    const auto place = words(*find(configured_, menu.role, 0));
+    // There is no room to the right or below, so its place is further left and above its anchor.
+    EXPECT_EQ(place, (std::vector<std::uint32_t>{140, 40, 60, 40}));
+    paint(menu.surface, 60, 40, kHalfBlue);
+    exchange();
+    const auto pixels = picture();
+    EXPECT_EQ(pixels[40 * 200 + 140], 0xff7f0080u);
+    EXPECT_EQ(pixels[39 * 200 + 140], kRed);
+
+    display_->set_visible(true);
+    display_->set_focused(true);
+    exchange();
+    display_->set_focused(false);
+    EXPECT_NE(find(exchange(), menu.role, 1), nullptr);
+}
+
+TEST_F(PanelTest, PointerGoesToWhatIsUnderIt) {
+    const Window w = window();
+    paint(w.surface, 200, 100, kRed);
+    exchange();
+    const Window menu = popup(w, {0, 0, 10, 10}, 50, 50);
+    paint(menu.surface, 50, 50, kGreen);
+    exchange();
+    display_->motion(100, 60);
+    auto events = exchange();
+    ASSERT_NE(find(events, pointer_, 0), nullptr);
+    EXPECT_EQ(words(*find(events, pointer_, 0)).at(1), w.surface);
+    display_->button(0x110, true);
+    // Held, it stays with the page.
+    display_->motion(5, 15);
+    events = exchange();
+    EXPECT_EQ(find(events, pointer_, 1), nullptr);
+    ASSERT_NE(find(events, pointer_, 2), nullptr);
+    display_->button(0x110, false);
+    events = exchange();
+    ASSERT_NE(find(events, pointer_, 0), nullptr);
+    const auto entered = words(*find(events, pointer_, 0));
+    EXPECT_EQ(entered.at(1), menu.surface);
+    EXPECT_EQ(entered.at(2), 5u * 256);
+    EXPECT_EQ(entered.at(3), 5u * 256);
+}
+
+TEST_F(PanelTest, WheelAndTouchpadScroll) {
+    const Window w = window();
+    paint(w.surface, 200, 100, kRed);
+    display_->motion(1, 1);
+    exchange();
+    display_->motion(2, 2);
+    display_->scroll(0, 1, false);
+    auto events = exchange();
+    EXPECT_EQ(words(*find(events, pointer_, 6)).at(0), 0u);
+    EXPECT_EQ(words(*find(events, pointer_, 9)), (std::vector<std::uint32_t>{0, 120}));
+    display_->scroll(0, 7, true);
+    events = exchange();
+    EXPECT_EQ(words(*find(events, pointer_, 6)).at(0), 2u);
+    EXPECT_EQ(find(events, pointer_, 9), nullptr);
+    EXPECT_EQ(words(*find(events, pointer_, 4)).at(2), 7u * 256);
+}
+
+TEST_F(PanelTest, KeysOnlyReachAFocusedVisiblePage) {
+    const Window w = window();
+    paint(w.surface, 200, 100, kRed);
+    exchange();
+    display_->key(30, true);
+    display_->set_focused(true);
+    EXPECT_EQ(find(exchange(), keyboard_, 1), nullptr);
+    display_->set_visible(true);
+    auto events = exchange();
+    ASSERT_NE(find(events, keyboard_, 1), nullptr);
+    EXPECT_EQ(words(*find(events, keyboard_, 1)).at(1), w.surface);
+    display_->modifiers(kPanelControl, 0);
+    display_->key(30, true);
+    display_->key(30, true);
+    events = exchange();
+    EXPECT_EQ(words(*find(events, keyboard_, 4)).at(1), kPanelControl);
+    EXPECT_EQ(std::ranges::count_if(events, [&](const Request& e) { return e.object == keyboard_ && e.opcode == 3; }),
+              1);
+    display_->set_focused(false);
+    EXPECT_NE(find(exchange(), keyboard_, 2), nullptr);
+}
+
+TEST_F(PanelTest, FractionalScaleKeepsThePageSharp) {
+    open({200, 100, 1.25});
+    const Window w = window();
+    const std::uint32_t viewporter = bind("wp_viewporter"), viewport = take();
+    const std::uint32_t scales = bind("wp_fractional_scale_manager_v1"), scale = take();
+    send(viewporter, 1).u32(viewport).u32(w.surface);
+    send(scales, 1).u32(scale).u32(w.surface);
+    const auto events = exchange();
+    ASSERT_NE(find(events, scale, 0), nullptr);
+    EXPECT_EQ(words(*find(events, scale, 0)).at(0), 150u);
+    send(viewport, 2).i32(200).i32(100);
+    paint(w.surface, 250, 125, kGreen);
+    exchange();
+    const auto pixels = picture(260, 130);
+    EXPECT_EQ(pixels[124 * 260 + 249], kGreen);
+    EXPECT_EQ(pixels[124 * 260 + 250], 0u);
+
+    // A page that paints at a whole scale is fitted.
+    paint(w.surface, 400, 200, kRed);
+    exchange();
+    const auto fitted = picture(260, 130);
+    EXPECT_EQ(fitted[124 * 260 + 249], kRed);
+    EXPECT_EQ(fitted[124 * 260 + 250], 0u);
+}
+
+TEST_F(PanelTest, ClipboardGoesBothWays) {
+    const std::uint32_t manager = bind("wl_data_device_manager"), device = take();
+    send(manager, 1).u32(device).u32(seat_);
+    const Window w = window();
+    paint(w.surface, 200, 100, kRed);
+    clipboard_ = "from the app";
+    display_->set_visible(true);
+    display_->set_focused(true);
+    auto events = exchange();
+    ASSERT_NE(find(events, device, 5), nullptr);
+    const std::uint32_t offer = words(*find(events, device, 5)).at(0);
+    int ends[2];
+    ASSERT_EQ(::pipe2(ends, O_CLOEXEC), 0);
+    UniqueFd read_end(ends[0]);
+    send(offer, 1).string("text/plain").fd(UniqueFd(ends[1]));
+    exchange();
+    exchange();
+    char text[64];
+    EXPECT_EQ(std::string(text, static_cast<std::size_t>(::read(read_end.get(), text, sizeof text))), "from the app");
+
+    const std::uint32_t source = take();
+    send(manager, 0).u32(source);
+    send(source, 0).string("text/plain;charset=utf-8");
+    send(device, 1).u32(source).u32(1);
+    events = exchange();
+    ASSERT_NE(find(events, source, 1), nullptr);
+    {
+        ASSERT_EQ(wire_->fds().empty(), false);
+        const UniqueFd out = std::move(wire_->fds().back());
+        ASSERT_EQ(::write(out.get(), "from the page", 13), 13);
+    }
+    exchange();
+    exchange();
+    EXPECT_EQ(clipboard_, "from the page");
+
+    // Its own text stays its own until something else is copied.
+    display_->set_focused(false);
+    display_->set_focused(true);
+    EXPECT_EQ(find(exchange(), source, 2), nullptr);
+    clipboard_ = "newer";
+    display_->set_focused(false);
+    display_->set_focused(true);
+    EXPECT_NE(find(exchange(), source, 2), nullptr);
+}
+
+TEST_F(PanelTest, CursorShapesReachTheApp) {
+    const Window w = window();
+    paint(w.surface, 200, 100, kRed);
+    const std::uint32_t shapes = bind("wp_cursor_shape_manager_v1"), device = take();
+    send(shapes, 1).u32(device).u32(pointer_);
+    exchange();
+    display_->motion(5, 5);
+    send(device, 1).u32(1).u32(4);
+    exchange();
+    EXPECT_EQ(cursor_, 4u);
+}
+
+TEST_F(PanelTest, WrongRequestsEndTheConnection) {
+    send(4000, 0);
+    exchange();
+    EXPECT_FALSE(display_->alive());
+
+    open({200, 100, 1});
+    EXPECT_TRUE(display_->alive());
+    send(compositor_, 0).u32(take()).u32(5);
+    exchange();
+    EXPECT_FALSE(display_->alive());
+
+    // A buffer past the end of its memory.
+    open({200, 100, 1});
+    const std::uint32_t pool = take();
+    send(shm_, 0).u32(pool).fd(UniqueFd(::memfd_create("panel-test", MFD_CLOEXEC))).i32(100);
+    send(pool, 0).u32(take()).i32(0).i32(10).i32(10).i32(40).u32(0);
+    exchange();
+    EXPECT_FALSE(display_->alive());
+
+    // Memory that ends before the size its owner gave.
+    open({200, 100, 1});
+    const Window w = window();
+    const std::uint32_t short_one = buffer(200, 100, kRed, true);
+    send(w.surface, 1).u32(short_one).i32(0).i32(0);
+    send(w.surface, 6);
+    exchange();
+    EXPECT_FALSE(display_->alive());
+
+    // A pipe is no shared memory: reading it could wait forever.
+    open({200, 100, 1});
+    int ends[2];
+    ASSERT_EQ(::pipe2(ends, O_CLOEXEC), 0);
+    const UniqueFd other(ends[1]);
+    send(shm_, 0).u32(take()).fd(UniqueFd(ends[0])).i32(100);
+    exchange();
+    EXPECT_FALSE(display_->alive());
+}
+
+TEST(PanelPositionerTest, FlipsThenSlidesThenShrinks) {
+    panel::Positioner p;
+    p.width = 100, p.height = 50;
+    p.anchor = {0, 80, 20, 90};
+    p.anchor_edge = 2, p.gravity = 2;
+    EXPECT_EQ(p.place({0, 0, 200, 100}), (Box{-40, 90, 60, 140}));
+    p.adjustment = 1 | 8;
+    EXPECT_EQ(p.place({0, 0, 200, 100}), (Box{0, 30, 100, 80}));
+    p.height = 500;
+    p.adjustment = 2 | 32;
+    EXPECT_EQ(p.place({0, 0, 200, 100}).y0, 0);
+    EXPECT_EQ(p.place({0, 0, 200, 100}).y1, 100);
+}
+
+TEST(PanelKeysTest, MacKeysBecomeLinuxKeysAndCommandIsControl) {
+    EXPECT_EQ(linux_key(0x00), 30u);
+    EXPECT_EQ(linux_key(55), 29u);
+    EXPECT_EQ(linux_key(59), 125u);
+    EXPECT_EQ(linux_key(10), 86u);
+    EXPECT_EQ(linux_key(0xffff), std::nullopt);
+    const std::string keymap =
+        panel_keymap([](std::uint32_t key) { return key == 0 ? KeyLevels{'q', 'Q', 0, 0} : KeyLevels{}; });
+    EXPECT_NE(keymap.find("xkb_keymap"), std::string::npos);
+    if (const char* path = std::getenv("NIGHTCAP_TEST_KEYMAP_OUT")) {
+        std::FILE* const out = std::fopen(path, "w");
+        ASSERT_NE(out, nullptr);
+        std::fputs(keymap.c_str(), out);
+        std::fclose(out);
+    }
+}
+
+}  // namespace
+}  // namespace nightcap::webview

@@ -21,6 +21,7 @@
 #include "errno.h"
 #include "generated/abi.h"
 #include "generated/translate.h"
+#include "nightcap/darwin/coregraphics.h"
 #include "registry.h"
 
 namespace nightcap::darwin {
@@ -263,9 +264,20 @@ int darwin_sscanf_l(const char* text, Locale* l, const char* format, ...) {
 // Darwin's MB_CUR_MAX macro reads this global, so it follows setlocale.
 int mb_cur_max = 1;
 
+// A Mac app opened from Finder has no LANG. Only the character set comes from the desktop here, so decimals never
+// turn into commas.
+char* set_desktop_locale(int host_category) {
+    if (host_category == LC_CTYPE) return ::setlocale(LC_CTYPE, "");
+    char* result = ::setlocale(host_category, "C");
+    if (host_category != LC_ALL) return result;
+    return ::setlocale(LC_CTYPE, "") != nullptr ? ::setlocale(LC_ALL, nullptr) : nullptr;
+}
+
 char* darwin_setlocale(int category, const char* name) {
     errno = 0;
-    char* result = ::setlocale(generated::locale_to_host(category, -1), name);
+    const int host_category = generated::locale_to_host(category, -1);
+    const bool from_desktop = host_displays() && name != nullptr && *name == '\0';
+    char* result = from_desktop ? set_desktop_locale(host_category) : ::setlocale(host_category, name);
     if (result == nullptr) store_host_errno();
     mb_cur_max = static_cast<int>(MB_CUR_MAX);
     return result;

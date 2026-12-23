@@ -310,8 +310,10 @@ Id space_generic_gray(Class, Sel) { return color_space_named("Generic Gray", 0, 
 Id space_device_gray(Class, Sel) { return color_space_named("Device Gray", 0, 1); }
 Id space_init_cg(Id self, Sel, Id cg_space) {
     set_object_prop(self, "CGColorSpace", cg_space);
-    set_number_prop(self, "colorSpaceModel", 1);
-    set_number_prop(self, "numberOfColorComponents", 3);
+    const cg::Model model = cg::space_model(cg_space);
+    const bool plain = model != cg::kUnknown && model != cg::kPattern;
+    set_number_prop(self, "colorSpaceModel", plain ? model : cg::kRgb);
+    set_number_prop(self, "numberOfColorComponents", plain ? static_cast<double>(cg::model_components(model)) : 3);
     return self;
 }
 

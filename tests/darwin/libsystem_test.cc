@@ -13,6 +13,8 @@
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <optional>
 #include <string>
 
 #include "darwin/libsystem/errno.h"
@@ -20,6 +22,7 @@
 #ifdef NIGHTCAP_DARWIN_FIXTURE_DIR
 #include "probe_image.h"
 #endif
+#include "support/scratch.h"
 
 namespace nightcap::darwin {
 namespace {
@@ -70,6 +73,17 @@ TEST(DarwinString, ZeroLengthCallsTakeNullPointers) {
     EXPECT_EQ(host_function<CheckedCopy>(lib, "___memmove_chk")(buffer, nullptr, 0, sizeof buffer), buffer);
     EXPECT_EQ(host_function<void*(void*, int, std::size_t, std::size_t)>(lib, "___memset_chk")(nullptr, 0, 0, 0),
               nullptr);
+}
+
+// Linux answers EINVAL here as it does on a filesystem without the flags; callers fall back on ENOTSUP only.
+TEST(DarwinRename, AFlagTheFilesystemLacksIsNotSupported) {
+    const test_support::ScratchDir scratch;
+    const std::filesystem::path outer = scratch.path() / "outer";
+    std::filesystem::create_directory(outer);
+    const loader::HostLibrary lib = make_libsystem();
+    const auto rename = host_function<int(int, const char*, int, const char*, std::uint32_t)>(lib, "_renameatx_np");
+    EXPECT_EQ(rename(-2, outer.c_str(), -2, (outer / "inner").c_str(), 4), -1);
+    EXPECT_EQ(*host_function<int*()>(lib, "___error")(), 45);
 }
 
 #ifdef NIGHTCAP_DARWIN_FIXTURE_DIR

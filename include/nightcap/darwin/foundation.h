@@ -65,6 +65,11 @@ void set_notification_handler(NotificationHandler handler);
 using BrowserHandler = bool (*)(const std::string& url);
 void set_browser_handler(BrowserHandler handler);
 
+// Local files the client gives to the desktop. With no handler set, as for the Player, every request is refused.
+enum class FileRequest { kOpen, kShowInFolder, kTrash };
+using FileHandler = bool (*)(FileRequest request, const std::string& path);
+void set_file_handler(FileHandler handler);
+
 // Ad web views then load nothing and show nothing; the client's calls on them still succeed.
 void set_inert_ads(bool inert);
 

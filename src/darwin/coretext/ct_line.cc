@@ -165,7 +165,10 @@ struct Builder {
                               text[static_cast<std::size_t>(i) + 1] >= 0xdc00 &&
                               text[static_cast<std::size_t>(i) + 1] < 0xe000;
             if (pair) code = 0x10000 + ((code - 0xd800) << 10) + (text[static_cast<std::size_t>(i) + 1] - 0xdc00);
-            const std::uint32_t glyph = parts.face->glyph_for(code);
+            std::uint32_t glyph = parts.face->glyph_for(code);
+            // Few fonts have a tab or an ideographic space, and the missing glyph draws a box.
+            if (glyph == 0 && code < 0x10000 && is_space(static_cast<char16_t>(code)))
+                glyph = parts.face->glyph_for(U' ');
             const double advance =
                 cg::apply(space, {static_cast<double>(parts.face->advance(glyph)), 0}).x - space.tx + kern;
             run->glyphs.push_back(static_cast<std::uint16_t>(glyph));

@@ -551,8 +551,36 @@ int probe_url_file(void) {
 - (NSString*)host;
 - (NSString*)path;
 - (NSString*)percentEncodedPath;
+- (NSArray*)queryItems;
 - (NSURL*)URL;
 @end
+
+@interface NSURLQueryItem : NSObject
+- (NSString*)name;
+- (NSString*)value;
+@end
+
+// Studio reads its pages' messages this way: the msg items' values.
+int probe_url_query_items(void) {
+    NSURLComponents* url = [NSURLComponents componentsWithString:@"https://h.example/m?msg0=%7Ba%3D1&x&msg1=&b+c=d=e"];
+    NSArray* items = [url queryItems];
+    int bits = 0;
+    bits |= ([items count] == 4) << 0;
+    int at = 0;
+    for (NSURLQueryItem* item in items) {
+        NSString* name = [item name];
+        NSString* value = [item value];
+        if (at == 0) bits |= ([name isEqualToString:@"msg0"] && [value isEqualToString:@"{a=1"]) << 1;
+        if (at == 1) bits |= ([name isEqualToString:@"x"] && value == nil) << 2;
+        if (at == 2) bits |= ([name isEqualToString:@"msg1"] && value != nil && [value length] == 0) << 3;
+        if (at == 3) bits |= ([name isEqualToString:@"b+c"] && [value isEqualToString:@"d=e"]) << 4;
+        at++;
+    }
+    bits |= ([[NSURLComponents componentsWithString:@"https://h.example/m"] queryItems] == nil) << 5;
+    NSArray* none = [[NSURLComponents componentsWithString:@"https://h.example/m?"] queryItems];
+    bits |= (none != nil && [none count] == 0) << 6;
+    return bits;
+}
 
 // Studio builds its cookie store's key this way; a nil URL fails its start-up.
 int probe_url_components(void) {
@@ -751,6 +779,16 @@ int probe_task(void) {
     return [task terminationStatus];
 }
 
+int probe_open_command(void) {
+    NSTask* show = [NSTask launchedTaskWithLaunchPath:@"/usr/bin/open"
+                                            arguments:[NSArray arrayWithObjects:@"-R", @"/a b/c.lua", nil]];
+    [show waitUntilExit];
+    NSTask* open = [NSTask launchedTaskWithLaunchPath:@"/usr/bin/open"
+                                            arguments:[NSArray arrayWithObjects:@"/a b", nil]];
+    [open waitUntilExit];
+    return [show terminationStatus] | [open terminationStatus] << 1;
+}
+
 int probe_relaunch(void) {
     NSArray* arguments = [NSArray arrayWithObjects:@"-protocolString", @"roblox-player:1+launchmode:play", nil];
     NSTask* task = [NSTask launchedTaskWithLaunchPath:@"/nonexistent/RobloxPlayer.app/Contents/MacOS/RobloxPlayer"
@@ -914,6 +952,7 @@ int probe_short_strings_are_tagged(void) {
 + (id)defaultManager;
 - (BOOL)fileExistsAtPath:(NSString*)path;
 - (BOOL)fileExistsAtPath:(NSString*)path isDirectory:(BOOL*)isDirectory;
+- (BOOL)trashItemAtURL:(NSURL*)url resultingItemURL:(NSURL**)resulting error:(id*)error;
 - (BOOL)getRelationship:(long*)relationship
        ofDirectoryAtURL:(NSURL*)directory
             toItemAtURL:(NSURL*)item
@@ -923,6 +962,17 @@ int probe_short_strings_are_tagged(void) {
 @interface NSError : NSObject
 - (long)code;
 @end
+
+// 1 when it worked, else the error's code.
+int probe_trash(void) {
+    id error = nil;
+    NSURL* moved = [NSURL URLWithString:@"https://unset.example"];
+    BOOL ok = [[NSFileManager defaultManager] trashItemAtURL:[NSURL fileURLWithPath:@"/a b/c.lua"]
+                                            resultingItemURL:&moved
+                                                       error:&error];
+    if (moved != nil || ok != (error == nil)) return -1;
+    return ok ? 1 : (int)[(NSError*)error code];
+}
 
 // Both files exist; `hidden` was handed to set_hidden_files.
 int probe_hidden_file(const char* hidden, const char* shown) {
@@ -1236,6 +1286,46 @@ int probe_cf_private_mode(void) {
     CFRelease(private_source);
     CFRelease(common_source);
     CFRelease(mode);
+    return result;
+}
+
+extern void CFRunLoopSourceInvalidate(CFTypeRef);
+
+typedef struct {
+    int performed, cancelled, released;
+} SourceCounts;
+static void counts_perform(void* info) { ++((SourceCounts*)info)->performed; }
+static void counts_cancel(void* info, const void* loop, CFTypeRef mode) {
+    (void)loop;
+    (void)mode;
+    ++((SourceCounts*)info)->cancelled;
+}
+static void counts_release(const void* info) { ++((SourceCounts*)info)->released; }
+
+// A source in two of the system's modes: 1 leaving one doesn't cancel it, 2 and it still runs;
+// 4 invalidating cancels it once, 8 and the loop lets go of it.
+int probe_cf_source_two_common_modes(void) {
+    SourceCounts counts = {0, 0, 0};
+    const void* loop = CFRunLoopGetCurrent();
+    CFTypeRef tracking = CFStringCreateWithCString(0, "NSEventTrackingRunLoopMode", 0x0600);
+    CFSourceContext context = {0,        &counts, 0, (const void*)counts_release,
+                               0,        0,       0, 0,
+                               (const void*)counts_cancel, counts_perform};
+    CFTypeRef source = CFRunLoopSourceCreate(0, 0, &context);
+    CFRunLoopAddSource(loop, source, kCFRunLoopDefaultMode);
+    CFRunLoopAddSource(loop, source, tracking);
+    CFRunLoopRemoveSource(loop, source, tracking);
+    int result = counts.cancelled == 0 ? 1 : 0;
+    CFRunLoopSourceSignal(source);
+    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0, 0);
+    if (counts.performed == 1) result |= 2;
+    CFRunLoopAddSource(loop, source, tracking);
+    CFRunLoopSourceInvalidate(source);
+    if (counts.cancelled == 1) result |= 4;
+    CFRelease(source);
+    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0, 0);
+    if (counts.released == 1) result |= 8;
+    CFRelease(tracking);
     return result;
 }
 

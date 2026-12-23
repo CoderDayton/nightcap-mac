@@ -149,6 +149,18 @@ TEST(RobloxUrlTest, LaunchLinksAreTheGamesAndNeverPages) {
     EXPECT_FALSE(is_launch_link("roblox:" + std::string(kMaxUrlBytes - 6, 'a')));
 }
 
+TEST(RobloxUrlTest, StudioMessagesAreTheOnesStudioReads) {
+    EXPECT_TRUE(is_studio_message("https://studiomsgbus.rbx.com/message?msg0=%7B%7D"));
+    EXPECT_TRUE(is_studio_message("https://StudioMsgBus.rbx.com/message"));
+    for (const char* uri :
+         {"http://studiomsgbus.rbx.com/message", "https://studiomsgbus.rbx.com/",
+          "https://studiomsgbus.rbx.com/messages", "https://a@studiomsgbus.rbx.com/message",
+          "https://studiomsgbus.rbx.com:8443/message", "https://studiomsgbus.rbx.com.example/message",
+          "https://www.roblox.com/message", ""}) {
+        EXPECT_FALSE(is_studio_message(uri)) << uri;
+    }
+}
+
 TEST(RobloxUrlTest, EssentialResourcesAndTheHttpErrorRule) {
     for (const char* uri :
          {"https://css.rbxcdn.com/a.css", "https://js.rbxcdn.com/b.js", "https://apis.rbxcdn.com/captcha/v1/metadata",

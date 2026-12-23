@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 
 namespace nightcap::platform {
 
@@ -40,6 +41,16 @@ struct WindowMinimizedEvent {
 
 struct WindowFocusEvent {
     bool focused = false;
+};
+
+// A drop from another app comes as one event per file or line of text, then kDone.
+enum class DropPart : std::uint8_t { kFile, kText, kDone };
+
+struct DropEvent {
+    DropPart part = DropPart::kDone;
+    float x = 0.0f;
+    float y = 0.0f;
+    std::string data;
 };
 
 }

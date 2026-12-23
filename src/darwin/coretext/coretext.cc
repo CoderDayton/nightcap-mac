@@ -12,6 +12,7 @@
 
 #include "coretext/text.h"
 #include "foundation/fnd_url.h"
+#include "nightcap/darwin/coregraphics.h"
 #include "nightcap/darwin/security.h"
 #include "registry.h"
 
@@ -620,6 +621,15 @@ unsigned long descriptor_type_id() { return kDescriptorTypeId; }
 Id g_constants[32];
 
 }  // namespace
+
+// Studio only: the Player's text would change face.
+std::string text::app_fonts_folder() {
+    if (!host_displays()) return {};
+    Id bundle = fnd::cmsg(objc::class_named("NSBundle"), "mainBundle");
+    Id path = fnd::msg(bundle, "objectForInfoDictionaryKey:", fnd::constant_string("ATSApplicationFontsPath"));
+    if (path == nullptr) return {};
+    return fnd::utf8_of(fnd::msg(bundle, "resourcePath")) + "/" + fnd::utf8_of(path);
+}
 
 bool text::font_parts(Id font, FontParts& out) {
     const FontState* state = font_of(font);

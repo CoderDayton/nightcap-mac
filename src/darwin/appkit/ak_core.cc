@@ -358,13 +358,19 @@ Point view_convert_point_to(Id self, Sel, Point p, Id to) {
     const Point in_window = to_window(self, p);
     return to == nullptr ? in_window : from_window(to, in_window);
 }
+// Between a flipped view and one that isn't, the origin is the rectangle's other horizontal edge.
+Rect converted(Point origin, Point far, const Rect& r) { return {{origin.x, std::min(origin.y, far.y)}, r.size}; }
 Rect view_convert_rect_from(Id self, Sel, Rect r, Id from) {
-    r.origin = view_convert_point_from(self, nullptr, r.origin, from);
-    return r;
+    if (!host_displays()) return {view_convert_point_from(self, nullptr, r.origin, from), r.size};
+    const Point far{r.origin.x + r.size.width, r.origin.y + r.size.height};
+    return converted(view_convert_point_from(self, nullptr, r.origin, from),
+                     view_convert_point_from(self, nullptr, far, from), r);
 }
 Rect view_convert_rect_to(Id self, Sel, Rect r, Id to) {
-    r.origin = view_convert_point_to(self, nullptr, r.origin, to);
-    return r;
+    if (!host_displays()) return {view_convert_point_to(self, nullptr, r.origin, to), r.size};
+    const Point far{r.origin.x + r.size.width, r.origin.y + r.size.height};
+    return converted(view_convert_point_to(self, nullptr, r.origin, to), view_convert_point_to(self, nullptr, far, to),
+                     r);
 }
 double scale_of(Id view) {
     Id window = S(view).window;
@@ -537,11 +543,115 @@ void present_soon(Canvas& canvas) {
     appkit_backend().wake();
 }
 
+// A window that draws its own shadow is clear along its edges.
+bool fills_its_edges(const Canvas& c) {
+    if (c.opaque) return true;
+    const auto solid = [&](int x, int y) {
+        return c.pixels[static_cast<std::size_t>(y) * static_cast<std::size_t>(c.width) +
+                        static_cast<std::size_t>(x)] >>
+                   24 ==
+               0xff;
+    };
+    return solid(c.width / 2, 0) && solid(c.width / 2, c.height - 1) && solid(0, c.height / 2) &&
+           solid(c.width - 1, c.height / 2);
+}
+
+// The shadow reaches in under the window's corners, so a fading window has none.
+void update_shadow(Id window, const Canvas& c) {
+    if (!host_displays()) return;
+    State& s = S(window);
+    const bool wanted = (s.style_mask & kStyleTitled) == 0 && number_prop(window, "hasShadow") != 0 &&
+                        number_prop(window, "alphaValue") == 1 && fills_its_edges(c);
+    if (std::exchange(s.shadow, wanted) != wanted) appkit_backend().set_shadow(s.backend_id, wanted);
+}
+
+Rect intersect(Rect a, Rect b) {
+    const double x0 = std::max(a.origin.x, b.origin.x), y0 = std::max(a.origin.y, b.origin.y);
+    const double x1 = std::min(a.origin.x + a.size.width, b.origin.x + b.size.width);
+    const double y1 = std::min(a.origin.y + a.size.height, b.origin.y + b.size.height);
+    return x1 > x0 && y1 > y0 ? rect_of(x0, y0, x1 - x0, y1 - y0) : Rect{};
+}
+
+struct Overlaid {
+    Id view;
+    Overlay* overlay;
+    std::optional<Size> size;
+    double scale = 0;
+};
+std::vector<Overlaid> g_overlays;
+Id g_pointer_view = nullptr;  // Only compared.
+
+struct OverlayPlace {
+    int x = 0, y = 0;     // The view's top-left in the canvas.
+    graphics::Box shown;  // What its ancestors leave of it.
+};
+std::optional<OverlayPlace> overlay_place(Id view, const Canvas& c) {
+    Rect place;
+    if (!view_place(view, place)) return std::nullopt;
+    Rect shown = place;
+    for (Id up = S(view).superview; up != nullptr; up = S(up).superview) {
+        Rect around;
+        if (!view_place(up, around)) return std::nullopt;
+        shown = intersect(shown, around);
+    }
+    const auto pixel = [&](double points) { return static_cast<int>(std::lround(points * c.scale)); };
+    return OverlayPlace{
+        pixel(place.origin.x),
+        pixel(place.origin.y),
+        {std::max(pixel(shown.origin.x), 0), std::max(pixel(shown.origin.y), 0),
+         std::min(pixel(shown.origin.x + shown.size.width), c.width),
+         std::min(pixel(shown.origin.y + shown.size.height), c.height)}};
+}
+
+graphics::Box common(graphics::Box a, graphics::Box b) {
+    return {std::max(a.x0, b.x0), std::max(a.y0, b.y0), std::min(a.x1, b.x1), std::min(a.y1, b.y1)};
+}
+
+void paint_overlays(Id window, Canvas& c) {
+    for (const Overlaid& o : g_overlays) {
+        if (S(o.view).window != window) continue;
+        const std::optional<OverlayPlace> place = overlay_place(o.view, c);
+        if (!place) continue;
+        for (const graphics::Box& changed : c.damage.boxes()) {
+            const graphics::Box part = common(changed, place->shown);
+            if (part.empty()) continue;
+            o.overlay->paint(c.pixels.data(), c.width, c.height, place->x, place->y,
+                             {part.x0 - place->x, part.y0 - place->y, part.x1 - place->x, part.y1 - place->y});
+        }
+    }
+}
+
+// Views move, hide and change windows in many ways, so each is looked at once a pump.
+void follow_overlays() {
+    for (std::size_t i = 0; i < g_overlays.size(); ++i) {
+        Overlaid& o = g_overlays[i];
+        Id window = S(o.view).window;
+        Rect place;
+        const bool shows =
+            window != nullptr && S(window).visible && !S(window).miniaturized && view_place(o.view, place);
+        const std::optional<Size> size = shows ? std::optional(place.size) : std::nullopt;
+        const double scale = shows ? appkit_backend().window_scale(S(window).backend_id) : o.scale;
+        const bool same = size.has_value() == o.size.has_value() && scale == o.scale &&
+                          (!size || (size->width == o.size->width && size->height == o.size->height));
+        if (same) continue;
+        o.size = size, o.scale = scale;
+        o.overlay->placed(size, scale);
+        if (!size) continue;
+        graphics::Damage all;
+        all.Add(
+            {0, 0, static_cast<int>(std::ceil(size->width * scale)),
+             static_cast<int>(std::ceil(size->height * scale))});
+        overlay_changed(o.view, all);
+    }
+}
+
 void present_canvas(Id window) {
     const auto it = g_canvases.find(window);
     if (it == g_canvases.end() || S(window).backend_id == 0) return;
     Canvas& c = it->second;
     c.waiting = false;
+    if (!g_overlays.empty()) paint_overlays(window, c);
+    update_shadow(window, c);
     switch (mtl::present_window_pixels(S(window).backend_id, c.pixels.data(), c.width, c.height,
                                        static_cast<std::size_t>(c.width) * 4, c.damage, c.opaque)) {
     case graphics::PaintResult::kShown:
@@ -633,12 +743,6 @@ bool draw_tree(Id view) {
     return drew;
 }
 
-Rect intersect(Rect a, Rect b) {
-    const double x0 = std::max(a.origin.x, b.origin.x), y0 = std::max(a.origin.y, b.origin.y);
-    const double x1 = std::min(a.origin.x + a.size.width, b.origin.x + b.size.width);
-    const double y1 = std::min(a.origin.y + a.size.height, b.origin.y + b.size.height);
-    return x1 > x0 && y1 > y0 ? rect_of(x0, y0, x1 - x0, y1 - y0) : Rect{};
-}
 // The bounds, clipped by every ancestor's bounds.
 Rect view_visible_rect(Id self, Sel) {
     Rect visible = S(self).bounds;
@@ -654,30 +758,6 @@ void view_rects_being_drawn(Id self, Sel, const Rect** rects, std::int64_t* coun
     if (count != nullptr) *count = 1;
 }
 Id view_focus_view(Class, Sel) { return g_focus.empty() ? nullptr : g_focus.back().view; }
-
-// Drags cannot leave the process, so every session ends with no operation. Qt waits for that in an event loop it
-// starts after this returns, so the end is posted to the main queue rather than sent now.
-struct EndedDrag {
-    Id source, session;
-    Point at;
-};
-void end_drag(void* context) {
-    auto* drag = static_cast<EndedDrag*>(context);
-    if (responds(drag->source, "draggingSession:endedAtPoint:operation:")) {
-        msg<void, Id, Point, std::uint64_t>(drag->source, "draggingSession:endedAtPoint:operation:", drag->session,
-                                            drag->at, 0);
-    }
-    objc::release(drag->session);
-    objc::release(drag->source);
-    delete drag;
-}
-Id view_begin_dragging(Id, Sel, Id, Id event, Id source) {
-    Id session = msg(cmsg(objc::class_named("NSDraggingSession"), "alloc"), "init");
-    const Point at = event != nullptr ? msg<Point>(event, "locationInWindow") : Point{};
-    queue_async_f(main_queue_object(), new EndedDrag{objc::retain(source), objc::retain(session), at}, end_drag);
-    return objc::autorelease(session);
-}
-void view_drag_image(Id, Sel, Id, Point, Size, Id, Id, Id, signed char) {}
 
 void view_register_dragged(Id self, Sel, Id types) { set_object_prop(self, "registeredDraggedTypes", types); }
 Id view_registered_dragged(Id self, Sel) { return object_prop(self, "registeredDraggedTypes"); }
@@ -863,7 +943,39 @@ std::vector<std::size_t> layer_depth(Id layer) {
     return depth;
 }
 
+void set_overlay(Id view, Overlay* overlay) {
+    std::erase_if(g_overlays, [&](const Overlaid& o) { return o.view == view; });
+    if (overlay != nullptr) {
+        g_overlays.push_back({view, overlay, std::nullopt, 0});
+        return;
+    }
+    if (g_pointer_view == view) g_pointer_view = nullptr;
+    redraw_from_scratch(S(view).window);
+}
+
+void overlay_changed(Id view, const graphics::Damage& damage) {
+    Id window = S(view).window;
+    if (window == nullptr || !S(window).visible) return;
+    Canvas* const c = canvas_for(window);
+    const std::optional<OverlayPlace> place = c != nullptr ? overlay_place(view, *c) : std::nullopt;
+    if (!place) return;
+    for (const graphics::Box& box : damage.boxes()) {
+        const graphics::Box part =
+            common({box.x0 + place->x, box.y0 + place->y, box.x1 + place->x, box.y1 + place->y}, place->shown);
+        if (!part.empty()) c->damage.Add(part);
+    }
+    if (!c->damage.empty()) present_soon(*c);
+}
+
+void note_pointer_view(Id view) {
+    if (g_overlays.empty() || std::exchange(g_pointer_view, view) == view) return;
+    for (const Overlaid& o : g_overlays) {
+        if (o.view != view) o.overlay->pointer_left();
+    }
+}
+
 void display_dirty_windows() {
+    if (!g_overlays.empty()) follow_overlays();
     if (g_views_changed.load(std::memory_order_relaxed)) {
         g_views_changed.store(false, std::memory_order_relaxed);
         mtl::sync_layers();
@@ -1009,6 +1121,35 @@ appkit::WindowSpec backend_spec(Id self) {
     return spec;
 }
 
+// Studio gives its title bars its theme's color by making them clear over a window of that color.
+void update_title_bar(Id self) {
+    const State& s = S(self);
+    if (!host_displays() || s.backend_id == 0 || (s.style_mask & kStyleTitled) == 0) return;
+    Id color = object_prop(self, "backgroundColor");
+    if (color == nullptr || number_prop(self, "titlebarAppearsTransparent") == 0) return;
+    if (msg<double>(color, "alphaComponent") < 1) return;
+    std::uint32_t rgb = 0;
+    for (const char* part : {"redComponent", "greenComponent", "blueComponent"}) {
+        rgb = rgb << 8 | static_cast<std::uint32_t>(std::lround(std::clamp(msg<double>(color, part), 0.0, 1.0) * 255));
+    }
+    appkit_backend().set_title_bar(s.backend_id, rgb);
+}
+void window_set_background(Id self, Sel cmd, Id color) {
+    set_o(self, cmd, color);
+    update_title_bar(self);
+}
+void window_set_clear_title_bar(Id self, Sel cmd, signed char clear) {
+    set_b(self, cmd, clear);
+    update_title_bar(self);
+}
+void window_set_alpha(Id self, Sel cmd, double alpha) {
+    if (!host_displays()) return set_d(self, cmd, alpha);
+    alpha = std::clamp(alpha, 0.0, 1.0);
+    if (std::exchange(slot_of(self, cmd).v[0], alpha) == alpha || S(self).backend_id == 0) return;
+    if (const auto canvas = g_canvases.find(self); canvas != g_canvases.end()) update_shadow(self, canvas->second);
+    appkit_backend().set_opacity(S(self).backend_id, alpha);
+}
+
 void layout_content(Id self) {
     State& s = S(self);
     if (s.content_view == nullptr) return;
@@ -1043,6 +1184,7 @@ Id window_init(Id self, Sel, Rect content, std::uint64_t mask, std::uint64_t, si
     }
     s.number = s.backend_id;
     set_number_prop(self, "opaque", 1);
+    if (host_displays()) set_number_prop(self, "alphaValue", 1);
     windows_by_backend()[s.backend_id] = self;
     all_windows().push_back(self);
     return self;
@@ -1109,6 +1251,7 @@ void window_set_style(Id self, Sel, std::uint64_t mask) {
     S(self).style_mask = mask;
     sync_backend(self);
     layout_content(self);
+    update_title_bar(self);
 }
 
 void window_set_key_state(Id self, bool key) {
@@ -1124,6 +1267,9 @@ void window_set_key_state(Id self, bool key) {
         if (s.popup_of == nullptr) tell_delegate(self, "windowDidBecomeMain:", nullptr);
     } else {
         if (g_key_window == self) g_key_window = nullptr;
+        for (const Overlaid& o : g_overlays) {
+            if (S(o.view).responder_of == self) o.overlay->keys_left();
+        }
         post("NSWindowDidResignKeyNotification", self);
         if (s.popup_of == nullptr) tell_delegate(self, "windowDidResignMain:", nullptr);
     }
@@ -1223,6 +1369,9 @@ bool rehost(Id self, Id owner) {
     appkit_backend().destroy_window(old);
     mtl::forget_layers(old);
     redraw_from_scratch(self);
+    s.shadow = false;
+    update_title_bar(self);
+    if (const double alpha = number_prop(self, "alphaValue"); alpha != 1) appkit_backend().set_opacity(made, alpha);
     return true;
 }
 
@@ -1421,6 +1570,7 @@ bool close_window(Id self) {
     list.erase(std::remove(list.begin(), list.end(), self), list.end());
     s.backend_id = 0;
     s.popup_of = nullptr;
+    if (host_displays() && g_main_window == self) g_main_window = nullptr;
     return true;
 }
 void window_close(Id self, Sel) {
@@ -1552,6 +1702,14 @@ Id screen_device_description(Id self, Sel) {
 Insets screen_safe_area(Id, Sel) { return Insets{}; }
 
 }  // namespace
+
+Id window_under(Id window, Point at) {
+    const Id root = popup_root(window);
+    for (auto it = g_open_popups.rbegin(); it != g_open_popups.rend(); ++it) {
+        if (popup_root(*it) == root && !passes_clicks(*it) && contains(S(*it).frame, at)) return *it;
+    }
+    return is_open(root) && contains(S(root).frame, at) ? root : nullptr;
+}
 
 double view_refresh_hz(Id view) {
     Id window = view != nullptr ? msg<Id>(view, "window") : nullptr;
@@ -1704,7 +1862,9 @@ void define_core() {
     }
     Class responder_class = responder.finish();
 
+    define_drag_info();
     Builder view("NSView", responder_class);
+    add_drag_methods(view);
     view.method("init", initialized)
         .method("initWithFrame:", view_init_frame)
         .method("frame", view_frame)
@@ -1748,8 +1908,6 @@ void define_core() {
         .method("visibleRect", view_visible_rect)
         .method("getRectsBeingDrawn:count:", view_rects_being_drawn)
         .cmethod("focusView", view_focus_view)
-        .method("beginDraggingSessionWithItems:event:source:", view_begin_dragging)
-        .method("dragImage:at:offset:event:pasteboard:source:slideBack:", view_drag_image)
         .method("inLiveResize", responder_no)
         .method("registerForDraggedTypes:", view_register_dragged)
         .method("registeredDraggedTypes", view_registered_dragged)
@@ -1775,6 +1933,7 @@ void define_core() {
     view.finish();
 
     Builder window("NSWindow", responder_class);
+    add_drag_methods(window);
     window.method("initWithContentRect:styleMask:backing:defer:", window_init)
         .method("initWithContentRect:styleMask:backing:defer:screen:", window_init_screen)
         .method("frame", window_frame)
@@ -1845,7 +2004,11 @@ void define_core() {
         .method("isSheet", window_is_sheet)
         .method("acceptsFirstResponder", responder_yes)
         .cmethod("windowNumberAtPoint:belowWindowWithWindowNumber:", window_at_point)
-        .method("dealloc", window_dealloc);
+        .method("dealloc", window_dealloc)
+        // Ahead of define_props, whose plain setters then give way.
+        .method("setBackgroundColor:", window_set_background)
+        .method("setTitlebarAppearsTransparent:", window_set_clear_title_bar)
+        .method("setAlphaValue:", window_set_alpha);
     define_props(window, {{"level", 'i'},
                           {"acceptsMouseMovedEvents", 'b'},
                           {"backgroundColor", '@'},

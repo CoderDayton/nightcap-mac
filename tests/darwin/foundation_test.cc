@@ -12,6 +12,7 @@
 #include <thread>
 #include <vector>
 
+#include "nightcap/darwin/coregraphics.h"
 #include "nightcap/darwin/foundation.h"
 #include "probe_image.h"
 
@@ -105,6 +106,7 @@ TEST_F(DarwinFoundation, UrlsResolveAgainstABase) { EXPECT_EQ(call("_probe_url_r
 
 TEST_F(DarwinFoundation, FileUrlsEncodeAndJoinPaths) { EXPECT_EQ(call("_probe_url_file"), 0x1f); }
 TEST_F(DarwinFoundation, UrlComponentsBuildAndParseUrls) { EXPECT_EQ(call("_probe_url_components"), 0x3f); }
+TEST_F(DarwinFoundation, UrlComponentsListTheirQueryItems) { EXPECT_EQ(call("_probe_url_query_items"), 0x7f); }
 TEST_F(DarwinFoundation, ValuesBoxGeometryAndPointers) { EXPECT_EQ(call("_probe_values"), 0x3f); }
 
 TEST_F(DarwinFoundation, ClassesBelongToTheMainBundle) { EXPECT_EQ(call("_probe_bundle_for_class"), 1); }
@@ -226,6 +228,23 @@ TEST_F(DarwinFoundation, RelaunchingTheClientGoesToTheHandler) {
     EXPECT_EQ(call("_probe_relaunch"), 0);
     set_relaunch_handler({}, nullptr);
     EXPECT_EQ(relaunch_arguments(), (std::vector<std::string>{"-protocolString", "roblox-player:1+launchmode:play"}));
+}
+
+std::vector<std::pair<FileRequest, std::string>> g_files_asked;
+
+TEST_F(DarwinFoundation, FilesGoToTheDesktopOnlyWithAHandler) {
+    EXPECT_EQ(call("_probe_trash"), 512);
+    set_file_handler([](FileRequest request, const std::string& path) {
+        g_files_asked.emplace_back(request, path);
+        return request != FileRequest::kOpen;
+    });
+    EXPECT_EQ(call("_probe_open_command"), 2) << "a refused file ends the command with an error";
+    EXPECT_EQ(call("_probe_trash"), 1);
+    set_file_handler(nullptr);
+    EXPECT_EQ(g_files_asked, (std::vector<std::pair<FileRequest, std::string>>{
+                                 {FileRequest::kShowInFolder, "/a b/c.lua"},
+                                 {FileRequest::kOpen, "/a b"},
+                                 {FileRequest::kTrash, "/a b/c.lua"}}));
 }
 
 std::vector<std::string>& notifications() {
@@ -367,6 +386,15 @@ TEST_F(DarwinFoundation, CoreFoundationCollectionsBridge) { EXPECT_EQ(call("_pro
 TEST_F(DarwinFoundation, RunLoopTimesOutWhenIdle) { EXPECT_EQ(call("_probe_cf_run_loop"), 3); }
 
 TEST_F(DarwinFoundation, PrivateModeRunsOnlyItsOwnSources) { EXPECT_EQ(call("_probe_cf_private_mode"), 31); }
+
+TEST_F(DarwinFoundation, StudiosSourceInTwoCommonModesLeavesWithItsLast) {
+    use_host_displays(true);
+    EXPECT_EQ(call("_probe_cf_source_two_common_modes"), 15);
+    use_host_displays(false);
+}
+TEST_F(DarwinFoundation, ThePlayersSourceLeavesOncePerRemoval) {
+    EXPECT_EQ(call("_probe_cf_source_two_common_modes"), 2);
+}
 
 TEST_F(DarwinFoundation, PrivateModeRunsItsOwnTimers) { EXPECT_EQ(call("_probe_cf_private_timer"), 7); }
 

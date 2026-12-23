@@ -8,21 +8,28 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include "ak.h"
 #include "graphics/cg.h"
+#include "nightcap/darwin/coregraphics.h"
 #include "nightcap/darwin/dispatch.h"
+#include "nightcap/darwin/foundation.h"
 #include "nightcap/webview/roblox_url.h"
 
 namespace nightcap::darwin::ak {
@@ -441,8 +448,11 @@ signed char workspace_is_package(Id, Sel, Id path) {
     const std::string ext = file.extension().string();
     return ext == ".app" || ext == ".bundle" || ext == ".framework" || ext == ".plugin" ? 1 : 0;
 }
-// Local files are never handed to the desktop, as with openFile:withApplication:.
-signed char workspace_open_file(Id, Sel, Id) { return 0; }
+bool open_local_file(const std::string& path) {
+    const FileHandler handler = fnd::file_handler();
+    return handler != nullptr && handler(FileRequest::kOpen, path);
+}
+signed char workspace_open_file(Id, Sel, Id path) { return path != nullptr && open_local_file(utf8_of(path)) ? 1 : 0; }
 
 Id shared_panel(Class cls) {
     static std::map<Class, Id> panels;
@@ -500,8 +510,34 @@ Id cursor_shared(Class cls, Sel sel) {
 Id cursor_current(Class cls, Sel) {
     return g_current_cursor != nullptr ? g_current_cursor : cursor_shared(cls, "arrowCursor");
 }
+std::optional<Picture> picture_of(Id cg_image, Size points) {
+    const cg::Pixels* source = cg_image != nullptr ? cg::image_pixels(cg_image) : nullptr;
+    if (source == nullptr || source->width == 0 || source->height == 0) return std::nullopt;
+    std::vector<unsigned char> rgba = rgba_of(*source);
+    std::size_t width = source->width, height = source->height;
+    const auto wide = static_cast<std::size_t>(std::lround(points.width));
+    const auto high = static_cast<std::size_t>(std::lround(points.height));
+    if (wide != 0 && high != 0 && wide <= width && high <= height) {
+        rgba = shrink(rgba, width, height, wide, high);
+        width = wide, height = high;
+    }
+    for (std::size_t i = 0; i < rgba.size(); i += 4) {
+        const unsigned alpha = rgba[i + 3];
+        if (alpha == 0 || alpha == 255) continue;
+        for (std::size_t c = i; c < i + 3; ++c)
+            rgba[c] = static_cast<unsigned char>(std::min(255u, (rgba[c] * 255u + alpha / 2) / alpha));
+    }
+    return Picture{std::move(rgba), static_cast<int>(width), static_cast<int>(height)};
+}
 void cursor_set(Id self, Sel) {
-    g_current_cursor = self;
+    if (!host_displays()) {
+        g_current_cursor = self;
+    } else if (self != g_current_cursor) {
+        objc::retain(self);
+        if (g_current_cursor != nullptr) objc::release(g_current_cursor);
+        g_current_cursor = self;
+    }
+    if (drag_active()) return;
     const int shape = static_cast<int>(number_prop(self, "shape"));
     if (shape == 3) {
         const Id rep = object_prop(object_prop(self, "image"), "rep");
@@ -515,28 +551,10 @@ void cursor_set(Id self, Sel) {
         }
         // An image made from a CGImage, as Qt makes its own cursors, has no representation.
         const Id image = object_prop(self, "image");
-        const Id cg_image = object_prop(image, "cgImage");
-        const cg::Pixels* source = cg_image != nullptr ? cg::image_pixels(cg_image) : nullptr;
-        if (source != nullptr && source->width != 0 && source->height != 0) {
-            std::vector<unsigned char> rgba = rgba_of(*source);
-            std::size_t width = source->width, height = source->height;
-            // Qt draws its cursors in the screen's pixels; the backend shows one pixel per point.
-            const Size points = image_size(image, nullptr);
-            const auto wide = static_cast<std::size_t>(std::lround(points.width));
-            const auto high = static_cast<std::size_t>(std::lround(points.height));
-            if (wide != 0 && high != 0 && wide <= width && high <= height) {
-                rgba = shrink(rgba, width, height, wide, high);
-                width = wide, height = high;
-            }
-            // A cursor's colors are not multiplied by its alpha.
-            for (std::size_t i = 0; i < rgba.size(); i += 4) {
-                const unsigned alpha = rgba[i + 3];
-                if (alpha == 0 || alpha == 255) continue;
-                for (std::size_t c = i; c < i + 3; ++c)
-                    rgba[c] = static_cast<unsigned char>(std::min(255u, (rgba[c] * 255u + alpha / 2) / alpha));
-            }
+        // Qt draws its cursors in the screen's pixels; the backend shows one pixel per point.
+        if (const auto picture = picture_of(object_prop(image, "cgImage"), image_size(image, nullptr))) {
             const Slot& hot = slot(self, "hotSpot");
-            appkit_backend().set_cursor(3, rgba.data(), static_cast<int>(width), static_cast<int>(height),
+            appkit_backend().set_cursor(3, picture->rgba.data(), picture->width, picture->height,
                                         static_cast<int>(hot.v[0]), static_cast<int>(hot.v[1]));
             return;
         }
@@ -560,7 +578,11 @@ Id cursor_init(Id self, Sel, Id image, Point hot) {
 }
 
 Id pasteboard_general(Class cls, Sel) {
-    static Id board = objc::retain(fresh(cls));
+    static Id board = [cls] {
+        Id made = objc::retain(fresh(cls));
+        set_object_prop(made, "name", constant_string("Apple CFPasteboard general"));
+        return made;
+    }();
     return board;
 }
 // Named boards (drag, find, ...) keep their text to themselves; only the general board is the desktop clipboard.
@@ -573,6 +595,7 @@ Id pasteboard_with_name(Class cls, Sel, Id name) {
     if (board == nullptr) {
         board = objc::retain(fresh(cls));
         set_number_prop(board, "private", 1);
+        set_object_prop(board, "name", name);
     }
     return board;
 }
@@ -647,6 +670,10 @@ signed char workspace_open_url(Id, Sel, Id url) {
         std::fprintf(stderr, "[nightcap] NSWorkspace openURL: %s host=%s in the desktop browser\n",
                      opened ? "opened" : "could not open", webview::log_token(*parsed->host).c_str());
         return opened ? 1 : 0;
+    }
+    if (scheme == "file" && open_local_file(utf8_of(msg(url, "path")))) {
+        std::fputs("[nightcap] NSWorkspace openURL: a local file handed to the desktop\n", stderr);
+        return 1;
     }
     std::fprintf(stderr, "[nightcap] NSWorkspace openURL ignored scheme=%s\n", scheme.c_str());
     return 0;
@@ -740,10 +767,112 @@ void alert_sheet(Id self, Sel, Id, const void* handler) {
     }).detach();
 }
 Id panel_open(Class cls, Sel) { return keep(fresh(cls)); }
-std::int64_t panel_run(Id, Sel) { return 0; }
-void panel_begin(Id, Sel, const void* handler) {
-    if (handler != nullptr) call_block<void, std::int64_t>(handler, 0);
+Id open_panel_open(Class cls, Sel) {
+    Id panel = keep(fresh(cls));
+    if (host_displays()) set_number_prop(panel, "canChooseFiles", 1);
+    return panel;
 }
+constexpr std::int64_t kPanelCancel = 0, kPanelOk = 1;
+
+void on_main_queue(std::function<void()> work) {
+    queue_async_f(main_queue_object(), new std::function<void()>(std::move(work)), [](void* context) {
+        const std::unique_ptr<std::function<void()>> run(static_cast<std::function<void()>*>(context));
+        (*run)();
+    });
+}
+appkit::FilePanel file_panel(Id self, Id window) {
+    using Kind = appkit::FilePanel::Kind;
+    appkit::FilePanel panel;
+    if (!msg<bool>(self, "isKindOfClass:", as_id(objc::class_named("NSOpenPanel")))) {
+        panel.kind = Kind::kSave;
+    } else {
+        const bool folders = number_prop(self, "canChooseDirectories") != 0 && number_prop(self, "canChooseFiles") == 0;
+        panel.kind = folders ? Kind::kFolder : Kind::kOpen;
+        panel.many = number_prop(self, "allowsMultipleSelection") != 0;
+    }
+    if (window == nullptr) window = key_window() != nullptr ? key_window() : main_window();
+    while (window != nullptr && S(window).popup_of != nullptr) window = S(window).popup_of;
+    if (window != nullptr) panel.window = S(window).backend_id;
+    panel.title = text_prop(self, "title");
+    panel.accept = text_prop(self, "prompt");
+    if (Id folder = object_prop(self, "directoryURL")) {
+        if (Id path = msg(folder, "path")) panel.folder = utf8_of(path);
+    }
+    if (panel.kind == Kind::kSave) panel.name = text_prop(self, "nameFieldStringValue");
+    if (const auto* types = array_items(object_prop(self, "allowedFileTypes")); types != nullptr) {
+        for (Id type : *types) {
+            const std::string extension = utf8_of(type);
+            const auto plain = [](unsigned char c) { return std::isalnum(c) != 0 || c == '.' || c == '-' || c == '_'; };
+            if (!extension.empty() && std::ranges::all_of(extension, plain)) panel.extensions.push_back(extension);
+        }
+    }
+    return panel;
+}
+// `picked` runs on the main queue.
+void ask_for_files(appkit::FilePanel panel, appkit::FilesPicked picked) {
+    appkit_backend().pick_files(panel, [panel, picked = std::move(picked)](std::vector<std::string> paths) {
+        on_main_queue([panel, picked, paths = std::move(paths)]() mutable {
+            std::filesystem::path file(paths.empty() ? "" : paths.front());
+            if (panel.kind == appkit::FilePanel::Kind::kSave && !file.empty() && !file.has_extension() &&
+                !panel.extensions.empty()) {
+                file += "." + panel.extensions.front();
+                // The user was asked about replacing the name without the extension, not this file: ask again with it.
+                std::error_code error;
+                if (std::filesystem::exists(file, error)) {
+                    panel.folder = file.parent_path().string(), panel.name = file.filename().string();
+                    return ask_for_files(std::move(panel), std::move(picked));
+                }
+                paths = {file.string()};
+            }
+            picked(std::move(paths));
+        });
+    });
+}
+std::int64_t take_files(Id self, const std::vector<std::string>& paths) {
+    if (paths.empty()) return kPanelCancel;
+    std::vector<Id> urls;
+    for (const std::string& path : paths) urls.push_back(url_from_path(path));
+    set_object_prop(self, "URL", urls.front());
+    set_object_prop(self, "URLs", array_from(urls));
+    return kPanelOk;
+}
+std::int64_t panel_run(Id self, Sel) {
+    if (!host_displays()) return kPanelCancel;
+    std::atomic<bool> done{false};
+    std::int64_t answer = kPanelCancel;
+    ask_for_files(file_panel(self, nullptr), [&](const std::vector<std::string>& paths) {
+        answer = take_files(self, paths);
+        done.store(true, std::memory_order_release);
+    });
+    app_wait_modal(done, true);
+    return answer;
+}
+// The question a shown panel waits on, 0 when it isn't shown. An answer to a panel closed meanwhile is dropped.
+constexpr const char* kPanelAsking = "nightcapAsking";
+void panel_sheet(Id self, Sel, Id window, const void* handler) {
+    if (!host_displays()) return;
+    static double questions = 0;
+    const double question = ++questions;
+    set_number_prop(self, kPanelAsking, question);
+    objc::retain(self);
+    void* block = handler != nullptr ? block_copy(handler) : nullptr;
+    ask_for_files(file_panel(self, window), [self, block, question](const std::vector<std::string>& paths) {
+        if (number_prop(self, kPanelAsking) == question) {
+            set_number_prop(self, kPanelAsking, 0);
+            const std::int64_t answer = take_files(self, paths);
+            if (block != nullptr) call_block<void, std::int64_t>(block, answer);
+        }
+        if (block != nullptr) block_release(block);
+        objc::release(self);
+    });
+}
+void panel_begin(Id self, Sel, const void* handler) {
+    if (host_displays()) return panel_sheet(self, nullptr, nullptr, handler);
+    if (handler != nullptr) call_block<void, std::int64_t>(handler, kPanelCancel);
+}
+signed char panel_visible(Id self, Sel) { return number_prop(self, kPanelAsking) != 0 ? 1 : 0; }
+void panel_close(Id self, Sel) { set_number_prop(self, kPanelAsking, 0); }
+void panel_order_out(Id self, Sel, Id) { panel_close(self, nullptr); }
 void animation_group(Class, Sel, const void* changes, const void* completion) {
     if (changes != nullptr) call_block<void, Id>(changes, fresh_in("NSAnimationContext"));
     if (completion != nullptr) call_block<void>(completion);
@@ -958,6 +1087,18 @@ void constraints_activate(Class, Sel, Id) {}
 
 void rect_fill(Rect) {}
 
+std::optional<Picture> drag_picture(Id image, Point& hot) {
+    constexpr double kLargest = 256;
+    if (image == nullptr) return std::nullopt;
+    const Size size = image_size(image, nullptr);
+    const double scale = std::min(1.0, kLargest / std::max({size.width, size.height, 1.0}));
+    hot = {hot.x * scale, hot.y * scale};
+    const Size shown{std::max(1.0, size.width * scale), std::max(1.0, size.height * scale)};
+    return picture_of(image_cg(image, nullptr, nullptr, nullptr, nullptr), shown);
+}
+
+void show_current_cursor() { cursor_set(cursor_current(objc::class_named("NSCursor"), nullptr), nullptr); }
+
 void define_misc() {
     Class root = &objc::g_nsobject_class;
     const auto value_class = [&](const char* name) {
@@ -1061,6 +1202,7 @@ void define_misc() {
         .cmethod("pasteboardWithName:", pasteboard_with_name)
         .method("types", pasteboard_types)
         .method("pasteboardItems", pasteboard_items);
+    define_props(pasteboard, {{"name", '@'}});
     pasteboard.finish();
 
     Builder pasteboard_item = value_class("NSPasteboardItem");
@@ -1133,6 +1275,12 @@ void define_misc() {
     save.cmethod("savePanel", panel_open)
         .method("runModal", panel_run)
         .method("beginWithCompletionHandler:", panel_begin)
+        .method("beginSheetModalForWindow:completionHandler:", panel_sheet)
+        .method("isVisible", panel_visible)
+        .method("isSheet", panel_no)
+        .method("close", panel_close)
+        .method("orderOut:", panel_order_out)
+        .method("setDelegate:", noop_object)
         .method("validateVisibleColumns", noop)
         .method("validateVisibleColumns:", noop_object);
     define_props(save, {{"allowedFileTypes", '@'},
@@ -1145,10 +1293,14 @@ void define_misc() {
                         {"extensionHidden", 'b', "isExtensionHidden"},
                         {"nameFieldLabel", '@'},
                         {"prompt", '@'},
+                        {"title", '@'},
+                        {"message", '@'},
+                        {"accessoryView", '@'},
+                        {"level", 'i'},
                         {"treatsFilePackagesAsDirectories", 'b'}});
     Class save_class = save.finish();
     Builder open("NSOpenPanel", save_class);
-    open.cmethod("openPanel", panel_open);
+    open.cmethod("openPanel", open_panel_open);
     define_props(open, {{"canChooseFiles", 'b'},
                         {"canChooseDirectories", 'b'},
                         {"allowsMultipleSelection", 'b'},

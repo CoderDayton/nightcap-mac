@@ -3,12 +3,14 @@
 
 #include <gtest/gtest.h>
 
+#include <clocale>
 #include <cstdlib>
 #include <ctime>
 #include <filesystem>
 #include <optional>
 #include <string>
 
+#include "nightcap/darwin/coregraphics.h"
 #include "nightcap/darwin/foundation.h"
 #include "probe_image.h"
 
@@ -37,6 +39,25 @@ private:
     const char* name_;
     std::optional<std::string> old_;
 };
+
+// A Mac app opened from Finder has no LANG, so its numbers always use a full stop.
+TEST(DarwinSetlocale, StudioTakesOnlyTheCharactersFromTheDesktop) {
+    const EnvGuard all("LC_ALL", "C.UTF-8");
+    const loader::HostLibrary library = make_libsystem();
+    const auto address = library.find("_setlocale");
+    ASSERT_TRUE(address);
+    const auto set = reinterpret_cast<char* (*)(int, const char*)>(*address);
+    use_host_displays(true);
+    EXPECT_NE(set(0, ""), nullptr);
+    EXPECT_STREQ(std::setlocale(LC_NUMERIC, nullptr), "C");
+    EXPECT_STREQ(std::setlocale(LC_CTYPE, nullptr), "C.UTF-8");
+    EXPECT_NE(set(4, ""), nullptr);
+    EXPECT_STREQ(std::setlocale(LC_NUMERIC, nullptr), "C");
+    use_host_displays(false);
+    EXPECT_NE(set(4, ""), nullptr);
+    EXPECT_STREQ(std::setlocale(LC_NUMERIC, nullptr), "C.UTF-8") << "the Player takes all of it";
+    std::setlocale(LC_ALL, "C");
+}
 
 class DarwinCfLocale : public ::testing::Test {
 protected:

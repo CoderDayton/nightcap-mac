@@ -2,8 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <gtest/gtest.h>
+#include <unistd.h>
 
+#include <cstdio>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 
 #include "nightcap/darwin/appkit.h"
@@ -86,6 +90,67 @@ TEST_F(DarwinCoreText, ReleasedDescriptorsLeaveNoObjectsBehind) {
 TEST_F(DarwinCoreText, AppKitFontWeightsAreCoreTextsScale) { EXPECT_EQ(call("_probe_weights"), 1); }
 
 TEST_F(DarwinCoreText, LinesLayOutRunsWithTheirFonts) { EXPECT_EQ(call("_probe_line"), 31); }
+
+// An app bringing a copy of an installed font whose family name starts with another letter.
+class DarwinCoreTextAppFonts : public DarwinCoreText {
+protected:
+    void Start(bool studio) {
+        std::string match(1024, '\0');
+        FILE* pipe = popen("fc-match -f '%{family[0]}|%{file}' sans-serif 2>/dev/null", "r");
+        ASSERT_NE(pipe, nullptr);
+        match.resize(fread(match.data(), 1, match.size(), pipe));
+        pclose(pipe);
+        const std::size_t bar = match.find('|');
+        if (bar == std::string::npos || bar == 0) GTEST_SKIP() << "no fc-match, or no fonts";
+        family_ = match.substr(0, bar);
+        std::ifstream in(match.substr(bar + 1), std::ios::binary);
+        std::string font{std::istreambuf_iterator<char>(in), {}};
+        const std::string from = Utf16(family_);
+        family_[0] = 'Q';
+        const std::string to = Utf16(family_);
+        for (std::size_t at = 0; (at = font.find(from, at)) != std::string::npos; at += to.size())
+            font.replace(at, from.size(), to);
+
+        root_ = std::filesystem::temp_directory_path() / ("nightcap-app-fonts-" + std::to_string(getpid()));
+        const std::filesystem::path contents = root_ / "Fake.app/Contents";
+        std::filesystem::create_directories(contents / "Resources/AppFonts");
+        std::ofstream(contents / "Resources/AppFonts/renamed.ttf", std::ios::binary) << font;
+        std::ofstream(contents / "Info.plist")
+            << "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>ATSApplicationFontsPath</key>"
+               "<string>AppFonts/</string></dict></plist>";
+        set_main_bundle_path((root_ / "Fake.app").string());
+        use_host_displays(studio);
+        DarwinCoreText::SetUp();
+    }
+    void SetUp() override {}
+    void TearDown() override {
+        use_host_displays(false);
+        set_main_bundle_path({});
+        std::error_code ignored;
+        if (!root_.empty()) std::filesystem::remove_all(root_, ignored);
+    }
+    int Faces() { return probe<int (*)(const char*)>(linker_, "_probe_family_faces")(family_.c_str()); }
+    static std::string Utf16(const std::string& ascii) {
+        std::string out;
+        for (const char c : ascii) out += '\0', out += c;
+        return out;
+    }
+
+    std::filesystem::path root_;
+    std::string family_;
+};
+
+TEST_F(DarwinCoreTextAppFonts, StudioFindsTheFontsItBrings) {
+    Start(true);
+    if (IsSkipped() || HasFatalFailure()) return;
+    EXPECT_EQ(Faces(), 0) << family_;
+}
+
+TEST_F(DarwinCoreTextAppFonts, ThePlayerKeepsToInstalledFonts) {
+    Start(false);
+    if (IsSkipped() || HasFatalFailure()) return;
+    EXPECT_NE(Faces(), 0) << family_;
+}
 
 #if NIGHTCAP_TEST_CG_DRAWS
 TEST_F(DarwinCoreText, GlyphsHaveOutlinesAndDrawIntoBitmaps) { EXPECT_EQ(call("_probe_glyph_draw"), 3); }

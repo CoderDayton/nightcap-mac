@@ -954,6 +954,27 @@ TestCase {
         mouseMove(window.contentItem, 0, 0)
     }
 
+    // Closing the launcher ends the updater it started.
+    function test_closing_asks_while_studio_installs() {
+        const fresh = createTemporaryObject(mainComponent, testCase)
+        harness.settle()
+        harness.installStudio()
+        verify(harness.backend.studio.installing)
+        try {
+            verify(!fresh.canReopen)
+            fresh.close()
+            verify(fresh.visible)
+            const ask = findChild(fresh, "updatingGuard")
+            verify(ask !== null)
+            tryVerify(() => ask.visible, 2000)
+            verify(ask.text.indexOf("Roblox Studio") >= 0, ask.text)
+            ask.close()
+        } finally {
+            harness.finishStudio()
+        }
+        tryVerify(() => !harness.backend.studio.installing, 5000)
+    }
+
     function test_unsaved_flags_hold_the_page() {
         const fflags = harness.backend.fflags
         let flagsPage = -1
@@ -969,6 +990,10 @@ TestCase {
         compare(window.page, flagsPage)
         window.show("home")
         compare(window.view, "")
+        const side = window.side
+        window.switchSide("studio")
+        compare(window.side, side)
+        compare(window.page, flagsPage)
         fflags.discard()
         verify(!fflags.dirty)
         window.goTo(0)

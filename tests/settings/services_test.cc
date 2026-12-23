@@ -40,6 +40,26 @@ TEST_F(ServicesTest, ClearingTheCacheSaysWhatItClearedOrWhyItCouldNot) {
     EXPECT_TRUE(fs::exists(cache().roblox_data / "keep.txt"));
 }
 
+TEST_F(ServicesTest, TheCacheStaysWhileStudioRuns) {
+    CachePaths paths = cache();
+    paths.studio_lock = scratch_.path() / "studio" / "instance.lock";
+    const fs::path asset = paths.roblox_data / "rbx-storage" / "a";
+    WriteFile(asset, "x");
+    fs::create_directories(paths.studio_lock.parent_path());
+    {
+        Result<instance::InstanceLock> studio = instance::InstanceLock::acquire(paths.studio_lock);
+        ASSERT_TRUE(studio.has_value());
+        const Result<CacheClear> busy = ClearCache(paths, std::nullopt);
+        ASSERT_TRUE(busy.has_value());
+        EXPECT_EQ(busy->status, CacheClearStatus::kInUse);
+        EXPECT_TRUE(fs::exists(asset));
+    }
+    const Result<CacheClear> cleared = ClearCache(paths, std::nullopt);
+    ASSERT_TRUE(cleared.has_value());
+    EXPECT_EQ(cleared->status, CacheClearStatus::kCleared);
+    EXPECT_FALSE(fs::exists(asset));
+}
+
 TEST_F(ServicesTest, WithoutAnInstanceDirNightcapIsNotRunningAndCannotRestart) {
     const RunningNightcap none(std::nullopt);
     EXPECT_FALSE(none.reachable());

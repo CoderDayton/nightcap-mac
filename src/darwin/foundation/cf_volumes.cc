@@ -109,14 +109,21 @@ Id create_bookmark_from_file(void*, Id url, Id* error) {
     Id path = url != nullptr ? msg(url, "path") : nullptr;
     const std::string name = path != nullptr ? utf8_of(path) : std::string();
     struct stat info{};
-    std::ifstream file(name, std::ios::binary);
-    if (!file || ::stat(name.c_str(), &info) != 0) {
+    std::ifstream file;
+    // Reading a directory throws, and opening a pipe waits for its writer.
+    const bool exists = ::stat(name.c_str(), &info) == 0;
+    if (exists && S_ISREG(info.st_mode)) file.open(name, std::ios::binary);
+    if (!exists || !file) {
         fail(error, kReadNoSuchFile, "The file doesn’t exist.");
         return nullptr;
     }
-    // Reading a directory throws.
+    // Qt asks about any file, however large; only an alias is read past its magic.
     std::string bytes;
-    if (S_ISREG(info.st_mode)) bytes.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    char magic[4] = {};
+    if (file.is_open() && file.read(magic, sizeof magic) && std::string_view(magic, sizeof magic) == "book") {
+        bytes.assign(magic, sizeof magic);
+        bytes.append(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    }
     if (!Bookmark(bytes).valid()) {
         fail(error, kReadCorruptFile, "The file isn’t an alias file.");
         return nullptr;

@@ -147,6 +147,18 @@ void Harness::offerRoblox(const QString& answer) {
     backend_->updates()->Assess(false);
 }
 
+void Harness::installStudio() {
+    const std::filesystem::path updater = scratch_.path() / "studio-updater";
+    const std::filesystem::path busy = scratch_.path() / "studio-installing";
+    test_support::WriteFile(busy, "");
+    test_support::WriteFile(updater, "#!/bin/sh\nwhile [ -e '" + busy.string() + "' ]; do sleep 0.05; done\n");
+    std::filesystem::permissions(updater, std::filesystem::perms::owner_all);
+    backend_->studio()->set_updater(updater);
+    backend_->studio()->install();
+}
+
+void Harness::finishStudio() { std::filesystem::remove(scratch_.path() / "studio-installing"); }
+
 void Setup::qmlEngineAvailable(QQmlEngine* engine) {
     engine->rootContext()->setContextProperty(QStringLiteral("harness"), new Harness(engine));
 }

@@ -24,6 +24,7 @@
 #include "nightcap/graphics/surface_commits.h"
 #include "nightcap/graphics/vulkan_device.h"
 #include "nightcap/graphics/vulkan_swapchain.h"
+#include "nightcap/graphics/window_looks.h"
 
 namespace nightcap::graphics {
 namespace {
@@ -34,6 +35,15 @@ DeviceCandidate Candidate(const char* name, VkPhysicalDeviceType type, bool usab
     candidate.type = type;
     candidate.usable = usable;
     return candidate;
+}
+
+TEST(WindowLooks, ATitleBarsTextReadsOnItsColor) {
+    const std::string dark = TitleBarScheme(0x1f1f23), light = TitleBarScheme(0xf2d06b);
+    EXPECT_NE(dark.find("\nactiveBackground=31,31,35\n"), std::string::npos) << dark;
+    EXPECT_NE(dark.find("\ninactiveBackground=31,31,35\n"), std::string::npos);
+    EXPECT_NE(dark.find("\nactiveForeground=252,252,252\n"), std::string::npos);
+    EXPECT_NE(light.find("\nactiveBackground=242,208,107\n"), std::string::npos) << light;
+    EXPECT_NE(light.find("\nactiveForeground=35,38,41\n"), std::string::npos);
 }
 
 TEST(PickDevice, PrefersDiscreteOverIntegratedOverCpu) {

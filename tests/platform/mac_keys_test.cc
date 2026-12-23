@@ -22,6 +22,7 @@ TEST(MacKeysTest, MapsScancodesToMacVirtualKeys) {
     EXPECT_EQ(MacKeyCode(SDL_SCANCODE_KP_9), 0x5CU);
     EXPECT_EQ(MacKeyCode(SDL_SCANCODE_UP), 0x7EU);
     EXPECT_EQ(MacKeyCode(SDL_SCANCODE_LGUI), 0x37U);
+    EXPECT_EQ(MacKeyCode(SDL_SCANCODE_NONUSBACKSLASH), 0x0AU);
     EXPECT_EQ(MacKeyCode(SDL_SCANCODE_PRINTSCREEN), kNoMacKey);
 }
 
@@ -33,6 +34,13 @@ TEST(MacKeysTest, CtrlVPastesOnlyIntoAFocusedTextBox) {
     EXPECT_FALSE(PastesIntoTextBox(SDL_SCANCODE_V, SDL_KMOD_LGUI, true));
     EXPECT_FALSE(PastesIntoTextBox(SDL_SCANCODE_V, SDL_KMOD_LCTRL | SDL_KMOD_LALT, true));
     EXPECT_FALSE(PastesIntoTextBox(SDL_SCANCODE_C, SDL_KMOD_LCTRL, true));
+}
+
+TEST(MacKeysTest, KeyLevelsAreWhatTheLayoutTypes) {
+    EXPECT_EQ(KeyLevelsOf(0x00), (std::array<std::uint32_t, 4>{'a', 'A', 0, 0}));
+    EXPECT_EQ(KeyLevelsOf(0x12), (std::array<std::uint32_t, 4>{'1', '!', 0, 0}));
+    for (const std::uint32_t key : {0x24u, 0x7Au, 0x37u, kNoMacKey})
+        EXPECT_EQ(KeyLevelsOf(key), (std::array<std::uint32_t, 4>{})) << key;
 }
 
 TEST(MacKeysTest, MapsModifiersToEventFlags) {

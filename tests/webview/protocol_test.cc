@@ -142,8 +142,8 @@ TEST(ProtocolTest, StartRequestCarriesTheFirstLoad) {
     EXPECT_EQ(
         bytes,
         "NIGHTCAP-WEBVIEW "
-        "5\n28\nhttps://www.roblox.com/login1\ns5\nTOKEN1\n11\n140\nRBXThemeOverride\tdark\t.roblox.com\t/\t0\t-10\n"
-        "1\n01\n01\n01\n0"s);
+        "6\n28\nhttps://www.roblox.com/login1\ns5\nTOKEN1\n11\n140\nRBXThemeOverride\tdark\t.roblox.com\t/\t0\t-10\n"
+        "1\n01\n01\n01\n01\n0"s);
     EXPECT_EQ(decode_start(bytes).value(), start);
     EXPECT_FALSE(encode_start({"https://example.org/", SignIn::kRetain}));
     EXPECT_FALSE(encode_start({"https://www.roblox.com/", SignIn::kSet, ""}));
@@ -161,6 +161,7 @@ TEST(ProtocolTest, StartRequestCarriesTheFirstLoad) {
                                 "/" + std::string(kMaxCookiePathBytes - 1, 'p'), true, 34560000}),
         true,
         std::string(kMaxApplicationNameBytes, 'r'),
+        true,
         true,
         true,
         true,
@@ -300,6 +301,7 @@ public:
     }
     Start start() {
         Start start{url(), static_cast<SignIn>(below(3)), {}, {}, below(2) == 0};
+        start.panel = below(2) == 0;
         if (start.sign_in == SignIn::kSet) start.sign_in_value = from("abcXYZ019_|", 1, 40);
         for (std::size_t n = below(kMaxPageCookies + 1); n > 0; --n) start.page_cookies.push_back(cookie());
         return start;

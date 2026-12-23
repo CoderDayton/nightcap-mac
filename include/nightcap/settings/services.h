@@ -24,6 +24,8 @@ namespace nightcap::settings {
 struct CachePaths {
     std::filesystem::path roblox_data;
     std::filesystem::path lock_file;
+    // Studio keeps its files in roblox_data too, without taking lock_file; empty to not look.
+    std::filesystem::path studio_lock = {};
 };
 
 enum class CacheClearStatus { kCleared, kInUse, kClearing };

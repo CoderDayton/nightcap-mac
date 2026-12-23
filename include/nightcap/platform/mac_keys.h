@@ -4,6 +4,7 @@
 #ifndef NIGHTCAP_PLATFORM_MAC_KEYS_H_
 #define NIGHTCAP_PLATFORM_MAC_KEYS_H_
 
+#include <array>
 #include <cstdint>
 #include <string>
 
@@ -14,6 +15,8 @@ namespace nightcap::platform {
 inline constexpr std::uint32_t kNoMacKey = 0xff;
 inline constexpr std::uint32_t kMacFlagCapsLock = 1u << 16, kMacFlagShift = 1u << 17, kMacFlagControl = 1u << 18,
                                kMacFlagOption = 1u << 19, kMacFlagCommand = 1u << 20;
+// IOKit's NX_DEVICERALTKEYMASK, which NSEvent's flags carry next to Option.
+inline constexpr std::uint32_t kMacFlagRightOption = 0x40;
 
 std::uint32_t MacKeyCode(std::uint32_t sdl_scancode);
 std::uint32_t MacModifierFlags(std::uint32_t sdl_keymod);
@@ -26,8 +29,16 @@ struct KeyCharacters {
     std::string ignoring_modifiers;
 };
 KeyCharacters KeyCharactersFor(std::uint32_t sdl_scancode, std::uint32_t sdl_keymod, bool text_input_active = false);
+// What a Mac key types alone, with Shift, with AltGr and with both; 0 for nothing.
+std::array<std::uint32_t, 4> KeyLevelsOf(std::uint32_t mac_key);
 // True when the key press should paste: Ctrl+V on the keyboard's own layout while a text box has focus.
 bool PastesIntoTextBox(std::uint32_t sdl_scancode, std::uint32_t sdl_keymod, bool text_box_focused);
+
+// Ctrl and Super trade places, so Ctrl+C arrives as Command+C; with Num Lock off the keypad moves the caret.
+std::uint32_t LinuxShortcutKeymod(std::uint32_t sdl_keymod);
+std::uint32_t LinuxShortcutScancode(std::uint32_t sdl_scancode, std::uint32_t sdl_keymod);
+// The character AppKit gives a key KeyText has none for (Return, Backspace, arrows, F-keys, the keypad); 0 for others.
+std::uint32_t MacKeyCharacter(std::uint32_t sdl_scancode, std::uint32_t sdl_keymod);
 
 }
 

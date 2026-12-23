@@ -9,8 +9,12 @@
 #include "darwin/graphics/metal.h"
 #endif
 
+#include <unistd.h>
+
 #include <chrono>
 #include <ctime>
+#include <filesystem>
+#include <fstream>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -107,9 +111,22 @@ TEST_F(DarwinAppKit, SystemColorsConvertToRgb) { EXPECT_EQ(call("_probe_system_c
 TEST_F(DarwinAppKit, HitTestFindsTheTopmostVisibleView) { EXPECT_EQ(call("_probe_hit_test"), 1); }
 TEST_F(DarwinAppKit, DocumentWindowsKeepTheirState) { EXPECT_EQ(call("_probe_window_state"), 1); }
 TEST_F(DarwinAppKit, ModalSessionsStopWithTheirCode) { EXPECT_EQ(call("_probe_modal_session"), 1); }
+TEST_F(DarwinAppKit, StudioDialogsSleepUntilSomethingHappens) {
+    use_host_displays(true);
+    EXPECT_EQ(call("_probe_dialog_waits"), 20);
+    use_host_displays(false);
+}
+TEST_F(DarwinAppKit, ThePlayerNeverWaitsForAnEvent) { EXPECT_EQ(call("_probe_dialog_waits"), 0); }
 TEST_F(DarwinAppKit, SheetsCallTheirHandlerOnEnd) { EXPECT_EQ(call("_probe_sheet"), 1); }
 TEST_F(DarwinAppKit, DragSessionsEndOnTheMainQueue) { EXPECT_EQ(call("_probe_drag_session"), 1); }
 TEST_F(DarwinAppKit, VisibleRectIsClippedByAncestors) { EXPECT_EQ(call("_probe_visible_rect"), 1); }
+TEST_F(DarwinAppKit, StudioMeasuresAFlippedRectFromItsFarEdge) {
+    use_host_displays(true);
+    EXPECT_EQ(call("_probe_flipped_rect"), 40);
+    EXPECT_EQ(call("_probe_flipped_visible_height"), 100);
+    use_host_displays(false);
+}
+TEST_F(DarwinAppKit, ThePlayersFlippedRectsMoveByTheirOrigin) { EXPECT_EQ(call("_probe_flipped_rect"), 80); }
 TEST_F(DarwinAppKit, ColorsConvertBetweenModels) { EXPECT_EQ(call("_probe_color_conversion"), 1); }
 TEST_F(DarwinAppKit, SystemColorsOutliveTheirPool) { EXPECT_EQ(call("_probe_shared_system_colors"), 1); }
 TEST_F(DarwinAppKit, NamedPasteboardsStayPrivate) { EXPECT_EQ(call("_probe_private_pasteboard"), 1); }
@@ -385,6 +402,26 @@ TEST_F(DarwinAppKit, ScrollEventsCarryTheirDelta) {
     EXPECT_EQ(call("_probe_precise_scrolls"), 0);
 }
 
+// Qt counts any scroll that isn't precise as a whole wheel notch, and a precise pixel as a sixtieth of one.
+TEST_F(DarwinAppKit, StudioScrollsAsFarAsTheFingersOrTheWheelMoved) {
+    const auto scroll = [this](float notches, int times) {
+        const int before = call("_probe_scroll_total"), precise = call("_probe_precise_scrolls");
+        appkit::RawEvent event;
+        event.kind = appkit::EventKind::kScroll;
+        event.x = event.y = 5;
+        event.dy = static_cast<double>(notches);
+        for (int i = 0; i < times; ++i) deliver(event);
+        return std::pair{call("_probe_scroll_total") - before, call("_probe_precise_scrolls") - precise};
+    };
+    use_host_displays(true);
+    EXPECT_EQ(scroll(1, 3), (std::pair{6, 0})) << "a plain wheel";
+    EXPECT_EQ(scroll(0.125F, 8), (std::pair{60, 8})) << "a notch in eight parts";
+    EXPECT_EQ(scroll(-0.0301F, 100), (std::pair{-30, 30})) << "a slow touchpad, 0.3 pixels at a time";
+    EXPECT_EQ(scroll(-2, 1), (std::pair{-20, 1})) << "whole numbers in the middle of a touch";
+    use_host_displays(false);
+    EXPECT_EQ(scroll(0.5F, 4), (std::pair{4, 0})) << "the Player";
+}
+
 TEST_F(DarwinAppKit, CapturedMotionKeepsThePointerWhereTheCaptureBegan) {
     appkit::RawEvent moved;
     moved.kind = appkit::EventKind::kMouseMoved;
@@ -501,6 +538,61 @@ TEST_F(DarwinAppKitPopups, AClearLayerMakesItsPopupClearButNotAWindow) {
         set_opaque(layer, 1);
         EXPECT_TRUE(ak::layer_window_opaque(static_cast<fnd::Id>(layer)));
     }
+}
+TEST_F(DarwinAppKitPopups, TitleBarsTakeTheWindowsColor) {
+    const auto open = probe<int (*)(int)>(linker_, "_probe_open_colored_dialog");
+    EXPECT_EQ(backend()->looks(open(1)).title_bar, 0x3366ffu);
+    const int window = open(0);
+    EXPECT_EQ(backend()->looks(window).title_bar, 0x3366ffu);
+    call("_probe_recolor_dialog");
+    EXPECT_EQ(backend()->looks(window).title_bar, 0xffffffu);
+    use_host_displays(false);
+    EXPECT_EQ(backend()->looks(open(1)).title_bar, std::nullopt);
+}
+TEST_F(DarwinAppKitPopups, OnlyAMenuThatFillsItsEdgesGetsAShadow) {
+    const auto open = probe<int (*)(int)>(linker_, "_probe_open_shadowed_menu");
+    const auto draw = probe<int (*)(int)>(linker_, "_probe_draw_looks");
+    const auto shadow_after = [&](int window, std::uint32_t edge) {
+        call("_probe_pump");
+        EXPECT_EQ(draw(1), 1);
+        const std::optional<ak::FocusTarget> target = ak::focus_target();
+        if (target) {
+            std::fill_n(target->pixels, target->width * target->height, 0xff202020u);
+            target->pixels[0] = 0;
+            std::fill_n(target->pixels + target->width / 4, target->width / 2, edge);
+        }
+        draw(0);
+        call("_probe_pump");
+        return backend()->looks(window).shadow;
+    };
+    const int clear = open(0);
+    EXPECT_FALSE(shadow_after(clear, 0));
+    EXPECT_TRUE(shadow_after(clear, 0xff202020u)) << "rounded corners are clear, the edges are not";
+    EXPECT_FALSE(shadow_after(clear, 0x40000000u));
+    const int again = call("_probe_reopen_looks");
+    EXPECT_NE(again, clear);
+    EXPECT_TRUE(shadow_after(again, 0xff202020u));
+    const int solid = open(1);
+    EXPECT_TRUE(shadow_after(solid, 0xff202020u));
+    const auto fade = probe<int (*)(int)>(linker_, "_probe_fade_looks");
+    fade(50);
+    EXPECT_FALSE(backend()->looks(solid).shadow);
+    fade(100);
+    EXPECT_TRUE(backend()->looks(solid).shadow);
+    use_host_displays(false);
+    EXPECT_FALSE(shadow_after(open(1), 0xff202020u));
+}
+TEST_F(DarwinAppKitPopups, AFadeReachesTheWindowAndTheNextOneItIsShownIn) {
+    const int first = probe<int (*)(int)>(linker_, "_probe_open_shadowed_menu")(1);
+    const auto fade = probe<int (*)(int)>(linker_, "_probe_fade_looks");
+    EXPECT_EQ(fade(25), 100);
+    EXPECT_EQ(backend()->looks(first).opacity, 0.25);
+    EXPECT_EQ(backend()->looks(call("_probe_reopen_looks")).opacity, 0.25);
+    use_host_displays(false);
+    const int players = probe<int (*)(int)>(linker_, "_probe_open_shadowed_menu")(1);
+    fade(150);
+    EXPECT_EQ(fade(25), 150);
+    EXPECT_EQ(backend()->looks(players).opacity, 1);
 }
 TEST_F(DarwinAppKitPopups, AMenuShownAgainIsAFreshPopup) {
     const int first = call("_probe_open_menu");
@@ -1306,6 +1398,161 @@ TEST_F(DarwinAppKit, ACopyWithoutTextSurvivesAClipboardManager) {
     host<std::int32_t (*)(void*)>(services, "_PasteboardClear")(board);
 }
 
+class DarwinAppKitDrags : public DarwinAppKit {
+protected:
+    void SetUp() override {
+        DarwinAppKit::SetUp();
+        use_host_displays(true);
+    }
+    void TearDown() override {
+        call("_probe_close_popups");
+        use_host_displays(false);
+    }
+    void open(bool as_session) { probe<int (*)(int)>(linker_, "_probe_drag_views")(as_session ? 1 : 0); }
+    void answer(int operation) { probe<int (*)(int)>(linker_, "_probe_drop_answer")(operation); }
+    std::string log() { return probe<const char* (*)()>(linker_, "_probe_drag_log")(); }
+    void queue(appkit::EventKind kind, double x, double y) {
+        appkit::RawEvent event;
+        event.kind = kind;
+        event.window = window_;
+        event.x = x, event.y = y;
+        backend()->inject(std::move(event));
+    }
+    void send(appkit::EventKind kind, double x, double y) {
+        queue(kind, x, y);
+        call("_probe_pump");
+    }
+    void press_escape() {
+        appkit::RawEvent event;
+        event.kind = appkit::EventKind::kKeyDown;
+        event.key = 53;
+        deliver(event);
+    }
+};
+
+TEST_F(DarwinAppKitDrags, ADragThatArrivesAllAtOnceIsDroppedOnTheViewUnderIt) {
+    using enum appkit::EventKind;
+    open(false);
+    queue(kMouseDown, 50, 150);
+    queue(kMouseDragged, 100, 150);
+    queue(kMouseDragged, 300, 150);
+    queue(kMouseDragged, 310, 140);
+    queue(kMouseUp, 320, 130);
+    call("_probe_pump");
+    EXPECT_EQ(log(), "EUPC1r");
+    EXPECT_EQ(call("_probe_drop_x"), 320);
+    EXPECT_EQ(call("_probe_drop_y"), 170);
+    EXPECT_EQ(call("_probe_drop_mask"), 17);
+    EXPECT_EQ(backend()->cursor_shape(), 0);
+}
+
+TEST_F(DarwinAppKitDrags, TheCursorShowsThePictureAndWhereItCannotDrop) {
+    using enum appkit::EventKind;
+    open(true);
+    send(kMouseDown, 50, 150);
+    EXPECT_EQ(log(), "b");
+    ASSERT_EQ(backend()->cursor_shape(), 3);
+    const appkit::HeadlessBackend::CursorPicture shown = backend()->cursor_picture();
+    EXPECT_EQ(shown.width, 13);
+    EXPECT_EQ(shown.height, 20);
+    EXPECT_EQ(shown.hot_x, 1);
+    EXPECT_EQ(shown.hot_y, 1);
+    ASSERT_EQ(shown.rgba.size(), std::size_t{13 * 20 * 4});
+    EXPECT_EQ(std::vector(shown.rgba.begin(), shown.rgba.begin() + 4), (std::vector<unsigned char>{255, 0, 0, 255}));
+    const auto tip = shown.rgba.begin() + (13 + 1) * 4;
+    EXPECT_EQ(std::vector(tip, tip + 4), (std::vector<unsigned char>{0, 0, 0, 255}));
+
+    send(kMouseDragged, 60, 150);
+    EXPECT_EQ(backend()->cursor_shape(), 9);
+    send(kMouseDragged, 300, 150);
+    EXPECT_EQ(backend()->cursor_shape(), 3);
+    answer(0);
+    send(kMouseDragged, 310, 150);
+    EXPECT_EQ(backend()->cursor_shape(), 9);
+    send(kMouseUp, 310, 150);
+    EXPECT_EQ(log(), "bEUX0") << "a refused drop";
+    EXPECT_EQ(backend()->cursor_shape(), 0);
+}
+
+TEST_F(DarwinAppKitDrags, EscapeCancelsUntilTheButtonIsUp) {
+    using enum appkit::EventKind;
+    open(true);
+    send(kMouseDown, 50, 150);
+    send(kMouseDragged, 300, 150);
+    press_escape();
+    EXPECT_EQ(log(), "bEX0");
+    EXPECT_EQ(backend()->cursor_shape(), 0);
+    send(kMouseDragged, 310, 150);
+    EXPECT_EQ(log(), "bEX0");
+    send(kMouseUp, 310, 150);
+    EXPECT_EQ(log(), "bEX0u");
+}
+
+TEST_F(DarwinAppKitDrags, AMoveWithNoButtonDownEndsTheDrag) {
+    using enum appkit::EventKind;
+    open(true);
+    send(kMouseDown, 50, 150);
+    send(kMouseDragged, 300, 150);
+    send(kMouseMoved, 310, 150);
+    EXPECT_EQ(log(), "bEX0");
+}
+
+// The window that was pressed gets the pointer's events until the release, also over a popup.
+TEST_F(DarwinAppKitDrags, APopupOnTopTakesTheDrop) {
+    using enum appkit::EventKind;
+    open(true);
+    call("_probe_drop_menu");
+    send(kMouseDown, 150, 200);
+    send(kMouseDragged, 50, 60);
+    send(kMouseUp, 50, 60);
+    EXPECT_EQ(log(), "bEUPC1");
+    EXPECT_EQ(call("_probe_drop_x"), 30);
+    EXPECT_EQ(call("_probe_drop_y"), 40);
+}
+
+TEST_F(DarwinAppKitDrags, FilesFromAnotherAppAreDroppedAsLinks) {
+    const loader::HostLibrary services = make_applicationservices();
+    open(false);
+    appkit::RawEvent drop;
+    drop.kind = appkit::EventKind::kDrop;
+    drop.x = 300, drop.y = 150;
+    drop.files = {"/tmp/a b.rbxl", "/tmp/tree.fbx"};
+    deliver(drop);
+    EXPECT_EQ(log(), "EPC");
+    EXPECT_EQ(call("_probe_drop_mask"), 1);
+
+    void* name = probe<void* (*)()>(linker_, "_probe_drop_board_name")();
+    ASSERT_NE(name, nullptr);
+    void* board = nullptr;
+    ASSERT_EQ(host<std::int32_t (*)(void*, void**)>(services, "_PasteboardCreate")(name, &board), 0);
+    unsigned long items = 0;
+    EXPECT_EQ(host<std::int32_t (*)(void*, unsigned long*)>(services, "_PasteboardGetItemCount")(board, &items), 0);
+    EXPECT_EQ(items, 2U);
+    void* first = nullptr;
+    ASSERT_EQ(host<std::int32_t (*)(void*, long, void**)>(services, "_PasteboardGetItemIdentifier")(board, 1, &first),
+              0);
+    const auto type = objc::send<objc::Id>(reinterpret_cast<objc::Id>(objc::class_named("NSString")),
+                                           objc::sel_register("stringWithUTF8String:"), "public.file-url");
+    objc::Id data = nullptr;
+    ASSERT_EQ(host<std::int32_t (*)(void*, void*, objc::Id, objc::Id*)>(services, "_PasteboardCopyItemFlavorData")(
+                  board, first, type, &data),
+              0);
+    const auto size = objc::send<std::uint64_t>(data, objc::sel_register("length"));
+    const auto* bytes = objc::send<const char*>(data, objc::sel_register("bytes"));
+    EXPECT_EQ(std::string(bytes, size), "file:///tmp/a%20b.rbxl");
+}
+
+TEST_F(DarwinAppKitDrags, ThePlayersDragsReturnAtOnceAndLeaveItTheRelease) {
+    using enum appkit::EventKind;
+    use_host_displays(false);
+    open(false);
+    queue(kMouseDown, 50, 150);
+    queue(kMouseDragged, 300, 150);
+    queue(kMouseUp, 300, 150);
+    call("_probe_pump");
+    EXPECT_EQ(log(), "rdu");
+}
+
 TEST_F(DarwinAppKit, PrintInfoHandsOutPrintCoreObjects) {
     const loader::HostLibrary services = make_applicationservices();
     const auto session_error = host<std::int32_t (*)(void*)>(services, "_PMSessionError");
@@ -1378,6 +1625,114 @@ TEST_F(DarwinAppKitAlert, ASheetAnswersOnTheMainThreadAfterBeginReturns) {
     EXPECT_EQ(answer, 1001);
     ASSERT_EQ(asked().size(), 1U);
     EXPECT_EQ(asked()[0].buttons, (std::vector<std::string>{"Continue", "Cancel"}));
+}
+
+class DarwinAppKitFilePanel : public DarwinAppKit {
+protected:
+    void SetUp() override {
+        DarwinAppKit::SetUp();
+        use_host_displays(true);
+        folder_ = std::filesystem::path(::testing::TempDir()) / ("nightcap-panel-" + std::to_string(::getpid()));
+        std::filesystem::create_directories(folder_);
+        backend()->file_picker = [this](const appkit::FilePanel& panel, appkit::FilesPicked picked) {
+            asked_.push_back(panel);
+            const std::size_t turn = asked_.size() - 1;
+            if (turn < answers_.size()) return picked(answers_[turn]);
+            waiting_ = std::move(picked);
+        };
+    }
+    void TearDown() override {
+        backend()->file_picker = nullptr;
+        use_host_displays(false);
+        std::filesystem::remove_all(folder_);
+    }
+
+    int save(int sheet) {
+        return probe<int (*)(const char*, int)>(linker_, "_probe_save_panel")(folder_.c_str(), sheet);
+    }
+    int answer() {
+        int code = -1;
+        for (int i = 0; i < 25 && code == -1; ++i) code = call("_probe_save_panel_answer");
+        return code;
+    }
+    std::string saved() { return probe<const char* (*)()>(linker_, "_probe_save_panel_path")(); }
+
+    std::filesystem::path folder_;
+    std::vector<appkit::FilePanel> asked_;
+    std::vector<std::vector<std::string>> answers_;
+    appkit::FilesPicked waiting_;
+};
+
+TEST_F(DarwinAppKitFilePanel, AnOpenPanelReturnsEveryFilePicked) {
+    answers_ = {{"/tmp/a b.fbx", "/tmp/c.obj"}};
+    const auto open = probe<int (*)(int)>(linker_, "_probe_open_panel");
+    const auto path = probe<const char* (*)(int)>(linker_, "_probe_open_panel_path");
+    EXPECT_EQ(open(0), 1);
+    EXPECT_STREQ(path(0), "/tmp/a b.fbx");
+    EXPECT_STREQ(path(1), "/tmp/c.obj");
+    ASSERT_EQ(asked_.size(), 1U);
+    EXPECT_EQ(asked_[0].kind, appkit::FilePanel::Kind::kOpen);
+    EXPECT_TRUE(asked_[0].many);
+    EXPECT_NE(asked_[0].window, 0);
+    EXPECT_EQ(asked_[0].title, "Import");
+    EXPECT_EQ(asked_[0].accept, "Import");
+    EXPECT_EQ(asked_[0].extensions, (std::vector<std::string>{"fbx", "obj"}));
+}
+
+TEST_F(DarwinAppKitFilePanel, AnOpenPanelForFoldersOnlyAsksForAFolder) {
+    answers_ = {{}};
+    EXPECT_EQ(probe<int (*)(int)>(linker_, "_probe_open_panel")(1), 0) << "cancelled";
+    ASSERT_EQ(asked_.size(), 1U);
+    EXPECT_EQ(asked_[0].kind, appkit::FilePanel::Kind::kFolder);
+}
+
+TEST_F(DarwinAppKitFilePanel, ASavePanelAnswersAfterBeginReturns) {
+    for (const int sheet : {0, 1}) {
+        asked_.clear();
+        answers_ = {{(folder_ / "Mine").string()}};
+        EXPECT_EQ(save(sheet), -1);
+        EXPECT_EQ(call("_probe_save_panel_visible"), 1);
+        EXPECT_EQ(answer(), 1);
+        EXPECT_EQ(call("_probe_save_panel_visible"), 0);
+        EXPECT_EQ(saved(), (folder_ / "Mine.rbxl").string());
+        ASSERT_EQ(asked_.size(), 1U);
+        EXPECT_EQ(asked_[0].kind, appkit::FilePanel::Kind::kSave);
+        EXPECT_EQ(asked_[0].folder, folder_.string());
+        EXPECT_EQ(asked_[0].name, "Place");
+    }
+}
+
+TEST_F(DarwinAppKitFilePanel, ASaveAsksAgainBeforeReplacingAFileTheUserDidNotName) {
+    const std::filesystem::path taken = folder_ / "Mine.rbxl";
+    std::ofstream(taken) << "place";
+    answers_ = {{(folder_ / "Mine").string()}, {}};
+    save(0);
+    EXPECT_EQ(answer(), 0);
+    ASSERT_EQ(asked_.size(), 2U);
+    EXPECT_EQ(asked_[1].name, "Mine.rbxl");
+
+    asked_.clear();
+    answers_ = {{(folder_ / "Mine").string()}, {taken.string()}};
+    save(0);
+    EXPECT_EQ(answer(), 1);
+    EXPECT_EQ(saved(), taken.string());
+}
+
+TEST_F(DarwinAppKitFilePanel, AClosedPanelDropsALateAnswer) {
+    save(0);
+    ASSERT_TRUE(waiting_);
+    probe<void (*)()>(linker_, "_probe_save_panel_close")();
+    EXPECT_EQ(call("_probe_save_panel_visible"), 0);
+    waiting_({(folder_ / "Late.rbxl").string()});
+    EXPECT_EQ(answer(), -1);
+}
+
+TEST_F(DarwinAppKitFilePanel, ThePlayersPanelsAreCancelledUnasked) {
+    use_host_displays(false);
+    EXPECT_EQ(probe<int (*)(int)>(linker_, "_probe_open_panel")(0), 0);
+    EXPECT_EQ(save(0), 0);
+    EXPECT_EQ(save(1), -1) << "a sheet never answers";
+    EXPECT_TRUE(asked_.empty());
 }
 
 }  // namespace

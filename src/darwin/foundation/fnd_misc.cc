@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "fnd_string.h"
+#include "nightcap/darwin/coregraphics.h"
 
 namespace nightcap::darwin::fnd {
 
@@ -414,7 +415,8 @@ void save_defaults() {
     if (!bytes) return;
     std::error_code ignored;
     std::filesystem::create_directories(std::filesystem::path(g_defaults_file).parent_path(), ignored);
-    const std::string temp = g_defaults_file + ".tmp";
+    // Two Studios can save at once.
+    const std::string temp = g_defaults_file + (host_displays() ? "." + std::to_string(::getpid()) : "") + ".tmp";
     const int fd = ::open(temp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
     if (fd < 0) return;
     const bool written = ::write(fd, bytes->data(), bytes->size()) == static_cast<ssize_t>(bytes->size());

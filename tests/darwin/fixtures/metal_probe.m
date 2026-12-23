@@ -630,6 +630,21 @@ void probe_panel_remove(void) {
     pump_events();
 }
 
+// The view in a second window, and the window it was made in closed, as when Studio undocks a panel.
+void probe_layer_change_window(void) {
+    NSWindow* next = [[NSWindow alloc] initWithContentRect:(NSRect) { {200, 200}, {640, 360} }
+                                                 styleMask:15
+                                                   backing:2
+                                                     defer:NO];
+    id view = [g_window contentView];
+    [g_window setContentView:nil];
+    [next setContentView:view];
+    [next makeKeyAndOrderFront:nil];
+    [g_window close];
+    g_window = next;
+    pump_events();
+}
+
 // A drawable taken before its window closes can still be presented without
 // harm, and the layer gives no more.
 int probe_layer_close(void) {

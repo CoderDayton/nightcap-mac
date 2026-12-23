@@ -3,11 +3,18 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <string>
+
 #include "darwin/foundation/fnd.h"
 #include "nightcap/darwin/carbon.h"
+#include "nightcap/darwin/coregraphics.h"
 #include "nightcap/darwin/coreservices.h"
 #include "nightcap/darwin/foundation.h"
 #include "probe_image.h"
+#include "support/scratch.h"
 
 namespace nightcap::darwin {
 namespace {
@@ -86,6 +93,19 @@ TEST_F(DarwinCoreServices, KeyTranslateTypesUsAnsiCharacters) {
     EXPECT_EQ(call("_probe_translate_return"), '\r');
     EXPECT_EQ(call("_probe_translate_arrow_up"), 0x1e);
     EXPECT_EQ(call("_probe_translate_function_key_types_nothing"), 1);
+}
+
+// Qt matches a shortcut by the character its key has in the layout, so a key without one never triggers it.
+TEST_F(DarwinCoreServices, StudiosLayoutHasNavigationFunctionAndKeypadKeys) {
+    use_host_displays(true);
+    const auto translate = probe<int (*)(int)>(linker_, "_probe_translate_key");
+    EXPECT_EQ(translate(96), 0x10) << "F5";
+    EXPECT_EQ(translate(115), 0x01) << "Home";
+    EXPECT_EQ(translate(121), 0x0c) << "Page Down";
+    EXPECT_EQ(translate(76), 0x03) << "keypad Enter";
+    EXPECT_EQ(translate(89), '7');
+    EXPECT_EQ(translate(92), '9');
+    use_host_displays(false);
 }
 
 TEST_F(DarwinCoreServices, KeyTranslateChecksItsArguments) {
@@ -174,6 +194,46 @@ TEST_F(DarwinCoreServices, AFolderIsNoAliasFile) {
     void* error = nullptr;
     EXPECT_EQ(create(nullptr, url, &error), nullptr);
     EXPECT_NE(error, nullptr);
+}
+
+// Bytes this process has read so far.
+std::uint64_t bytes_read() {
+    std::ifstream io("/proc/self/io");
+    std::string name;
+    std::uint64_t count = 0;
+    while (io >> name >> count) {
+        if (name == "rchar:") return count;
+    }
+    return 0;
+}
+
+TEST_F(DarwinCoreServices, OnlyAnAliasFileIsReadWhole) {
+    const auto create =
+        host<void* (*)(void*, void*, void**)>(make_corefoundation(), "_CFURLCreateBookmarkDataFromFile");
+    const test_support::ScratchDir scratch;
+    const auto bookmark = [&](const std::filesystem::path& file) {
+        void* error = nullptr;
+        void* data = create(
+            nullptr, fnd::cmsg(objc::class_named("NSURL"), "fileURLWithPath:", fnd::string_utf8(file.c_str())), &error);
+        EXPECT_EQ(data == nullptr, error != nullptr);
+        return static_cast<fnd::Id>(data);
+    };
+
+    std::string alias("book\0\0\0\0\0\0\0\0\x10\0\0\0", 16);
+    alias.append(100, 'x');
+    test_support::WriteFile(scratch.path() / "alias", alias);
+    const fnd::Id data = bookmark(scratch.path() / "alias");
+    ASSERT_NE(data, nullptr);
+    EXPECT_EQ(fnd::data_view(data), alias);
+    test_support::WriteFile(scratch.path() / "short", "boo");
+    EXPECT_EQ(bookmark(scratch.path() / "short"), nullptr);
+
+    const std::filesystem::path large = scratch.path() / "large";
+    test_support::WriteFile(large, "x");
+    std::filesystem::resize_file(large, 32u << 20);
+    const std::uint64_t before = bytes_read();
+    EXPECT_EQ(bookmark(large), nullptr);
+    EXPECT_LT(bytes_read() - before, 1u << 20);
 }
 
 TEST_F(DarwinCoreServices, LaunchServicesAndIconsFindNothing) {

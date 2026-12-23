@@ -121,6 +121,8 @@ const std::vector<FaceInfo>& catalogue() {
     static const std::vector<FaceInfo> faces = [] {
         std::vector<FaceInfo> out;
         if (!FcInit()) return out;
+        if (const std::string folder = app_fonts_folder(); !folder.empty())
+            FcConfigAppFontAddDir(nullptr, reinterpret_cast<const FcChar8*>(folder.c_str()));
         FcPattern* all = FcPatternCreate();
         FcObjectSet* objects =
             FcObjectSetBuild(FC_FAMILY, FC_FAMILYLANG, FC_STYLE, FC_POSTSCRIPT_NAME, FC_FULLNAME, FC_FILE, FC_INDEX,

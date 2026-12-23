@@ -9,6 +9,7 @@
 
 #include <filesystem>
 #include <optional>
+#include <utility>
 
 #include "bridge/updater_job.h"
 #include "bridge/worker.h"
@@ -48,6 +49,7 @@ public:
     QString installError() const { return install_error_; }
     bool starting() const;
     QString launchError() const;
+    void set_updater(std::filesystem::path updater) { updater_ = std::move(updater); }
 
     Q_INVOKABLE void load();
     Q_INVOKABLE void install();

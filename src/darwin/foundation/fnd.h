@@ -14,6 +14,7 @@
 #include <type_traits>
 #include <vector>
 
+#include "nightcap/darwin/foundation.h"
 #include "objc/objc_runtime.h"
 
 namespace nightcap::darwin::fnd {
@@ -251,6 +252,7 @@ std::string current_locale_identifier();
 const LocaleFacts& locale_facts(const std::string& identifier);
 // An autoreleased NSError with its description.
 Id make_nserror(const char* domain, std::int64_t code, const std::string& text);
+FileHandler file_handler();
 // The main bundle, then each framework inside it; never freed.
 Id known_bundles();
 Id user_defaults_object(Id key);

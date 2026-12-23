@@ -1,0 +1,54 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <set>
+
+#include "appkit/ak.h"
+#include "nightcap/webview/panel_display.h"
+
+namespace nightcap::darwin::webkit {
+
+// A web view whose page shows inside its own window: the browser helper paints into a private display, and the view's
+// events go there. Main thread only.
+class Panel final : public ak::Overlay {
+public:
+    // Gives WKWebView its event methods the first time, so an app without panels keeps the plain class.
+    static Result<std::unique_ptr<Panel>> open(fnd::Id view);
+    ~Panel() override;
+
+    UniqueFd take_client() { return display_->take_client(); }
+    int wake_fd() const { return display_->wake_fd(); }
+    void dispatch() { display_->dispatch(); }
+
+    void placed(std::optional<ak::Size> size, double scale) override;
+    void paint(std::uint32_t* pixels, int width, int height, int x, int y, graphics::Box box) override;
+    void pointer_left() override;
+    void keys_left() override { focus(false); }
+
+    void focus(bool focused);
+    void mouse(fnd::Id event, std::uint32_t button, bool down);
+    void move(fnd::Id event);
+    void scroll(fnd::Id event);
+    void key(fnd::Id event, bool down);
+    void modifier_key(fnd::Id event);
+    void paste();
+
+private:
+    explicit Panel(fnd::Id view) : view_(view) {}
+    void follow_modifiers(fnd::Id event);
+    void show_cursor(std::uint32_t shape);
+
+    fnd::Id view_;
+    std::unique_ptr<webview::PanelDisplay> display_;
+    std::set<std::uint32_t> modifier_keys_;
+    std::uint32_t held_ = 0, locked_ = 0;
+    std::uint32_t cursor_ = 1;
+    bool pointer_inside_ = false;
+};
+
+}  // namespace nightcap::darwin::webkit

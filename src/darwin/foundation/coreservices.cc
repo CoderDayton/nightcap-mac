@@ -20,6 +20,7 @@
 
 #include "fnd.h"
 #include "appkit/keyboard.h"
+#include "nightcap/darwin/coregraphics.h"
 #include "registry.h"
 #include "uti.h"
 
@@ -147,6 +148,39 @@ constexpr std::uint32_t kControlState = 0x10;
 constexpr std::int32_t kParamError = -50;
 constexpr std::int32_t kBufferTooSmall = -25340;
 
+// Keys past the table: navigation, F-keys (all 0x10) and the keypad, as a Mac layout gives them. Qt matches their
+// shortcuts by these; the Player has always had none.
+char16_t far_key_character(std::uint16_t key) {
+    switch (key) {
+    case 115: return 0x01;
+    case 119: return 0x04;
+    case 116: return 0x0b;
+    case 121: return 0x0c;
+    case 96:
+    case 97:
+    case 98:
+    case 99:
+    case 100:
+    case 101:
+    case 103:
+    case 109:
+    case 111:
+    case 118:
+    case 120:
+    case 122: return 0x10;
+    case 65: return u'.';
+    case 67: return u'*';
+    case 69: return u'+';
+    case 75: return u'/';
+    case 76: return 0x03;
+    case 78: return u'-';
+    case 81: return u'=';
+    case 91: return u'8';
+    case 92: return u'9';
+    default: return key >= 82 && key <= 89 ? static_cast<char16_t>(u'0' + (key - 82)) : u'\0';
+    }
+}
+
 char16_t key_character(std::uint16_t key, std::uint32_t modifiers) {
     switch (key) {
     case 51: return 0x08;
@@ -158,7 +192,7 @@ char16_t key_character(std::uint16_t key, std::uint32_t modifiers) {
     case 126: return 0x1e;
     default: break;
     }
-    if (key >= kTableSize) return 0;
+    if (key >= kTableSize) return host_displays() ? far_key_character(key) : u'\0';
     char c = (modifiers & kShiftState) != 0 ? kShifted[key] : kBase[key];
     const bool letter = kBase[key] >= 'a' && kBase[key] <= 'z';
     if (letter && (modifiers & kAlphaLockState) != 0)

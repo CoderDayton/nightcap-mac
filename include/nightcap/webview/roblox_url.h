@@ -37,6 +37,8 @@ PageAccess classify_navigation(std::string_view uri);
 bool is_launch_link(std::string_view uri);
 // Where Roblox's sign-in page sends Studio's login code; Studio reads it in its navigation delegate.
 bool is_studio_auth_link(std::string_view uri);
+// Where Studio's own pages send it messages; Studio reads them in its navigation delegate and nothing answers there.
+bool is_studio_message(std::string_view uri);
 // The roblox://experiences/start deeplink for a launch link, which the running client joins
 // without relaunching. Returns roblox:// links unchanged, and nothing for a join it can't express.
 std::optional<std::string> in_app_join_link(std::string_view uri);

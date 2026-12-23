@@ -43,6 +43,9 @@ public:
     Q_INVOKABLE void failNightcapCheck();
     // Roblox installed as 0.748.0.1, assessed as `answer`; an empty answer takes both away again.
     Q_INVOKABLE void offerRoblox(const QString& answer);
+    // A stand-in updater installs Studio until finishStudio.
+    Q_INVOKABLE void installStudio();
+    Q_INVOKABLE void finishStudio();
 
 signals:
     void warningsChanged();

@@ -1,0 +1,260 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "webkit/panel.h"
+
+#include <linux/input-event-codes.h>
+
+#include <cmath>
+#include <unordered_map>
+#include <utility>
+
+#include "nightcap/platform/mac_keys.h"
+#include "nightcap/webview/panel_keys.h"
+
+namespace nightcap::darwin::webkit {
+namespace {
+
+using namespace fnd;
+
+constexpr webview::PanelSize kUnplaced{800, 600, 1};
+constexpr std::uint32_t kArrow = 1;
+
+std::unordered_map<Id, Panel*> g_panels;
+
+Panel* panel_of(Id view) {
+    const auto found = g_panels.find(view);
+    return found != g_panels.end() ? found->second : nullptr;
+}
+
+// What NSView does, for a web view that isn't a panel.
+template <typename R, typename... A>
+R plain(Id self, Sel cmd, A... args) {
+    static const Class base = objc::class_named("WKWebView")->superclass;
+    return reinterpret_cast<R (*)(Id, Sel, A...)>(objc::find_imp(base, cmd))(self, cmd, args...);
+}
+
+signed char accepts_first_responder(Id self, Sel cmd) {
+    return panel_of(self) != nullptr ? 1 : plain<signed char>(self, cmd);
+}
+template <bool kFocused>
+signed char change_responder(Id self, Sel cmd) {
+    if (Panel* panel = panel_of(self)) panel->focus(kFocused);
+    return plain<signed char>(self, cmd);
+}
+
+std::uint32_t linux_button(Id event) {
+    return BTN_LEFT + static_cast<std::uint32_t>(ak::number_prop(event, "buttonNumber"));
+}
+template <std::uint32_t kButton, bool kDown>
+void mouse_button(Id self, Sel cmd, Id event) {
+    if (Panel* panel = panel_of(self)) return panel->mouse(event, kButton != 0 ? kButton : linux_button(event), kDown);
+    plain<void>(self, cmd, event);
+}
+template <void (Panel::*kTake)(Id)>
+void take(Id self, Sel cmd, Id event) {
+    if (Panel* panel = panel_of(self)) return (panel->*kTake)(event);
+    plain<void>(self, cmd, event);
+}
+template <bool kDown>
+void key_event(Id self, Sel cmd, Id event) {
+    if (Panel* panel = panel_of(self)) return panel->key(event, kDown);
+    plain<void>(self, cmd, event);
+}
+void paste_event(Id self, Sel, Id) {
+    if (Panel* panel = panel_of(self)) panel->paste();
+}
+
+template <typename R, typename... A>
+void add(const char* name, R (*method)(Id, Sel, A...)) {
+    objc::class_add_method(objc::class_named("WKWebView"), objc::sel_register(name), reinterpret_cast<Imp>(method),
+                           encode_method<R, A...>());
+}
+
+void add_methods() {
+    add("acceptsFirstResponder", accepts_first_responder);
+    add("becomeFirstResponder", change_responder<true>);
+    add("resignFirstResponder", change_responder<false>);
+    add("mouseDown:", mouse_button<BTN_LEFT, true>);
+    add("mouseUp:", mouse_button<BTN_LEFT, false>);
+    add("rightMouseDown:", mouse_button<BTN_RIGHT, true>);
+    add("rightMouseUp:", mouse_button<BTN_RIGHT, false>);
+    add("otherMouseDown:", mouse_button<0, true>);
+    add("otherMouseUp:", mouse_button<0, false>);
+    for (const char* name : {"mouseMoved:", "mouseDragged:", "rightMouseDragged:", "otherMouseDragged:"})
+        add(name, take<&Panel::move>);
+    add("scrollWheel:", take<&Panel::scroll>);
+    add("keyDown:", key_event<true>);
+    add("keyUp:", key_event<false>);
+    add("flagsChanged:", take<&Panel::modifier_key>);
+    add("paste:", paste_event);
+}
+
+// wp_cursor_shape_device_v1's shapes.
+const char* cursor_named(std::uint32_t shape) {
+    switch (shape) {
+    case 4: return "pointingHandCursor";
+    case 8: return "crosshairCursor";
+    case 9: return "IBeamCursor";
+    case 14:
+    case 15: return "operationNotAllowedCursor";
+    case 13:
+    case 16:
+    case 17:
+    case 32: return "openHandCursor";
+    case 18:
+    case 25:
+    case 26:
+    case 30: return "resizeLeftRightCursor";
+    case 19:
+    case 22:
+    case 27:
+    case 31: return "resizeUpDownCursor";
+    case 20:
+    case 24:
+    case 28: return "_windowResizeNorthEastSouthWestCursor";
+    case 21:
+    case 23:
+    case 29: return "_windowResizeNorthWestSouthEastCursor";
+    default: return "arrowCursor";
+    }
+}
+
+// The event flag a modifier key sets while it is held. Caps Lock has none: its flag is the lock.
+std::uint32_t held_flag(std::uint32_t mac_key) {
+    switch (mac_key) {
+    case 56:
+    case 60: return platform::kMacFlagShift;
+    case 54:
+    case 55: return platform::kMacFlagCommand;
+    case 59:
+    case 62: return platform::kMacFlagControl;
+    case 58:
+    case 61: return platform::kMacFlagOption;
+    default: return 0;
+    }
+}
+
+}  // namespace
+
+Result<std::unique_ptr<Panel>> Panel::open(Id view) {
+    std::unique_ptr<Panel> panel(new Panel(view));
+    Panel* const raw = panel.get();
+    auto display = webview::PanelDisplay::open(
+        kUnplaced, webview::panel_keymap([](std::uint32_t key) { return appkit_backend().key_characters(key); }),
+        {.changed = [raw] { ak::overlay_changed(raw->view_, raw->display_->take_damage()); },
+         .cursor = [raw](std::uint32_t shape) { raw->show_cursor(shape); },
+         .clipboard = [] { return appkit_backend().clipboard(); },
+         .copied = [](const std::string& text) { appkit_backend().set_clipboard(text); }});
+    if (!display) return fail(display.error().message);
+    panel->display_ = std::move(*display);
+    static const bool added = (add_methods(), true);
+    (void)added;
+    g_panels[view] = raw;
+    ak::set_overlay(view, raw);
+    // The view may hold the keys already: a page that crashed and loads again.
+    if (Id window = ak::S(view).responder_of; window != nullptr && ak::S(window).key) panel->focus(true);
+    return panel;
+}
+
+Panel::~Panel() {
+    if (display_ == nullptr) return;
+    pointer_left();
+    g_panels.erase(view_);
+    ak::set_overlay(view_, nullptr);
+}
+
+void Panel::placed(std::optional<ak::Size> size, double scale) {
+    if (size) {
+        display_->resize(
+            {static_cast<int>(std::lround(size->width)), static_cast<int>(std::lround(size->height)), scale});
+    }
+    display_->set_visible(size.has_value());
+}
+
+void Panel::paint(std::uint32_t* pixels, int width, int height, int x, int y, graphics::Box box) {
+    display_->draw({pixels, width, height, x, y}, box);
+}
+
+void Panel::pointer_left() {
+    if (!std::exchange(pointer_inside_, false)) return;
+    display_->leave();
+    msg<void>(msg(as_id(objc::class_named("NSCursor")), "arrowCursor"), "set");
+}
+
+void Panel::show_cursor(std::uint32_t shape) {
+    cursor_ = shape != 0 ? shape : kArrow;
+    if (pointer_inside_) msg<void>(msg(as_id(objc::class_named("NSCursor")), cursor_named(cursor_)), "set");
+}
+
+void Panel::focus(bool focused) {
+    modifier_keys_.clear();
+    display_->set_focused(focused);
+}
+
+void Panel::follow_modifiers(Id event) {
+    const auto flags = static_cast<std::uint32_t>(ak::number_prop(event, "modifierFlags"));
+    const bool alt_gr = (flags & platform::kMacFlagRightOption) != 0;
+    held_ = ((flags & platform::kMacFlagShift) != 0 ? webview::kPanelShift : 0) |
+            ((flags & platform::kMacFlagCommand) != 0 ? webview::kPanelControl : 0) |
+            ((flags & platform::kMacFlagControl) != 0 ? webview::kPanelSuper : 0) |
+            (alt_gr                                    ? webview::kPanelAltGr
+             : (flags & platform::kMacFlagOption) != 0 ? webview::kPanelAlt
+                                                       : 0);
+    locked_ = (flags & platform::kMacFlagCapsLock) != 0 ? webview::kPanelLock : 0;
+    display_->modifiers(held_, locked_);
+}
+
+void Panel::move(Id event) {
+    const ak::Slot& in_window = ak::slot(event, "locationInWindow");
+    const ak::Point at =
+        msg<ak::Point, ak::Point, Id>(view_, "convertPoint:fromView:", {in_window.v[0], in_window.v[1]}, nullptr);
+    const bool flipped = msg<signed char>(view_, "isFlipped") != 0;
+    follow_modifiers(event);
+    const bool entered = !std::exchange(pointer_inside_, true);
+    display_->motion(at.x, flipped ? at.y : ak::S(view_).frame.size.height - at.y);
+    if (entered) show_cursor(cursor_);
+}
+
+void Panel::mouse(Id event, std::uint32_t button, bool down) {
+    move(event);
+    display_->button(button, down);
+}
+
+void Panel::scroll(Id event) {
+    move(event);
+    const bool precise = ak::number_prop(event, "hasPreciseScrollingDeltas") != 0;
+    // AppKit counts up and left as positive, and Nightcap's wheel notch as 2.
+    const double unit = precise ? -1 : -0.5;
+    display_->scroll(ak::number_prop(event, "scrollingDeltaX") * unit, ak::number_prop(event, "scrollingDeltaY") * unit,
+                     precise);
+}
+
+void Panel::key(Id event, bool down) {
+    follow_modifiers(event);
+    if (const auto key = webview::linux_key(static_cast<std::uint32_t>(ak::number_prop(event, "keyCode"))))
+        display_->key(*key, down);
+}
+
+// The event names the key, not whether it went down: with its flag clear, no key of that kind is held.
+void Panel::modifier_key(Id event) {
+    follow_modifiers(event);
+    const auto mac_key = static_cast<std::uint32_t>(ak::number_prop(event, "keyCode"));
+    const auto key = webview::linux_key(mac_key);
+    if (!key) return;
+    const std::uint32_t flag = held_flag(mac_key);
+    const bool held = flag == 0 || (static_cast<std::uint32_t>(ak::number_prop(event, "modifierFlags")) & flag) != 0;
+    const bool down = held && modifier_keys_.insert(*key).second;
+    // Held since before the page had the keys, so the page never saw it go down.
+    if (!down && modifier_keys_.erase(*key) == 0) return;
+    display_->key(*key, down);
+}
+
+void Panel::paste() {
+    display_->modifiers(webview::kPanelControl, 0);
+    display_->key(KEY_V, true);
+    display_->key(KEY_V, false);
+    display_->modifiers(held_, locked_);
+}
+
+}  // namespace nightcap::darwin::webkit

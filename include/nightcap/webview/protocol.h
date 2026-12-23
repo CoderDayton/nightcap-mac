@@ -32,8 +32,8 @@ inline constexpr std::size_t kMaxPageCookies = 16;
 inline constexpr std::size_t kMaxApplicationNameBytes = 512;
 inline constexpr std::size_t kMaxCookieBytes =
     kMaxCookieNameBytes + kMaxCookieValueBytes + kMaxCookieDomainBytes + kMaxCookiePathBytes + 1 + 9 + 5;
-inline constexpr std::string_view kStartMagic = "NIGHTCAP-WEBVIEW 5\n";
-inline constexpr std::size_t kMaxStartBytes = kStartMagic.size() + 9 * 8 + kMaxUrlBytes + kMaxCookieValueBytes +
+inline constexpr std::string_view kStartMagic = "NIGHTCAP-WEBVIEW 6\n";
+inline constexpr std::size_t kMaxStartBytes = kStartMagic.size() + 10 * 8 + kMaxUrlBytes + kMaxCookieValueBytes +
                                               kMaxPageCookies * (kMaxCookieBytes + 8) + kMaxApplicationNameBytes;
 
 enum class NavigationStage : std::uint8_t { kCommitted, kFinished, kFailed, kFailedProvisional };
@@ -73,6 +73,8 @@ struct Start {
     bool autoplay = false;
     // The client registered RobloxAdPlayer, whose messages are strings.
     bool ad_messages = false;
+    // The page is drawn inside one of the app's windows, so its own has no frame.
+    bool panel = false;
     friend bool operator==(const Start&, const Start&) = default;
 };
 

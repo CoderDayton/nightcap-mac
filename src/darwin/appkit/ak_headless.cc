@@ -19,6 +19,7 @@ struct HeadlessBackend::Impl {
         bool visible = false;
         bool maximized = false;
         WindowSpec spec;
+        Looks looks{};
     };
     std::mutex lock;
     std::map<int, Win> windows;
@@ -55,6 +56,23 @@ bool HeadlessBackend::maximized(int window) {
     const std::lock_guard guard(impl_->lock);
     const auto it = impl_->windows.find(window);
     return it != impl_->windows.end() && it->second.maximized;
+}
+void HeadlessBackend::set_title_bar(int window, std::uint32_t rgb) {
+    const std::lock_guard guard(impl_->lock);
+    if (auto it = impl_->windows.find(window); it != impl_->windows.end()) it->second.looks.title_bar = rgb;
+}
+void HeadlessBackend::set_shadow(int window, bool on) {
+    const std::lock_guard guard(impl_->lock);
+    if (auto it = impl_->windows.find(window); it != impl_->windows.end()) it->second.looks.shadow = on;
+}
+void HeadlessBackend::set_opacity(int window, double opacity) {
+    const std::lock_guard guard(impl_->lock);
+    if (auto it = impl_->windows.find(window); it != impl_->windows.end()) it->second.looks.opacity = opacity;
+}
+HeadlessBackend::Looks HeadlessBackend::looks(int window) const {
+    const std::lock_guard guard(impl_->lock);
+    const auto it = impl_->windows.find(window);
+    return it != impl_->windows.end() ? it->second.looks : Looks{};
 }
 void HeadlessBackend::get_frame(int window, int& x, int& y, int& width, int& height) {
     const std::lock_guard guard(impl_->lock);

@@ -555,7 +555,12 @@ int darwin_renameatx_np(int from_dir, const char* from, int to_dir, const char* 
     const unsigned host = (flags & kSwap ? RENAME_EXCHANGE : 0) | (flags & kExcl ? RENAME_NOREPLACE : 0);
     const int host_from = from_dir == abi::DARWIN_AT_FDCWD ? AT_FDCWD : from_dir;
     const int host_to = to_dir == abi::DARWIN_AT_FDCWD ? AT_FDCWD : to_dir;
-    return host_call([&] { return ::renameat2(host_from, from, host_to, to, host); });
+    return host_call([&] {
+        const int result = ::renameat2(host_from, from, host_to, to, host);
+        // NFS and many FUSE mounts refuse the flags with EINVAL. Callers rename plainly after ENOTSUP only.
+        if (result != 0 && host != 0 && errno == EINVAL) errno = EOPNOTSUPP;
+        return result;
+    });
 }
 
 // Whole-file copy from offset 0; copy_file_range shares extents where the

@@ -3,12 +3,15 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "nightcap/loader/host_library.h"
@@ -50,6 +53,7 @@ enum class EventKind : std::uint8_t {
     kTextInput,
     // Ctrl+V in a focused text box, sent as the Edit menu's paste: action.
     kPaste,
+    kDrop,
 };
 
 struct RawEvent {
@@ -67,6 +71,7 @@ struct RawEvent {
     std::string unmodified_text;
     int selection_start = -1;
     int selection_length = -1;
+    std::vector<std::string> files;
 };
 
 struct TextInputRect {
@@ -98,6 +103,19 @@ struct WindowSpec {
     bool tooltip = false;
 };
 
+struct FilePanel {
+    enum class Kind : std::uint8_t { kOpen, kSave, kFolder };
+    Kind kind = Kind::kOpen;
+    bool many = false;
+    int window = 0;
+    std::string title, accept;
+    std::string folder, name;
+    // Without dots; empty allows every file.
+    std::vector<std::string> extensions;
+};
+// The paths picked; none when the user cancelled.
+using FilesPicked = std::function<void(std::vector<std::string>)>;
+
 class Backend {
 public:
     virtual ~Backend() = default;
@@ -114,6 +132,10 @@ public:
     // NSWindow's zoom: maximized by the window system, so it keeps its title bar and edges.
     virtual void set_maximized(int, bool) {}
     virtual bool maximized(int) { return false; }
+    // 0xRRGGBB. A shadow is for a window without a title bar and shows from its next drawing; opacity is 0 to 1.
+    virtual void set_title_bar(int, std::uint32_t) {}
+    virtual void set_shadow(int, bool) {}
+    virtual void set_opacity(int, double) {}
     virtual double window_scale(int window) = 0;
     virtual std::vector<Display> displays() = 0;
     virtual void mouse_position(double& x, double& y) = 0;
@@ -128,6 +150,11 @@ public:
     // 5 left-right resize, 6 up-down, 7 NE-SW, 8 NW-SE, 9 not allowed, 10 hand grab.
     virtual void set_cursor(int shape, const unsigned char* rgba, int width, int height, int hot_x, int hot_y) {
         (void)shape, (void)rgba, (void)width, (void)height, (void)hot_x, (void)hot_y;
+    }
+
+    virtual std::array<std::uint32_t, 4> key_characters(std::uint32_t mac_key) {
+        (void)mac_key;
+        return {};
     }
 
     // OpenGL contexts; 0 is failure. Core profile 3.2 or later.
@@ -154,6 +181,12 @@ public:
     // A page over the game takes the pointer while it shows.
     virtual void lend_pointer(bool lent) { (void)lent; }
 
+    // From the main thread. `picked` runs once, on any thread, maybe before this returns.
+    virtual void pick_files(const FilePanel& panel, FilesPicked picked) {
+        (void)panel;
+        picked({});
+    }
+
     virtual void start_text_input(int window, const TextInputRect& caret) { (void)window, (void)caret; }
     virtual void stop_text_input(int window) { (void)window; }
 };
@@ -176,6 +209,9 @@ public:
     void set_fullscreen(int, bool) override;
     void set_maximized(int, bool) override;
     bool maximized(int) override;
+    void set_title_bar(int, std::uint32_t) override;
+    void set_shadow(int, bool) override;
+    void set_opacity(int, double) override;
     double window_scale(int) override { return 1; }
     std::vector<Display> displays() override;
     void mouse_position(double& x, double& y) override;
@@ -202,6 +238,10 @@ public:
     void swap(int) override {}
     void set_swap_interval(int) override {}
     void* gl_proc(const char*) override { return nullptr; }
+    std::function<void(const FilePanel&, FilesPicked)> file_picker;
+    void pick_files(const FilePanel& panel, FilesPicked picked) override {
+        file_picker ? file_picker(panel, std::move(picked)) : picked({});
+    }
 
     void start_text_input(int window, const TextInputRect& caret) override;
     void stop_text_input(int window) override;
@@ -217,6 +257,12 @@ public:
 
     std::optional<WindowSpec> opened(int window) const;
     bool shown(int window) const;
+    struct Looks {
+        std::optional<std::uint32_t> title_bar;
+        bool shadow = false;
+        double opacity = 1;
+    };
+    Looks looks(int window) const;
 
     void inject(RawEvent event);
 
@@ -231,8 +277,9 @@ private:
 
 // Null when the build has no SDL3 window host or it fails to initialise.
 // window_state is the file the game window's geometry is kept in; empty
-// keeps none.
-std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path& window_state = {});
+// keeps none. Title bar colors need `looks`, a folder the window system can read files from.
+std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path& window_state = {},
+                                          const std::filesystem::path& looks = {});
 // A standard cursor file as the client will read it; call before the client starts.
 bool add_stock_cursor(const std::filesystem::path& guest_png, bool text);
 // Desktop cursors in place of the standard ones. From any thread.

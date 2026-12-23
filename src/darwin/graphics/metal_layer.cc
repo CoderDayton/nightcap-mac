@@ -234,15 +234,22 @@ std::shared_ptr<metal::Texture> offscreen_target(Id self, Id device, LayerState&
     return held.offscreen;
 }
 
-// A split window's layer keeps to its view: moved with it, and given up while it doesn't show.
+// A layer goes with its view to another window. In a split window it also moves with the view, and is given up while
+// the view doesn't show.
 LayerState* follow_view(Id self, Id device, LayerState* held) {
     const auto split = g_split.find(held->window);
-    if (split == g_split.end() || held->stuck) return held;
-    // Its view moved to another window.
+    const bool in_split = split != g_split.end();
+    if ((!in_split || held->stuck) && !host_displays()) return held;
     if (const int window = ak::layer_backend_window(self); window != 0 && window != held->window) {
+        const int left = held->window;
+        const bool presented = held->layer != nullptr;
         drop_child(self, *held);
+        // The window it left is free: that window's offscreen layers ask for it again on their next drawable.
+        if (!in_split && presented)
+            std::erase_if(g_layers, [&](const auto& entry) { return entry.second.window == left; });
         return realize(self, device);
     }
+    if (!in_split || held->stuck) return held;
     ak::Rect at;
     const bool shows = ak::layer_place(self, at) && shown_area(self) > 0;
     if (shows != (held->child != nullptr)) {

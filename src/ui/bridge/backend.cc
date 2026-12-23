@@ -59,6 +59,7 @@ BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& envir
     options.fflags = settings::FFlagsFiles::In(paths.config_root());
     options.asset_overlay = paths.asset_overlay_dir();
     options.cache = {runtime::RobloxDataRoot(paths), runtime::RobloxDataLockPath(paths)};
+    options.cache.studio_lock = paths.state_root() / "studio" / "instance.lock";
     options.config_root = paths.config_root();
     // Through the config loader, which checks the value as it checks every variable.
     const config::LauncherSettings variables = config::LoadText(environment, "").settings.launcher;

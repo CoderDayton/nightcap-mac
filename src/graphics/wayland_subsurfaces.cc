@@ -5,9 +5,7 @@
 
 #include <SDL3/SDL_properties.h>
 #include <SDL3/SDL_video.h>
-#include <dlfcn.h>
 #include <sys/mman.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <cstdint>
@@ -18,54 +16,18 @@
 #include <vector>
 
 #include "nightcap/graphics/surface_commits.h"
+#include "wayland_client.h"
 
 namespace nightcap::graphics {
 namespace {
 
-// libwayland-client's stable ABI. SDL loads the library at run time, so Nightcap does the same and links nothing.
-struct Proxy;
-struct Queue;
-struct Interface;
-struct Message {
-    const char* name;
-    const char* signature;
-    const Interface** types;
-};
-struct Interface {
-    const char* name;
-    int version;
-    int method_count;
-    const Message* methods;
-    int event_count;
-    const Message* events;
-};
-
-constexpr std::uint32_t kDestroy = 1;  // WL_MARSHAL_FLAG_DESTROY
-constexpr std::uint32_t kArgb8888 = 0, kXrgb8888 = 1;
-
-struct Wayland {
-    Queue* (*create_queue)(Proxy*);
-    void (*destroy_queue)(Queue*);
-    Proxy* (*create_wrapper)(Proxy*);
-    void (*destroy_wrapper)(Proxy*);
-    void (*set_queue)(Proxy*, Queue*);
-    Proxy* (*marshal)(Proxy*, std::uint32_t, const Interface*, std::uint32_t, std::uint32_t, ...);
-    int (*add_listener)(Proxy*, void (**)(void), void*);
-    int (*roundtrip_queue)(Proxy*, Queue*);
-    int (*dispatch_queue_pending)(Proxy*, Queue*);
-    int (*flush)(Proxy*);
-    std::uint32_t (*version)(Proxy*);
-    void (*destroy_proxy)(Proxy*);
-    const Interface* registry;
-    const Interface* compositor;
-    const Interface* subcompositor;
-    const Interface* surface;
-    const Interface* subsurface;
-    const Interface* region;
-    const Interface* shm;
-    const Interface* shm_pool;
-    const Interface* buffer;
-};
+using wl::Interface;
+using wl::kArgb8888;
+using wl::kXrgb8888;
+using wl::Message;
+using wl::Proxy;
+using wl::Queue;
+using wl::Wayland;
 
 // wp_viewporter has no tables in libwayland-client.
 const Interface* g_viewporter_types[2];
@@ -77,38 +39,14 @@ const Interface kViewport{"wp_viewport", 1, 3, kViewportRequests, 0, nullptr};
 const Message kViewporterRequests[] = {{"destroy", "", nullptr}, {"get_viewport", "no", g_viewporter_types}};
 const Interface kViewporter{"wp_viewporter", 1, 2, kViewporterRequests, 0, nullptr};
 
-template <typename T>
-bool load(void* library, const char* name, T& out) {
-    out = reinterpret_cast<T>(dlsym(library, name));
-    return out != nullptr;
-}
-
 const Wayland* wayland() {
-    static const Wayland* const loaded = []() -> const Wayland* {
-        void* library = dlopen("libwayland-client.so.0", RTLD_NOW | RTLD_LOCAL);
-        if (library == nullptr) return nullptr;
-        static Wayland w{};
-        const bool all =
-            load(library, "wl_display_create_queue", w.create_queue) &&
-            load(library, "wl_event_queue_destroy", w.destroy_queue) &&
-            load(library, "wl_proxy_create_wrapper", w.create_wrapper) &&
-            load(library, "wl_proxy_wrapper_destroy", w.destroy_wrapper) &&
-            load(library, "wl_proxy_set_queue", w.set_queue) && load(library, "wl_proxy_marshal_flags", w.marshal) &&
-            load(library, "wl_proxy_add_listener", w.add_listener) &&
-            load(library, "wl_display_roundtrip_queue", w.roundtrip_queue) &&
-            load(library, "wl_display_dispatch_queue_pending", w.dispatch_queue_pending) &&
-            load(library, "wl_display_flush", w.flush) && load(library, "wl_proxy_get_version", w.version) &&
-            load(library, "wl_proxy_destroy", w.destroy_proxy) && load(library, "wl_registry_interface", w.registry) &&
-            load(library, "wl_compositor_interface", w.compositor) &&
-            load(library, "wl_subcompositor_interface", w.subcompositor) &&
-            load(library, "wl_surface_interface", w.surface) &&
-            load(library, "wl_subsurface_interface", w.subsurface) && load(library, "wl_region_interface", w.region) &&
-            load(library, "wl_shm_interface", w.shm) && load(library, "wl_shm_pool_interface", w.shm_pool) &&
-            load(library, "wl_buffer_interface", w.buffer);
-        if (!all) return nullptr;
-        g_viewporter_types[0] = &kViewport;
-        g_viewporter_types[1] = w.surface;
-        return &w;
+    static const Wayland* const loaded = [] {
+        const Wayland* w = wl::Load();
+        if (w != nullptr) {
+            g_viewporter_types[0] = &kViewport;
+            g_viewporter_types[1] = w->surface;
+        }
+        return w;
     }();
     return loaded;
 }
@@ -174,14 +112,7 @@ struct WaylandSubsurfaces::Impl {
         w.flush(display);
     }
 
-    // A destructor request when the interface has one; otherwise only the client's proxy goes.
-    void Destroy(Proxy* proxy, int opcode) const {
-        if (opcode >= 0) {
-            w.marshal(proxy, static_cast<std::uint32_t>(opcode), nullptr, w.version(proxy), kDestroy);
-        } else {
-            w.destroy_proxy(proxy);
-        }
-    }
+    void Destroy(Proxy* proxy, int opcode) const { w.Destroy(proxy, opcode); }
 
     void Drop(Child* child) const {
         if (child->viewport != nullptr) Destroy(child->viewport, 0);
@@ -219,23 +150,15 @@ struct WaylandSubsurfaces::Impl {
         fill->stride = static_cast<std::size_t>(width) * 4;
         fill->size = fill->stride * static_cast<std::size_t>(height);
         fill->missing.Add({0, 0, width, height});
-        const int fd = memfd_create("nightcap-window-fill", MFD_CLOEXEC);
-        if (fd < 0) return nullptr;
-        void* pixels = MAP_FAILED;
-        if (ftruncate(fd, static_cast<off_t>(fill->size)) == 0) {
-            pixels = mmap(nullptr, fill->size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+        const wl::Pool shared = w.OpenPool(shm, fill->size);
+        if (shared.pool == nullptr) return nullptr;
+        fill->pixels = shared.pixels;
+        fill->buffer = w.MakeBuffer(shared.pool, 0, width, height, format);
+        Destroy(shared.pool, 1);
+        if (fill->buffer == nullptr) {
+            munmap(fill->pixels, fill->size);
+            return nullptr;
         }
-        if (pixels != MAP_FAILED) {
-            fill->pixels = static_cast<std::byte*>(pixels);
-            Proxy* pool =
-                w.marshal(shm, 0, w.shm_pool, w.version(shm), 0, nullptr, fd, static_cast<std::int32_t>(fill->size));
-            fill->buffer = w.marshal(pool, 0, w.buffer, w.version(pool), 0, nullptr, 0, width, height,
-                                     static_cast<std::int32_t>(fill->stride), format);
-            Destroy(pool, 1);
-            if (fill->buffer == nullptr) munmap(pixels, fill->size);
-        }
-        close(fd);
-        if (fill->buffer == nullptr) return nullptr;
         static void (*listener[])(void) = {reinterpret_cast<void (*)(void)>(&Impl::Released)};
         w.add_listener(fill->buffer, listener, fill.get());
         return fill;
@@ -281,8 +204,10 @@ struct WaylandSubsurfaces::Impl {
                               box.y1 - box.y0);
                 }
             }
-            // SDL calls the whole surface opaque whenever it is resized.
-            if (fill->format == kArgb8888) w.marshal(parent, 4, nullptr, w.version(parent), 0, nullptr);
+        }
+        // SDL calls the whole surface opaque whenever it is resized, and when it stops being faded.
+        if ((fill != nullptr ? fill->format : format) == kArgb8888) {
+            w.marshal(parent, 4, nullptr, w.version(parent), 0, nullptr);
         }
         // The window's own size, in this commit: else the frame takes the surface tree's bounds, which still
         // hold a child's old buffer until it next presents.

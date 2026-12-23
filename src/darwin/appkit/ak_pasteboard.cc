@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "ak.h"
 #include "ak_print.h"
 #include "foundation/fnd.h"
 #include "nightcap/darwin/appkit.h"
@@ -359,6 +360,29 @@ Rect* hi_shape_get_bounds(Id shape, Rect* out) {
 }
 
 }  // namespace
+
+void ak::fill_drag_board(const std::vector<std::string>& files, const std::string& text) {
+    if (g_board_class == nullptr) return;
+    Id self = board_named("Apple CFPasteboard drag");
+    Board& board = board_of(self);
+    const std::lock_guard lock(board.mutex);
+    board.clear();
+    board.owner = false;
+    std::uintptr_t id = 0;
+    for (const std::string& file : files) {
+        const Id url = fnd::cmsg(objc::class_named("NSURL"), "fileURLWithPath:", fnd::string_utf8(file));
+        const std::string link = fnd::utf8_of(fnd::msg(url, "absoluteString"));
+        board.items.push_back(
+            {reinterpret_cast<void*>(++id), {{"public.file-url", fnd::new_data_from(link.data(), link.size()), 0}}});
+    }
+    if (files.empty() && !text.empty()) {
+        Item item{reinterpret_cast<void*>(++id), {}};
+        for (std::string_view type : {kUtf8Text, kUtf16Text})
+            item.flavors.push_back({std::string(type), data_for(type, text), 0});
+        board.items.push_back(std::move(item));
+    }
+    objc::release(self);
+}
 
 loader::HostLibrary make_applicationservices() {
     static std::once_flag once;

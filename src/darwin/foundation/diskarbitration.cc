@@ -39,6 +39,23 @@ void disk_dealloc(Id self, Sel) {
     objc::instance_dispose(self);
 }
 
+// The mount table writes a space, tab, newline or backslash as \ and three octal digits.
+std::string unescaped(const std::string& field) {
+    const auto octal = [](char c) { return c >= '0' && c <= '7'; };
+    std::string out;
+    for (std::size_t i = 0; i < field.size(); ++i) {
+        if (field[i] == '\\' && i + 3 < field.size() && octal(field[i + 1]) && octal(field[i + 2]) &&
+            octal(field[i + 3])) {
+            out.push_back(
+                static_cast<char>((field[i + 1] - '0') * 64 + (field[i + 2] - '0') * 8 + (field[i + 3] - '0')));
+            i += 3;
+        } else {
+            out.push_back(field[i]);
+        }
+    }
+    return out;
+}
+
 // Btrfs and other virtual-device filesystems report an anonymous st_dev, so
 // the mount table's source device is the one to follow.
 dev_t mount_device(const std::string& path) {
@@ -49,10 +66,12 @@ dev_t mount_device(const std::string& path) {
         std::istringstream fields(line);
         std::string id, parent, numbers, root, point, field;
         fields >> id >> parent >> numbers >> root >> point;
+        point = unescaped(point);
         while (fields >> field && field != "-") {
         }
         std::string type, source;
         fields >> type >> source;
+        source = unescaped(source);
         const bool inside = path == point || point == "/" ||
                             (path.starts_with(point) && path.size() > point.size() && path[point.size()] == '/');
         if (inside && point.size() >= best_length && source.starts_with("/dev/")) {

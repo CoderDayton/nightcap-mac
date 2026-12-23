@@ -11,10 +11,10 @@ target_link_libraries(nightcap_desktop
 
 find_package(PkgConfig QUIET)
 if(PkgConfig_FOUND)
-  pkg_check_modules(NIGHTCAP_DESKTOP_GIO QUIET IMPORTED_TARGET gio-2.0)
+  pkg_check_modules(NIGHTCAP_DESKTOP_GIO QUIET IMPORTED_TARGET gio-2.0 gio-unix-2.0)
 endif()
 if(TARGET PkgConfig::NIGHTCAP_DESKTOP_GIO)
-  add_library(nightcap_desktop_gio STATIC appearance_gio.cc browser_gio.cc notification_gio.cc)
+  add_library(nightcap_desktop_gio STATIC appearance_gio.cc browser_gio.cc files_gio.cc notification_gio.cc)
   add_library(Nightcap::DesktopGio ALIAS nightcap_desktop_gio)
   target_link_libraries(nightcap_desktop_gio
     PUBLIC Nightcap::Desktop

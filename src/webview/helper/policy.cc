@@ -155,9 +155,9 @@ gboolean on_decide(WebKitWebView*, WebKitPolicyDecision* decision, WebKitPolicyD
         webkit_policy_decision_ignore(decision);
         return TRUE;
     }
-    if (uri != nullptr && is_studio_auth_link(uri)) {
+    const Context& context = *surface.context;
+    if (uri != nullptr && (is_studio_auth_link(uri) || (context.start.panel && is_studio_message(uri)))) {
         const char* page = surface.view != nullptr ? webkit_web_view_get_uri(surface.view) : nullptr;
-        const Context& context = *surface.context;
         if (page != nullptr && classify_navigation(page) == PageAccess::kPrivileged && context.host_decides &&
             !context.terminating && hold_for_host(surface, decision, uri, false, true)) {
             return TRUE;

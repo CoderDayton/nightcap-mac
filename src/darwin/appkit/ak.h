@@ -103,6 +103,7 @@ struct State : Obj {
     bool miniaturized = false;
     bool zoomed = false;
     bool fullscreen = false;
+    bool shadow = false;
 };
 
 State& S(Id self);
@@ -160,6 +161,24 @@ struct FocusTarget {
     graphics::Damage* damage;
 };
 std::optional<FocusTarget> focus_target();
+
+// Another process's picture for a view. It is painted as its window goes on screen, over all that drew there: Qt
+// repaints its own background under a view it didn't make.
+class Overlay {
+public:
+    virtual ~Overlay() = default;
+    virtual void placed(std::optional<Size> size, double scale) = 0;
+    // `width` x `height` premultiplied ARGB pixels; the view's top-left is at (x, y) and `box` counts from there.
+    virtual void paint(std::uint32_t* pixels, int width, int height, int x, int y, graphics::Box box) = 0;
+    virtual void pointer_left() = 0;
+    virtual void keys_left() = 0;
+};
+// Neither is retained; null takes it off, which the view's owner does before the view goes.
+void set_overlay(Id view, Overlay* overlay);
+// `damage` is in pixels from the view's top-left.
+void overlay_changed(Id view, const graphics::Damage& damage);
+// The view the pointer's events go to, or null once it has left the window.
+void note_pointer_view(Id view);
 Id main_window();
 Id key_window();
 // The window that gets keys sent to `window`: a tool window open over it, or itself.
@@ -222,8 +241,35 @@ void define_gl();
 Id* app_variable();
 bool load_main_nib(Id app);
 void app_pump(int timeout_ms);
-void app_wait_modal(const std::atomic<bool>& done);
+// Drops input until `done`. With `keep_running` the main run loop and drawing go on meanwhile, and only closing waits;
+// without it every window event waits.
+void app_wait_modal(const std::atomic<bool>& done, bool keep_running = false);
+void app_run_until(const bool& done);
 int application_main(int argc, char** argv);
+
+// Straight-alpha RGBA, one pixel per point.
+struct Picture {
+    std::vector<unsigned char> rgba;
+    int width = 0, height = 0;
+};
+std::optional<Picture> drag_picture(Id image, Point& hot);
+void show_current_cursor();
+struct DragInput {
+    enum class Kind : std::uint8_t { kHover, kMove, kDown, kUp, kEscape, kKeyDown, kFlags, kOther };
+    Kind kind = Kind::kOther;
+    Point at;
+};
+bool drag_active();
+// True when a drag used the event up, so the window must not get it.
+bool drag_takes(const DragInput& input, Id window, Id event);
+void drop_from_outside(Id window, const appkit::RawEvent& event);
+void fill_drag_board(const std::vector<std::string>& files, const std::string& text);
+void add_drag_methods(Builder& builder);
+void define_drag_info();
+std::uint64_t pressed_buttons();
+void set_current_event(Id event);
+void forget_held_views();
+Id window_under(Id window, Point at);
 
 void gl_view_changed(Id view);
 void rect_fill(Rect rect);

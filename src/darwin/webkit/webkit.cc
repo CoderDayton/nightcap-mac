@@ -21,10 +21,12 @@
 
 #include "appkit/ak.h"
 #include "foundation/fnd.h"
+#include "nightcap/darwin/coregraphics.h"
 #include "nightcap/darwin/dispatch.h"
 #include "nightcap/darwin/foundation.h"
 #include "nightcap/webview/roblox_url.h"
 #include "registry.h"
+#include "webkit/panel.h"
 
 namespace nightcap::darwin {
 
@@ -148,13 +150,13 @@ Watcher& watcher() {
     return *instance;
 }
 
-Result<std::unique_ptr<webkit::Page>> open_helper(webview::Start start) {
+Result<std::unique_ptr<webkit::Page>> open_helper(webview::Start start, UniqueFd display) {
 #if NIGHTCAP_HAVE_WEBVIEW
     const std::optional<std::filesystem::path> helper = webview::find_helper(runtime::ProcessEnvironment());
     if (!helper) return fail("nightcap_webview_helper was not found");
-    return webview::launch(*helper, std::move(start));
+    return webview::launch(*helper, std::move(start), std::move(display));
 #else
-    (void)start;
+    (void)start, (void)display;
     return fail("this build has no web view helper");
 #endif
 }
@@ -165,11 +167,14 @@ std::string where(const std::string& url) {
            " path=" + webview::log_path(url);
 }
 
+constexpr std::uint64_t kDisplayBit = std::uint64_t{1} << 63;
+
 struct WebView {
     Id configuration = nullptr;
     Id navigation_delegate = nullptr, ui_delegate = nullptr;
     Id url = nullptr;
     std::unique_ptr<webkit::Page> page;
+    std::unique_ptr<webkit::Panel> panel;
     std::uint64_t page_generation = 0;
     bool ready = false, finish_owed = false;
     bool can_go_back = false, can_go_forward = false;
@@ -208,7 +213,9 @@ void drop_page(WebView* view) {
     mark_shown(view, false);
     if (view->page == nullptr) return;
     watcher().unwatch(view->page_generation);
+    watcher().unwatch(view->page_generation | kDisplayBit);
     view->page.reset();
+    view->panel.reset();
     view->ready = view->finish_owed = false;
 }
 WebView* view_of(Id self) {
@@ -938,6 +945,7 @@ void pump_view(Id self) {
     WebView* view = view_of(self);
     if (view == nullptr || view->page == nullptr) return;
     objc::retain(self);
+    if (view->panel != nullptr) view->panel->dispatch();
     for (const Event& event : view->page->drain()) {
         deliver(self, view, event);
         if ((view = view_of(self)) == nullptr || view->page == nullptr) break;
@@ -1047,8 +1055,8 @@ bool is_ad_page(const WebView* view) {
     return controller_handler(configuration->controller, constant_string("RobloxAdPlayer")) != nullptr;
 }
 
-// A view inside a Qt window (Studio's panels) can't be drawn there, and a free window over the editor would end
-// the page when closed, so it stays hidden.
+// Studio's panels. Without a panel's display their page stays hidden: a free window over the editor would end the page
+// when closed.
 bool in_qt_window(Id window) {
     return is_kind(window, objc::class_named("QNSWindow")) || is_kind(window, objc::class_named("QNSPanel"));
 }
@@ -1091,8 +1099,18 @@ Id web_load(Id self, Sel, Id request) {
     // window shows nothing, as on a Mac, until it moves into one.
     Id window = msg(self, "window");
     const bool hosted = window != nullptr && msg(window, "contentView") == self;
-    start.hidden = window == nullptr || hosted || in_qt_window(window);
-    view->windowless = window == nullptr;
+    UniqueFd display;
+    if (host_displays() && (window == nullptr || in_qt_window(window))) {
+        if (auto panel = webkit::Panel::open(self)) {
+            view->panel = std::move(*panel);
+            display = view->panel->take_client();
+            start.panel = true;
+        } else {
+            std::fprintf(stderr, "[nightcap] web view: %s\n", panel.error().message.c_str());
+        }
+    }
+    start.hidden = !start.panel && (window == nullptr || hosted || in_qt_window(window));
+    view->windowless = window == nullptr && !start.panel;
     if (view->configuration != nullptr) {
         const Configuration* configuration = state<Configuration>(view->configuration);
         view->private_data = start.private_data = is_private(configuration->store);
@@ -1133,14 +1151,16 @@ Id web_load(Id self, Sel, Id request) {
         }
     }
     Result<std::unique_ptr<webkit::Page>> opened =
-        opener ? opener(std::move(start)) : fail("no browser window could be opened");
+        opener ? opener(std::move(start), std::move(display)) : fail("no browser window could be opened");
     view->page_generation = ++g_page_generations;
     if (opened && *opened != nullptr) {
         view->page = std::move(*opened);
         watcher().watch(view->page_generation, view->page->wake_fd());
+        if (view->panel != nullptr) watcher().watch(view->page_generation | kDisplayBit, view->panel->wake_fd());
         if (hosted && msg<signed char>(window, "isVisible") != 0) msg<void>(window, "orderFront:", nullptr);
         return nullptr;
     }
+    view->panel.reset();
     fail_load(self, view, !opened ? opened.error().message : std::string("no browser window could be opened"));
     hand_off(self, text);
     return nullptr;
@@ -1187,7 +1207,7 @@ signed char web_allows_link_preview(Id self, Sel) { return view_made(self)->allo
 bool show_hosted_window(Id window, bool shown) {
     Id content = window != nullptr ? msg(window, "contentView") : nullptr;
     WebView* view = content != nullptr && is_kind(content, g_web_view) ? view_of(content) : nullptr;
-    if (view == nullptr || (view->page == nullptr && !view->inert)) return false;
+    if (view == nullptr || view->panel != nullptr || (view->page == nullptr && !view->inert)) return false;
     if (view->inert) return true;
     if (shown) {
         if (const std::optional<ak::ParentSurface> parent = ak::parent_surface(window);
@@ -1239,7 +1259,7 @@ Id web_value_for_key(Id self, Sel, Id key) {
     return nullptr;
 }
 
-// The page is drawn in its own browser window, so drawsBackground has nothing to change.
+// The browser helper paints a page's background, so drawsBackground has nothing to change.
 void web_set_value_for_key(Id, Sel, Id, Id key) {
     const std::string name = key != nullptr ? utf8_of(key) : std::string();
     if (name != "drawsBackground") std::fprintf(stderr, "[nightcap] WKWebView ignores key %s\n", name.c_str());

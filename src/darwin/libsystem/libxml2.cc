@@ -83,6 +83,13 @@ Doc parse_file(Path path) {
     return Host<"xmlParseFile", Doc(Path)>::call(overlay_read_path(path, overlay));
 }
 
+// Callers write through the answer without looking.
+int* indent_tree_output() {
+    static int unused = 1;
+    int* const host = Host<"__xmlIndentTreeOutput", int*()>::call();
+    return host != nullptr ? host : &unused;
+}
+
 }  // namespace
 
 loader::HostLibrary make_libxml2() {
@@ -90,7 +97,7 @@ loader::HostLibrary make_libxml2() {
     static void (*xml_free)(void*) = &std::free;
     loader::HostLibrary library{"/usr/lib/libxml2.2.dylib"};
     define(library, "_xmlFree", &xml_free);
-    define(library, "___xmlIndentTreeOutput", &Host<"__xmlIndentTreeOutput", int*()>::call);
+    define(library, "___xmlIndentTreeOutput", &indent_tree_output);
     define(library, "_xmlCleanupParser", &Host<"xmlCleanupParser", void()>::call);
     define(library, "_xmlNewParserCtxt", &Host<"xmlNewParserCtxt", Context()>::call);
     define(library, "_xmlFreeParserCtxt", &Host<"xmlFreeParserCtxt", void(Context)>::call);

@@ -204,6 +204,7 @@ int probe_translate_shifted_digit(void) { return translate(18, 0x02); }
 int probe_translate_return(void) { return translate(36, 0); }
 int probe_translate_arrow_up(void) { return translate(126, 0); }
 int probe_translate_function_key_types_nothing(void) { return translate(122, 0) == -2; }
+int probe_translate_key(int key) { return translate((unsigned short)key, 0); }
 
 int probe_translate_rejects_foreign_layout(void) {
     UniChar out[2];

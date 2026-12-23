@@ -74,7 +74,8 @@ QQC2.ApplicationWindow {
             && GraphicsInfo.api === GraphicsInfo.Software && !window.backend.gpuFailed
     }
     readonly property bool canReopen: !window.backend.updates.downloading
-        && !window.backend.nightcapUpdates.installing && !window.backend.launch.starting
+        && !window.backend.nightcapUpdates.installing && !window.backend.studio.installing
+        && !window.backend.launch.starting
         && !window.backend.pendingJoin
     // The card a reopened launcher shows again, once the pages are ready.
     property string returnCard: window.backend.reopened.card ?? ""
@@ -100,6 +101,8 @@ QQC2.ApplicationWindow {
         window.returnCard = ""
         Qt.callLater(window.revealCard, card)
     }
+    readonly property bool onStudioPage:
+        window.studioPages.includes(window.backend.pages.value(window.page, "pageId"))
     // --settings opens the first page, which the Studio side may not have.
     function startOnStudioPage() {
         const pages = window.backend.pages
@@ -111,7 +114,7 @@ QQC2.ApplicationWindow {
         }
     }
     onReadyChanged: {
-        if (window.ready && window.view === "" && window.side === "studio")
+        if (window.ready && window.view === "" && window.side === "studio" && !window.onStudioPage)
             window.startOnStudioPage()
         window.fitSide()
         window.returnToCard()
@@ -157,9 +160,7 @@ QQC2.ApplicationWindow {
         if (index < 0 || index >= window.backend.pages.count || (index === window.page && window.view === ""))
             return
         if (index !== window.page && window.leavingFlags) {
-            guard.target = index
-            guard.targetView = ""
-            guard.open()
+            window.askToDiscard(index, "", "")
             return
         }
         window.view = ""
@@ -169,21 +170,30 @@ QQC2.ApplicationWindow {
         if (view === window.view)
             return
         if (window.leavingFlags) {
-            guard.target = window.page
-            guard.targetView = view
-            guard.open()
+            window.askToDiscard(window.page, view, "")
             return
         }
         window.view = view
     }
+    function askToDiscard(page: int, view: string, side: string) {
+        guard.target = page
+        guard.targetView = view
+        guard.targetSide = side
+        guard.open()
+    }
     function switchSide(side: string) {
+        // Studio's side has no flags page, so it opens on Home.
+        if (side === "studio" && window.leavingFlags) {
+            window.askToDiscard(window.page, "home", side)
+            return
+        }
         window.backend.side = side
         window.fitSide()
     }
     // Leaves a view the side doesn't have for Home.
     function fitSide() {
         const kept = window.view === "home" || window.side === "player"
-            || window.view === "" && window.studioPages.includes(window.backend.pages.value(window.page, "pageId"))
+            || window.view === "" && window.onStudioPage
         if (!kept)
             window.show("home")
     }
@@ -231,15 +241,15 @@ QQC2.ApplicationWindow {
         // Unsaved flags ask first, so stopping an update never discards them unasked.
         if (window.unsaved) {
             close.accepted = false
-            guard.target = -1
-            guard.open()
+            window.askToDiscard(-1, "", "")
             return
         }
         if (window.closeWhileUpdating) {
             window.closeWhileUpdating = false
             return
         }
-        if (window.backend.updates.downloading || window.backend.nightcapUpdates.installing) {
+        if (window.backend.updates.downloading || window.backend.studio.installing
+                || window.backend.nightcapUpdates.installing) {
             close.accepted = false
             updatingGuard.open()
         }
@@ -336,6 +346,8 @@ QQC2.ApplicationWindow {
         heading: qsTr("Stop the update?")
         text: window.backend.updates.downloading
             ? qsTr("Closing stops the Roblox download. It starts again the next time the launcher opens.")
+            : window.backend.studio.installing
+            ? qsTr("Closing stops the Roblox Studio download.")
             : qsTr("Closing stops the Nightcap update. It starts again the next time the launcher opens.")
         acceptText: qsTr("Close Anyway")
         rejectText: qsTr("Keep Updating")
@@ -350,6 +362,7 @@ QQC2.ApplicationWindow {
 
         property int target: -1
         property string targetView: ""
+        property string targetSide: ""
 
         objectName: "discardGuard"
 
@@ -363,6 +376,8 @@ QQC2.ApplicationWindow {
             if (guard.target >= 0) {
                 window.view = guard.targetView
                 window.page = guard.target
+                if (guard.targetSide !== "")
+                    window.backend.side = guard.targetSide
             } else {
                 window.close()
             }

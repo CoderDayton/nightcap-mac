@@ -165,7 +165,11 @@ Surface* create_surface(Context& context, WebKitWebView* related, Surface* paren
     gtk_window_set_title(surface.window, "Roblox");
     gtk_window_set_default_size(surface.window, surface.primary ? 1100 : 900, surface.primary ? 760 : 720);
     if (parent != nullptr && parent->window != nullptr) gtk_window_set_transient_for(surface.window, parent->window);
-    gtk_window_set_titlebar(surface.window, make_header(surface));
+    if (context.start.panel && surface.primary) {
+        gtk_window_set_decorated(surface.window, FALSE);
+    } else {
+        gtk_window_set_titlebar(surface.window, make_header(surface));
+    }
     GtkWidget* content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_box_append(GTK_BOX(content), make_banner(surface));
     gtk_widget_set_vexpand(GTK_WIDGET(surface.view), TRUE);

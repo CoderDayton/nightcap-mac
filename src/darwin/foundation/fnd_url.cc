@@ -778,6 +778,41 @@ void components_set_fragment(Id self, Sel, Id value) {
     p.has_fragment = value != nullptr;
     p.fragment = value != nullptr ? percent_encode(utf8_of(value), PercentSet::kFragment) : std::string();
 }
+struct QueryItem {
+    Id name = nullptr, value = nullptr;
+};
+Id query_item_name(Id self, Sel) { return state<QueryItem>(self)->name; }
+Id query_item_value(Id self, Sel) { return state<QueryItem>(self)->value; }
+void query_item_dealloc(Id self, Sel) {
+    if (auto* item = state<QueryItem>(self)) {
+        objc::release(item->name);
+        if (item->value != nullptr) objc::release(item->value);
+        delete item;
+    }
+    state_slot(self) = nullptr;
+    objc::instance_dispose(self);
+}
+// One item for each part between ampersands; one without '=' has no value.
+Id components_query_items(Id self, Sel) {
+    const UrlParts& p = components_of(self);
+    if (!p.has_query) return nullptr;
+    std::vector<Id> items;
+    std::string_view rest = p.query;
+    while (!p.query.empty()) {
+        const std::size_t end = rest.find('&');
+        const std::string_view part = rest.substr(0, end);
+        const std::size_t equals = part.find('=');
+        Id value = equals == std::string_view::npos ? nullptr : string_utf8(percent_decode(part.substr(equals + 1)));
+        Id item = make_instance(objc::class_named("NSURLQueryItem"));
+        state_slot(item) = new QueryItem{
+            objc::retain(string_utf8(percent_decode(part.substr(0, equals)))),
+            value != nullptr ? objc::retain(value) : nullptr};
+        items.push_back(keep(item));
+        if (end == std::string_view::npos) break;
+        rest.remove_prefix(end + 1);
+    }
+    return array_from(items);
+}
 Id components_copy(Id self, Sel, void*) {
     Id copy = make_instance(objc::class_of(self));
     state_slot(copy) = new UrlParts(components_of(self));
@@ -876,6 +911,7 @@ void define_url() {
         .method("setPath:", components_set_path)
         .method("setPercentEncodedPath:", components_set_encoded_path)
         .method("query", components_query)
+        .method("queryItems", components_query_items)
         .method("percentEncodedQuery", components_encoded_query)
         .method("setQuery:", components_set_query)
         .method("setPercentEncodedQuery:", components_set_encoded_query)
@@ -883,6 +919,12 @@ void define_url() {
         .method("setFragment:", components_set_fragment)
         .method("copyWithZone:", components_copy)
         .method("dealloc", components_dealloc)
+        .finish();
+    Builder("NSURLQueryItem", &objc::g_nsobject_class)
+        .ivar("_impl")
+        .method("name", query_item_name)
+        .method("value", query_item_value)
+        .method("dealloc", query_item_dealloc)
         .finish();
 }
 

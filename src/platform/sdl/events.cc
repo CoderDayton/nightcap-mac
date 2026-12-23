@@ -99,6 +99,16 @@ Payload FromMouse(const SDL_Event& event, bool relative) {
     }
 }
 
+Payload FromDrop(const SDL_DropEvent& drop) {
+    DropEvent out{.x = drop.x, .y = drop.y, .data = drop.data != nullptr ? drop.data : ""};
+    switch (drop.type) {
+    case SDL_EVENT_DROP_FILE: out.part = DropPart::kFile; return out;
+    case SDL_EVENT_DROP_TEXT: out.part = DropPart::kText; return out;
+    case SDL_EVENT_DROP_COMPLETE: return out;
+    default: return std::nullopt;
+    }
+}
+
 Payload FromDevices(const SDL_Event& event) {
     switch (event.type) {
     case SDL_EVENT_GAMEPAD_ADDED:
@@ -124,6 +134,7 @@ Payload FromDevices(const SDL_Event& event) {
 
 Payload Convert(SDL_Window* window, const SDL_Event& event, bool relative) {
     if (event.type >= SDL_EVENT_WINDOW_FIRST && event.type <= SDL_EVENT_WINDOW_LAST) return FromWindow(window, event);
+    if (event.type >= SDL_EVENT_DROP_FILE && event.type <= SDL_EVENT_DROP_POSITION) return FromDrop(event.drop);
     if (Payload payload = FromKeyboard(event)) return payload;
     if (Payload payload = FromMouse(event, relative)) return payload;
     return FromDevices(event);

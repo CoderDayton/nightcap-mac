@@ -6,6 +6,7 @@
 #include <cstdlib>
 
 #include "nightcap/darwin/appkit.h"
+#include "nightcap/darwin/coregraphics.h"
 #include "nightcap/darwin/forcefeedback.h"
 #include "nightcap/darwin/foundation.h"
 #include "nightcap/darwin/libsystem.h"
@@ -163,6 +164,20 @@ TEST_F(DarwinMetal, TargetsMadeBeforeTheFirstFrameFollowTheRenderScale) {
     EXPECT_EQ(texture->descriptor().height, 180U);
 }
 #endif
+
+TEST_F(DarwinMetal, AStudioLayerDrawsInTheWindowItsViewMovedTo) {
+    LoadWithGpu();
+    if (IsSkipped()) return;
+    use_host_displays(true);
+    ASSERT_EQ(call("_probe_layer_setup"), 1);
+    const auto frames = probe<int (*)(int)>(linker_, "_probe_layer_frames");
+    const auto move = probe<void (*)()>(linker_, "_probe_layer_change_window");
+    ASSERT_TRUE(frames != nullptr && move != nullptr);
+    EXPECT_EQ(frames(3), 3);
+    move();
+    EXPECT_EQ(frames(3), 3);
+    use_host_displays(false);
+}
 
 TEST_F(DarwinMetal, SplitLayersStackAsTheirViewsAndLeaveWithThem) {
     LoadWithGpu();

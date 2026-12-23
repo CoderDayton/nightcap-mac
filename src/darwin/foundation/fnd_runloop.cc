@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "fnd_string.h"
+#include "nightcap/darwin/coregraphics.h"
 #include "nightcap/darwin/dispatch.h"
 #include "nightcap/graphics/pacing.h"
 
@@ -173,6 +174,7 @@ struct LoopState {
     std::atomic<std::uint32_t> hooks{0};
     std::mutex lock;
     std::vector<Id> sources;
+    std::vector<std::pair<std::string, Id>> source_modes;     // sources by common mode, not retained
     std::vector<std::pair<std::string, Id>> private_sources;  // by mode
     std::vector<std::string> added_common_modes;
     std::vector<Id> timers;
@@ -316,12 +318,26 @@ void source_removed(Id loop, Id source, Id mode) {
     if (s.context.cancel != nullptr) s.context.cancel(s.context.info, loop, mode);
 }
 
-void remove_common_source(Id loop, Id source) {
+std::string common_mode(Id mode) { return mode != nullptr ? utf8_of(mode) : "kCFRunLoopDefaultMode"; }
+
+// Takes the source out of one common mode, or of all of them. It leaves the loop with its last one.
+void remove_common_source(Id loop, Id source, const std::string* mode) {
     LoopState& l = loop_of(loop);
     {
         const std::lock_guard guard(l.lock);
         const auto it = std::find(l.sources.begin(), l.sources.end(), source);
         if (it == l.sources.end()) return;
+        auto& modes = l.source_modes;
+        const auto is_source = [source](const auto& entry) { return entry.second == source; };
+        if (mode == nullptr) {
+            std::erase_if(modes, is_source);
+        } else {
+            auto left = std::find(modes.begin(), modes.end(), std::pair{*mode, source});
+            // The common modes run together, so one name stands for another.
+            if (left == modes.end()) left = std::find_if(modes.begin(), modes.end(), is_source);
+            if (left != modes.end()) modes.erase(left);
+            if (std::any_of(modes.begin(), modes.end(), is_source)) return;
+        }
         l.sources.erase(it);
         l.retired.push_back(source);
     }
@@ -334,37 +350,56 @@ void runloop_add_common_mode(Id loop, Id mode) {
     LoopState& l = loop_of(loop);
     std::string name = private_mode(l, mode);
     if (name.empty()) return;
-    const std::lock_guard guard(l.lock);
-    std::erase_if(l.private_sources, [&](const auto& entry) {
-        if (entry.first != name) return false;
-        l.sources.push_back(entry.second);
-        return true;
-    });
-    std::vector<Id> already;
-    std::erase_if(l.private_timers, [&](const auto& entry) {
-        if (entry.first != name) return false;
-        const bool listed = std::find(l.timers.begin(), l.timers.end(), entry.second) != l.timers.end();
-        (listed ? already : l.timers).push_back(entry.second);
-        return true;
-    });
-    for (Id timer : already) objc::release(timer);  // the common list holds its own reference
-    l.added_common_modes.push_back(std::move(name));
+    std::vector<Id> listed_sources;
+    {
+        const std::lock_guard guard(l.lock);
+        std::erase_if(l.private_sources, [&](const auto& entry) {
+            if (entry.first != name) return false;
+            const bool listed = std::find(l.sources.begin(), l.sources.end(), entry.second) != l.sources.end();
+            (listed ? listed_sources : l.sources).push_back(entry.second);
+            l.source_modes.push_back(entry);
+            return true;
+        });
+        std::vector<Id> already;
+        std::erase_if(l.private_timers, [&](const auto& entry) {
+            if (entry.first != name) return false;
+            const bool listed = std::find(l.timers.begin(), l.timers.end(), entry.second) != l.timers.end();
+            (listed ? already : l.timers).push_back(entry.second);
+            return true;
+        });
+        for (Id timer : already) objc::release(timer);  // the common list holds its own reference
+        l.added_common_modes.push_back(std::move(name));
+    }
+    for (Id source : listed_sources) {
+        source_removed(loop, source, mode);
+        objc::release(source);
+    }
 }
 
 void runloop_add_source(Id loop, Id source, Id mode) {
     LoopState& l = loop_of(loop);
     std::string name = private_mode(l, mode);
     const bool common = name.empty();
+    std::pair entry{common ? common_mode(mode) : std::move(name), source};
+    SourceState& s = source_of(source);
+    s.loop = loop;
     {
         const std::lock_guard guard(l.lock);
-        objc::retain(source);
+        // The Player's sources are listed once per add, whatever the mode.
+        if (host_displays()) {
+            const auto& modes = common ? l.source_modes : l.private_sources;
+            if (std::find(modes.begin(), modes.end(), entry) != modes.end()) return;
+            if (common) {
+                l.source_modes.push_back(std::move(entry));
+                if (std::find(l.sources.begin(), l.sources.end(), source) != l.sources.end()) return;
+            }
+        }
         if (common)
             l.sources.push_back(source);
         else
-            l.private_sources.emplace_back(std::move(name), source);
+            l.private_sources.push_back(std::move(entry));
+        objc::retain(source);
     }
-    SourceState& s = source_of(source);
-    s.loop = loop;
     if (s.context.schedule != nullptr)
         s.context.schedule(s.context.info, loop, common ? constant_string("kCFRunLoopDefaultMode") : mode);
     wake_fd(l.wake);
@@ -373,7 +408,10 @@ void runloop_add_source(Id loop, Id source, Id mode) {
 void runloop_remove_source(Id loop, Id source, Id mode) {
     LoopState& l = loop_of(loop);
     const std::string name = private_mode(l, mode);
-    if (name.empty()) return remove_common_source(loop, source);
+    if (name.empty()) {
+        const std::string common = common_mode(mode);
+        return remove_common_source(loop, source, &common);
+    }
     {
         const std::lock_guard guard(l.lock);
         const auto it = std::find(l.private_sources.begin(), l.private_sources.end(), std::pair{name, source});
@@ -399,7 +437,7 @@ void runloop_source_invalidate(Id source) {
             return true;
         });
     }
-    remove_common_source(loop, source);
+    remove_common_source(loop, source, nullptr);
     for (const std::string& mode : modes) {
         source_removed(loop, source, string_utf8(mode));
         objc::release(source);

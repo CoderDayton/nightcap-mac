@@ -72,6 +72,9 @@ private:
     std::unique_ptr<Native> native_;
 };
 
+// The folder of fonts the app brings with it, read once before the first lookup; empty for none.
+std::string app_fonts_folder();
+
 const std::vector<std::string>& families();
 std::vector<FaceInfo> faces_of(std::string_view family);
 std::optional<FaceInfo> face_named(std::string_view name);

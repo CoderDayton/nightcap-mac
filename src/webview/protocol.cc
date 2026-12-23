@@ -325,7 +325,8 @@ std::optional<std::string> encode_start(const Start& start) {
         field(*encoded);
     }
     field(start.application_name);
-    for (const bool bit : {start.private_data, start.hidden, start.autoplay, start.ad_messages}) field(bit ? "1" : "0");
+    for (const bool bit : {start.private_data, start.hidden, start.autoplay, start.ad_messages, start.panel})
+        field(bit ? "1" : "0");
     if (out.size() > kMaxStartBytes) return std::nullopt;
     return out;
 }
@@ -369,7 +370,7 @@ Result<Start> decode_start(std::string_view bytes) {
     const auto name = next();
     if (!name || !is_application_name(*name)) return fail("webview start request has an invalid application name");
     start.application_name = std::string(*name);
-    for (bool* bit : {&start.private_data, &start.hidden, &start.autoplay, &start.ad_messages}) {
+    for (bool* bit : {&start.private_data, &start.hidden, &start.autoplay, &start.ad_messages, &start.panel}) {
         const auto flag = next();
         if (!flag || !is_bit(*flag)) return fail("webview start request has an invalid page option");
         *bit = *flag == "1";

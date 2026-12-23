@@ -9,6 +9,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <deque>
+#include <iterator>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -60,6 +62,8 @@ Id* drag_slot(std::int64_t type) {
     return nullptr;
 }
 std::vector<Id> g_posted;
+// Studio's undelivered input. A handler that waits, as a drag does, gets what followed its own event from here.
+std::deque<appkit::RawEvent> g_waiting;
 std::atomic<OpenUrlSource> g_url_source{nullptr};
 std::atomic<OpenedLinkObserver> g_link_observer{nullptr};
 std::mutex g_own_links_lock;
@@ -188,6 +192,7 @@ void window_send_event(Id window, Sel, Id event) {
             target = *held;
             if (type == kLeftUp || type == kRightUp || type == kOtherUp) *held = nullptr;
         }
+        note_pointer_view(target);
     }
     if (input_trace() && type != kMoved && type != kLeftDrag && type != kRightDrag && type != kOtherDrag) {
         std::fprintf(stderr, "[nightcap] input %s -> %s\n", selector,
@@ -212,11 +217,7 @@ void dispatch_event(Id event) {
         event = call_block<Id>(monitor.block, event);
         if (event == nullptr) return;
     }
-    if (event != g_current_event) {
-        objc::retain(event);
-        if (g_current_event != nullptr) objc::release(g_current_event);
-        g_current_event = event;
-    }
+    set_current_event(event);
     if (Id window = object_prop(event, "window")) {
         msg<void>(window, "sendEvent:", event);
     } else if (Id key = key_window()) {
@@ -290,6 +291,7 @@ bool follow_window_drag(std::int64_t type) {
 void deliver_crossing(Id window, bool entered) {
     if (window == nullptr || S(window).content_view == nullptr) return;
     g_client_inside = entered;
+    if (!entered) note_pointer_view(nullptr);
     cross_view(S(window).content_view, window, entered);
 }
 
@@ -327,6 +329,56 @@ bool typing(appkit::EventKind kind) {
 }
 
 std::atomic<std::uint32_t> g_modifier_flags{0};
+
+DragInput drag_input(std::int64_t type, std::uint32_t key, Point at) {
+    using enum DragInput::Kind;
+    constexpr std::uint32_t kEscapeKey = 53;
+    switch (type) {
+    case kMoved: return {kHover, at};
+    case kLeftDrag:
+    case kRightDrag:
+    case kOtherDrag: return {kMove, at};
+    case kLeftDown:
+    case kRightDown:
+    case kOtherDown: return {kDown, at};
+    case kLeftUp:
+    case kRightUp:
+    case kOtherUp: return {kUp, at};
+    case ak::kKeyDown: return {key == kEscapeKey ? kEscape : DragInput::Kind::kKeyDown, at};
+    case ak::kFlags: return {DragInput::Kind::kFlags, at};
+    default: return {kOther, at};
+    }
+}
+
+// Qt takes any scroll that isn't precise for a whole wheel notch. SDL counts all scrolling in notches: a wheel moves by
+// whole 120ths of one, a touchpad by a tenth of its pixels.
+class PreciseScroll {
+public:
+    // The whole pixels to scroll by, or nothing for a plain wheel's notches.
+    std::optional<Point> pixels(double x, double y) {
+        const auto now = std::chrono::steady_clock::now();
+        if (!steps_of(120, x) || !steps_of(120, y)) touched_until_ = now + kSameTouch;
+        const bool touch = now < touched_until_;
+        if (!touch && steps_of(1, x) && steps_of(1, y)) return std::nullopt;
+        const double scale = touch ? kTouchPixels : kNotchPixels;
+        left_.x += x * scale, left_.y += y * scale;
+        const Point whole{std::trunc(left_.x), std::trunc(left_.y)};
+        left_.x -= whole.x, left_.y -= whole.y;
+        return whole;
+    }
+
+private:
+    static bool steps_of(double notch, double delta) {
+        return std::abs(delta * notch - std::round(delta * notch)) < 1e-3;
+    }
+
+    static constexpr std::chrono::milliseconds kSameTouch{200};
+    // Qt turns a pixel into 2 of a notch's 120 units.
+    static constexpr double kTouchPixels = 10, kNotchPixels = 60;
+    std::chrono::steady_clock::time_point touched_until_{};
+    Point left_{0, 0};
+};
+PreciseScroll g_scroll;
 
 void convert_raw(const appkit::RawEvent& raw, Id app) {
     using appkit::EventKind;
@@ -369,6 +421,9 @@ void convert_raw(const appkit::RawEvent& raw, Id app) {
     case EventKind::kTextEditing:
     case EventKind::kTextInput: text_input_deliver(window != nullptr ? key_holder(window) : key_window(), raw); return;
     case EventKind::kPaste: send_paste(window != nullptr ? key_holder(window) : key_window()); return;
+    case EventKind::kDrop:
+        if (window != nullptr) drop_from_outside(window, raw);
+        return;
     case EventKind::kQuit: msg<void>(app, "terminate:", nullptr); return;
     case EventKind::kNone:
     case EventKind::kWake: return;
@@ -404,6 +459,8 @@ void convert_raw(const appkit::RawEvent& raw, Id app) {
         dx = std::trunc(g_pointer.carry_x), dy = std::trunc(g_pointer.carry_y);
         g_pointer.carry_x -= dx, g_pointer.carry_y -= dy;
     }
+    const std::optional<Point> scrolled = type == kScroll && host_displays() ? g_scroll.pixels(dx, dy) : std::nullopt;
+    if (scrolled && scrolled->x == 0 && scrolled->y == 0) return;
     const double h = content_height(window);
     Id event = make_event(type, window, Point{x, h - y});
     set_number_prop(event, "modifierFlags", static_cast<double>(raw.modifiers));
@@ -416,9 +473,9 @@ void convert_raw(const appkit::RawEvent& raw, Id app) {
     // Roblox scales a non-precise wheel's scrollingDelta by 500/1000 (MacScrollWheel*GainThousandths), expecting
     // macOS's accelerated wheel values; twice the tick count gives one step per tick, as on Windows.
     constexpr double kWheelTick = 2;
-    set_number_prop(event, "scrollingDeltaX", type == kScroll ? dx * kWheelTick : dx);
-    set_number_prop(event, "scrollingDeltaY", type == kScroll ? dy * kWheelTick : dy);
-    set_number_prop(event, "hasPreciseScrollingDeltas", 0);
+    set_number_prop(event, "scrollingDeltaX", scrolled ? scrolled->x : type == kScroll ? dx * kWheelTick : dx);
+    set_number_prop(event, "scrollingDeltaY", scrolled ? scrolled->y : type == kScroll ? dy * kWheelTick : dy);
+    set_number_prop(event, "hasPreciseScrollingDeltas", scrolled ? 1 : 0);
     set_number_prop(event, "timestamp",
                     static_cast<double>(std::chrono::duration_cast<std::chrono::microseconds>(
                                             std::chrono::steady_clock::now().time_since_epoch())
@@ -429,7 +486,7 @@ void convert_raw(const appkit::RawEvent& raw, Id app) {
         set_object_prop(event, "charactersIgnoringModifiers",
                         string_utf8(raw.unmodified_text.empty() ? raw.text : raw.unmodified_text));
     }
-    msg<void>(app, "sendEvent:", event);
+    if (!drag_takes(drag_input(type, raw.key, Point{x, h - y}), window, event)) msg<void>(app, "sendEvent:", event);
     objc::release(event);
 }
 
@@ -646,36 +703,58 @@ void quit_if_reply_overdue(Id app) {
     app_reply_terminate(app, nullptr, 1);
 }
 
-void app_run(Id app, Sel) {
-    app_finish_launching(app, nullptr);
-    g_stop = false;
+// One pass of the main loop, asleep for up to `limit` seconds until there is something to do.
+void wait_and_pump(double limit) {
     // Work posted to the main thread wakes the run loop's eventfd directly. SDL's
     // own wake goes through a compositor round trip on Wayland: 72 us mean, 320 us
     // p99, against 9 us and 70 us for the eventfd. So the first part of a wait is
     // on the eventfd alone; input that arrives then waits at most this long.
     constexpr double kDirectWaitSeconds = 0.002;
+    const double wait = std::min(runloop_next_wait(runloop_main()), limit);
+    if (wait >= 0.001) {
+        const double direct = std::min(wait, kDirectWaitSeconds);
+        const double rest = wait - direct;
+        const bool woken = runloop_wait(runloop_main(), direct);
+        app_pump(!woken && rest >= 0.001 ? static_cast<int>(rest * 1000.0) : 0);
+        return;
+    }
+    runloop_wait(runloop_main(), wait);
+    app_pump(0);
+}
+constexpr double kLongestWaitSeconds = 0.1;
+
+// Qt posts events to end its waits, and puts back what a wait returned for the next pass to send.
+void send_posted_events(Id app) {
+    if (!host_displays()) return;
+    for (Id event : std::exchange(g_posted, {})) {
+        msg<void>(app, "sendEvent:", event);
+        objc::release(event);
+    }
+}
+
+void app_run(Id app, Sel) {
+    app_finish_launching(app, nullptr);
+    g_stop = false;
     while (!g_stop) {
-        const double wait = std::min(runloop_next_wait(runloop_main()), 0.1);
-        if (wait >= 0.001) {
-            const double direct = std::min(wait, kDirectWaitSeconds);
-            const double rest = wait - direct;
-            const bool woken = runloop_wait(runloop_main(), direct);
-            app_pump(!woken && rest >= 0.001 ? static_cast<int>(rest * 1000.0) : 0);
-            continue;
-        }
-        runloop_wait(runloop_main(), wait);
-        app_pump(0);
+        wait_and_pump(kLongestWaitSeconds);
+        send_posted_events(app);
     }
     g_stop = false;
 }
 
-Id app_next_event(Id, Sel, std::uint64_t, Id, Id, signed char) {
+// Input goes straight to sendEvent: from the pump, so a wait ends with nothing to return once anything happened.
+// Qt's loops ask again; without the wait they'd spin for as long as a dialog is open.
+Id app_next_event(Id, Sel, std::uint64_t, Id until, Id, signed char) {
     if (!g_posted.empty()) {
         Id event = g_posted.front();
         g_posted.erase(g_posted.begin());
         return keep(event);
     }
-    app_pump(0);
+    const double left = host_displays() && until != nullptr ? msg<double>(until, "timeIntervalSinceNow") : 0;
+    if (left > 0)
+        wait_and_pump(std::min(left, kLongestWaitSeconds));
+    else
+        app_pump(0);
     return nullptr;
 }
 void app_post_event(Id, Sel, Id event, signed char at_start) {
@@ -725,7 +804,8 @@ void* app_begin_modal(Id self, Sel, Id window) {
     msg<void>(window, "makeKeyAndOrderFront:", nullptr);
     return session;
 }
-std::int64_t app_run_modal_session(Id, Sel, void* session) {
+std::int64_t app_run_modal_session(Id app, Sel, void* session) {
+    send_posted_events(app);
     app_pump(0);
     // An event handler may have ended the session during the pump.
     if (std::ranges::find(g_modal_sessions, session) == g_modal_sessions.end()) return kModalStop;
@@ -775,6 +855,19 @@ Id app_focused_element(Id, Sel) { return nullptr; }
 
 }  // namespace
 
+std::uint64_t pressed_buttons() { return g_pressed_buttons; }
+
+void set_current_event(Id event) {
+    if (event == g_current_event) return;
+    objc::retain(event);
+    if (g_current_event != nullptr) objc::release(g_current_event);
+    g_current_event = event;
+}
+
+void app_run_until(const bool& done) {
+    while (!done && !g_terminating) wait_and_pump(kLongestWaitSeconds);
+}
+
 std::uint32_t current_modifier_flags() { return g_modifier_flags.load(std::memory_order_relaxed); }
 
 Id* app_variable() {
@@ -787,6 +880,7 @@ void app_pump(int timeout_ms) {
     perf::TraceWriter* const trace = perf::ActiveProfileTrace();
     const auto now = [trace] { return trace != nullptr ? perf::TraceClockNanos() : 0; };
     std::vector<appkit::RawEvent> raw;
+    if (!g_waiting.empty()) timeout_ms = 0;
     const std::uint64_t polled = now();
     const std::uint64_t wait_start = timeout_ms > 0 ? graphics::pacing::Now() : 0;
     text_input_follow_text_box();
@@ -804,9 +898,17 @@ void app_pump(int timeout_ms) {
                      {{"timeout_ms", timeout_ms}, {"events", static_cast<std::int64_t>(raw.size())}});
     }
     Id app = app_shared(nullptr, nullptr);
-    if (!raw.empty()) {
+    const bool queued = host_displays();
+    if (queued) std::ranges::move(raw, std::back_inserter(g_waiting));
+    if (!raw.empty() || !g_waiting.empty()) {
         const graphics::pacing::MainScope scope("deliver input events");
-        for (std::size_t i = 0; i < raw.size(); ++i) {
+        while (!g_waiting.empty()) {
+            const appkit::RawEvent event = std::move(g_waiting.front());
+            g_waiting.pop_front();
+            convert_raw(event, app);
+            if (!g_waiting.empty() && typing(event.kind)) drain_main_queue(std::chrono::milliseconds(0));
+        }
+        for (std::size_t i = 0; !queued && i < raw.size(); ++i) {
             convert_raw(raw[i], app);
             // macOS runs the main queue between events. Roblox's chat commits typed text and empties its text view from
             // the main queue, dropping text that arrives before that runs.
@@ -828,7 +930,7 @@ void app_pump(int timeout_ms) {
     quit_if_reply_overdue(app);
 }
 
-void app_wait_modal(const std::atomic<bool>& done) {
+void app_wait_modal(const std::atomic<bool>& done, bool keep_running) {
     constexpr int kModalPollMs = 50;
     const auto dropped = [](appkit::EventKind kind) {
         using enum appkit::EventKind;
@@ -846,17 +948,25 @@ void app_wait_modal(const std::atomic<bool>& done) {
         default: return false;
         }
     };
+    const auto closes = [](appkit::EventKind kind) {
+        return kind == appkit::EventKind::kWindowClose || kind == appkit::EventKind::kQuit;
+    };
+    Id app = app_shared(nullptr, nullptr);
     std::vector<appkit::RawEvent> held;
     std::vector<appkit::RawEvent> raw;
     while (!done.load(std::memory_order_acquire)) {
         raw.clear();
+        if (keep_running) display_dirty_windows();
         appkit_backend().poll(kModalPollMs, raw);
         for (appkit::RawEvent& event : raw) {
-            if (!dropped(event.kind)) held.push_back(std::move(event));
+            if (dropped(event.kind)) continue;
+            if (keep_running && !closes(event.kind))
+                convert_raw(event, app);
+            else
+                held.push_back(std::move(event));
         }
+        if (keep_running) runloop_run(runloop_main(), 0, false);
     }
-    if (held.empty()) return;
-    Id app = app_shared(nullptr, nullptr);
     for (const appkit::RawEvent& event : held) convert_raw(event, app);
 }
 
@@ -929,6 +1039,8 @@ void forget_drag_target(Id view) {
         if (held == view) held = nullptr;
     }
 }
+
+void forget_held_views() { std::ranges::fill(g_drag_targets, nullptr); }
 
 void note_centre_warp(double global_x, double global_y) {
     const Point cursor = pointer_from_top_left();

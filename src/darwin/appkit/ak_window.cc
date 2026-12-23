@@ -13,13 +13,16 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -29,6 +32,9 @@
 #include "nightcap/darwin/coregraphics.h"
 #include "nightcap/graphics/pacing.h"
 #include "nightcap/graphics/surface_commits.h"
+#if NIGHTCAP_HAVE_METAL
+#include "nightcap/graphics/window_looks.h"
+#endif
 #include "nightcap/platform/sdl/clipboard.h"
 #include "nightcap/platform/display_refresh.h"
 #include "nightcap/platform/input/gamepad.h"
@@ -50,7 +56,17 @@ window::StockCursors g_stock_cursors;
 using platform::IsModifierScancode;
 using platform::KeyText;
 using platform::MacKeyCode;
-using platform::MacModifierFlags;
+
+std::uint32_t MacModifierFlags(std::uint32_t mod) {
+    if (!host_displays()) return platform::MacModifierFlags(mod);
+    const std::uint32_t alt_gr = (mod & SDL_KMOD_MODE) != 0 ? platform::kMacFlagRightOption : 0;
+    return platform::MacModifierFlags(platform::LinuxShortcutKeymod(mod)) | alt_gr;
+}
+
+// UTF-8 for a code point below U+10000, control characters included.
+std::string key_character_text(std::uint32_t c) {
+    return c < 0x20 || c == 0x7f ? std::string(1, static_cast<char>(c)) : KeyText(c);
+}
 
 int env_int(const char* name, int fallback) {
     const char* text = std::getenv(name);
@@ -58,6 +74,24 @@ int env_int(const char* name, int fallback) {
     char* end = nullptr;
     const long value = std::strtol(text, &end, 10);
     return *end == '\0' && value > 0 && value <= 16384 ? static_cast<int>(value) : fallback;
+}
+
+// What SDL reads until it answers.
+struct FileDialog {
+    FilesPicked picked;
+    std::string names, patterns;
+    std::array<SDL_DialogFileFilter, 2> filters{};
+};
+
+void SDLCALL file_dialog_done(void* context, const char* const* files, int) {
+    const std::unique_ptr<FileDialog> dialog(static_cast<FileDialog*>(context));
+    std::vector<std::string> paths;
+    if (files == nullptr) {
+        std::fprintf(stderr, "[nightcap] The file window could not open: %s\n", SDL_GetError());
+    } else {
+        for (; *files != nullptr; ++files) paths.emplace_back(*files);
+    }
+    dialog->picked(std::move(paths));
 }
 
 class SdlBackend : public Backend {
@@ -70,10 +104,14 @@ public:
         pad_.shutdown();
         for (void* context : contexts_) window::host::DropGlContext(context);
         mtl::close_layers(0);
+#if NIGHTCAP_HAVE_METAL
+        nightcap::graphics::CloseWindowLooks();
+#endif
         window::host::Stop();
     }
 
-    bool init(const std::filesystem::path& window_state) {
+    bool init(const std::filesystem::path& window_state, const std::filesystem::path& looks) {
+        looks_ = looks;
         if (!window_state.empty()) {
             if (const Result<void> configured = window::host::PersistPlacement(window_state); !configured) {
                 std::fprintf(stderr, "[nightcap] %s\n", configured.error().message.c_str());
@@ -129,6 +167,9 @@ public:
     void destroy_window(int window) override {
         if (id_of(window) == window::host::GameWindowId()) mouse_lock_registered_ = false;
         mtl::close_layers(window);
+#if NIGHTCAP_HAVE_METAL
+        nightcap::graphics::ForgetWindowLooks(find(window));
+#endif
         window::host::CloseWindow(id_of(window));
     }
     void set_title(int window, const std::string& title) override {
@@ -179,6 +220,17 @@ public:
     bool maximized(int window) override {
         SDL_Window* w = find(window);
         return w != nullptr && (SDL_GetWindowFlags(w) & SDL_WINDOW_MAXIMIZED) != 0;
+    }
+#if NIGHTCAP_HAVE_METAL
+    void set_title_bar(int window, std::uint32_t rgb) override {
+        nightcap::graphics::SetTitleBarColor(find(window), rgb, looks_);
+    }
+    void set_shadow(int window, bool on) override { nightcap::graphics::SetWindowShadow(find(window), on); }
+#endif
+    void set_opacity(int window, double opacity) override {
+        SDL_Window* w = find(window);
+        // SDL leaves the change pending on the window's surface.
+        if (w != nullptr && SDL_SetWindowOpacity(w, static_cast<float>(opacity))) mtl::expose_window(window);
     }
     double window_scale(int window) override {
         SDL_Window* w = find(window);
@@ -273,6 +325,9 @@ public:
         }
     }
     void set_cursor_visible(bool visible) override { cursor_hidden_ = !visible; }
+    std::array<std::uint32_t, 4> key_characters(std::uint32_t mac_key) override {
+        return platform::KeyLevelsOf(mac_key);
+    }
 
     window::CursorImagePtr custom_cursor(const unsigned char* rgba, int width, int height, int hot_x, int hot_y) {
         const std::size_t size = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4;
@@ -358,6 +413,38 @@ public:
                                                    SDL_PROP_WINDOW_WAYLAND_XDG_TOPLEVEL_EXPORT_HANDLE_STRING, nullptr);
         return handle != nullptr ? handle : "";
     }
+    void pick_files(const FilePanel& panel, FilesPicked picked) override {
+        using Kind = FilePanel::Kind;
+        auto dialog = std::make_unique<FileDialog>();
+        dialog->picked = std::move(picked);
+        for (const std::string& extension : panel.extensions) {
+            dialog->names += (dialog->names.empty() ? "*." : ", *.") + extension;
+            dialog->patterns += (dialog->patterns.empty() ? "" : ";") + extension;
+        }
+        const SDL_PropertiesID props = SDL_CreateProperties();
+        if (panel.kind != Kind::kFolder && !panel.extensions.empty()) {
+            dialog->filters = {{{dialog->names.c_str(), dialog->patterns.c_str()}, {"All files", "*"}}};
+            SDL_SetPointerProperty(props, SDL_PROP_FILE_DIALOG_FILTERS_POINTER, dialog->filters.data());
+            SDL_SetNumberProperty(props, SDL_PROP_FILE_DIALOG_NFILTERS_NUMBER, panel.kind == Kind::kOpen ? 2 : 1);
+        }
+        if (SDL_Window* parent = find(panel.window)) {
+            SDL_SetPointerProperty(props, SDL_PROP_FILE_DIALOG_WINDOW_POINTER, parent);
+        }
+        // A trailing slash marks a folder.
+        const std::string location =
+            (panel.folder.empty() || panel.folder.ends_with('/') ? panel.folder : panel.folder + "/") + panel.name;
+        if (!location.empty()) SDL_SetStringProperty(props, SDL_PROP_FILE_DIALOG_LOCATION_STRING, location.c_str());
+        if (!panel.title.empty()) SDL_SetStringProperty(props, SDL_PROP_FILE_DIALOG_TITLE_STRING, panel.title.c_str());
+        if (!panel.accept.empty()) {
+            SDL_SetStringProperty(props, SDL_PROP_FILE_DIALOG_ACCEPT_STRING, panel.accept.c_str());
+        }
+        SDL_SetBooleanProperty(props, SDL_PROP_FILE_DIALOG_MANY_BOOLEAN, panel.many);
+        const SDL_FileDialogType type = panel.kind == Kind::kSave     ? SDL_FILEDIALOG_SAVEFILE
+                                        : panel.kind == Kind::kFolder ? SDL_FILEDIALOG_OPENFOLDER
+                                                                      : SDL_FILEDIALOG_OPENFILE;
+        SDL_ShowFileDialogWithProperties(type, file_dialog_done, dialog.release(), props);
+        SDL_DestroyProperties(props);
+    }
     void start_text_input(int window, const TextInputRect& caret) override {
         if (id_of(window) != window::host::GameWindowId()) return;
         window::ImeCaret ime;
@@ -374,6 +461,13 @@ public:
 private:
     static std::uint32_t id_of(int window) { return window > 0 ? static_cast<std::uint32_t>(window) : 0; }
     static SDL_Window* find(int window) { return window::host::SdlWindowOf(id_of(window)); }
+    static int mac_button(int button) {
+        return button == SDL_BUTTON_RIGHT ? 1 : button == SDL_BUTTON_MIDDLE ? 2 : button - 1;
+    }
+    static int dragged_button(SDL_MouseButtonFlags held) {
+        if ((held & SDL_BUTTON_LMASK) != 0) return 0;
+        return (held & SDL_BUTTON_RMASK) != 0 ? 1 : mac_button(std::countr_zero(held) + 1);
+    }
 
     void translate(const platform::PlatformEvent& event) {
         if (out_ == nullptr) return;
@@ -406,7 +500,9 @@ private:
         } else if (const auto* crossing = std::get_if<platform::PointerCrossingEvent>(&event.payload)) {
             r.kind = crossing->entered ? EventKind::kMouseEntered : EventKind::kMouseExited;
         } else if (const auto* motion = std::get_if<platform::MouseMotionEvent>(&event.payload)) {
-            r.kind = (motion->buttons & SDL_BUTTON_LMASK) != 0 ? EventKind::kMouseDragged : EventKind::kMouseMoved;
+            const SDL_MouseButtonFlags held = motion->buttons & (host_displays() ? ~0U : SDL_BUTTON_LMASK);
+            r.kind = held != 0 ? EventKind::kMouseDragged : EventKind::kMouseMoved;
+            if (held != 0) r.button = dragged_button(held);
             r.x = static_cast<double>(motion->x), r.y = static_cast<double>(motion->y);
             r.dx = static_cast<double>(motion->delta_x), r.dy = static_cast<double>(motion->delta_y);
             r.relative = motion->relative;
@@ -414,10 +510,7 @@ private:
         } else if (const auto* button = std::get_if<platform::MouseButtonEvent>(&event.payload)) {
             r.kind = button->pressed ? EventKind::kMouseDown : EventKind::kMouseUp;
             r.x = static_cast<double>(button->x), r.y = static_cast<double>(button->y);
-            r.button = button->button == SDL_BUTTON_LEFT     ? 0
-                       : button->button == SDL_BUTTON_RIGHT  ? 1
-                       : button->button == SDL_BUTTON_MIDDLE ? 2
-                                                             : button->button - 1;
+            r.button = mac_button(button->button);
             r.click_count = button->clicks;
             r.relative = button->relative;
             r.modifiers = MacModifierFlags(SDL_GetModState());
@@ -429,10 +522,11 @@ private:
             r.relative = wheel->relative;
             r.modifiers = MacModifierFlags(SDL_GetModState());
         } else if (const auto* key = std::get_if<platform::KeyEvent>(&event.payload)) {
-            const auto scancode = static_cast<SDL_Scancode>(key->scancode);
-            const auto mod = static_cast<SDL_Keymod>(key->modifiers);
-            r.key = MacKeyCode(scancode);
-            r.modifiers = MacModifierFlags(mod);
+            const std::uint32_t scancode =
+                host_displays() ? platform::LinuxShortcutScancode(key->scancode, key->modifiers) : key->scancode;
+            r.key = scancode == SDL_SCANCODE_NONUSBACKSLASH && !host_displays() ? platform::kNoMacKey
+                                                                                : MacKeyCode(scancode);
+            r.modifiers = MacModifierFlags(key->modifiers);
             r.repeat = key->repeat;
             if (IsModifierScancode(scancode)) {
                 r.kind = EventKind::kFlagsChanged;
@@ -441,12 +535,31 @@ private:
                 const bool typing = key->pressed && window::host::ImeLive();
                 if (platform::PastesIntoTextBox(key->scancode, key->modifiers, typing)) {
                     r.kind = EventKind::kPaste;
+                } else if (const std::uint32_t c =
+                               host_displays() ? platform::MacKeyCharacter(scancode, key->modifiers) : 0;
+                           c != 0) {
+                    r.text = r.unmodified_text = key_character_text(c);
                 } else {
                     platform::KeyCharacters typed = platform::KeyCharactersFor(key->scancode, key->modifiers, typing);
                     r.text = std::move(typed.text);
                     r.unmodified_text = std::move(typed.ignoring_modifiers);
                 }
             }
+        } else if (const auto* drop = std::get_if<platform::DropEvent>(&event.payload)) {
+            if (!host_displays()) return;
+            if (drop->part == platform::DropPart::kFile) {
+                dropped_.files.push_back(drop->data);
+                return;
+            }
+            if (drop->part == platform::DropPart::kText) {
+                dropped_.text += (dropped_.text.empty() ? "" : "\n") + drop->data;
+                return;
+            }
+            r = std::exchange(dropped_, {});
+            if (r.files.empty() && r.text.empty()) return;
+            r.kind = EventKind::kDrop;
+            r.window = static_cast<int>(event.window_id);
+            r.x = static_cast<double>(drop->x), r.y = static_cast<double>(drop->y);
         } else if (const auto* typed = std::get_if<platform::TextInputEvent>(&event.payload)) {
             r.kind = EventKind::kTextInput;
             r.text = typed->text;
@@ -473,8 +586,10 @@ private:
         out_->push_back(std::move(r));
     }
 
+    std::filesystem::path looks_;
     std::vector<void*> contexts_;
     std::vector<RawEvent>* out_ = nullptr;
+    RawEvent dropped_;  // the files and text of a drop still arriving
     platform::SdlGamepadManager pad_;
     window::CursorImagePtr last_custom_;
     window::CursorShape cursor_shape_ = window::CursorShape::kArrow;
@@ -506,9 +621,10 @@ bool add_stock_cursor(const std::filesystem::path& guest_png, bool text) {
                                text ? window::CursorShape::kText : window::CursorShape::kArrow);
 }
 
-std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path& window_state) {
+std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path& window_state,
+                                          const std::filesystem::path& looks) {
     auto backend = std::make_unique<SdlBackend>();
-    if (!backend->init(window_state)) return nullptr;
+    if (!backend->init(window_state, looks)) return nullptr;
     return backend;
 }
 
@@ -517,7 +633,9 @@ std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path& window_st
 #else
 
 namespace nightcap::darwin::appkit {
-std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path&) { return nullptr; }
+std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path&, const std::filesystem::path&) {
+    return nullptr;
+}
 void set_system_cursors(bool) {}
 bool add_stock_cursor(const std::filesystem::path&, bool) { return false; }
 void set_game_session_active(bool) {}
