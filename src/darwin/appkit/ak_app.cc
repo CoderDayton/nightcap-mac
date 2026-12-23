@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "ak.h"
+#include "graphics/cg.h"
 #include "libsystem/images.h"
 #include "nightcap/darwin/coregraphics.h"
 #include "nightcap/darwin/dispatch.h"
@@ -263,6 +264,29 @@ bool g_pointer_inside = true;
 // NSEvent.pressedMouseButtons: bit n is button n (left, right, middle, ...).
 std::uint64_t g_pressed_buttons = 0;
 
+struct WindowDrag {
+    Id window;
+    Point grab;  // the pointer, from the frame's origin
+};
+std::optional<WindowDrag> g_window_drag;
+
+Point mouse_location_class(Class, Sel) {
+    const Point pointer = pointer_from_top_left();
+    return Point{pointer.x, screen_height() - pointer.y};
+}
+
+// As on macOS, the client gets the window's moves instead of the drag events, and then the release.
+bool follow_window_drag(std::int64_t type) {
+    if (!g_window_drag) return false;
+    if (type == kLeftDrag) {
+        const Point at = mouse_location_class(nullptr, nullptr);
+        const WindowDrag drag = *g_window_drag;
+        if (move_popup(drag.window, Point{at.x - drag.grab.x, at.y - drag.grab.y})) return true;
+    }
+    if (type == kLeftDrag || type == kLeftUp || type == kMoved) g_window_drag.reset();
+    return false;
+}
+
 void deliver_crossing(Id window, bool entered) {
     if (window == nullptr || S(window).content_view == nullptr) return;
     g_client_inside = entered;
@@ -362,6 +386,7 @@ void convert_raw(const appkit::RawEvent& raw, Id app) {
         } else {
             g_pointer.x = x, g_pointer.y = y;
         }
+        if (follow_window_drag(type)) return;
     }
     const bool motion = type == kMoved || type == kLeftDrag || type == kRightDrag || type == kOtherDrag;
     if (motion && window != nullptr && g_client_inside == false) {
@@ -408,11 +433,6 @@ void convert_raw(const appkit::RawEvent& raw, Id app) {
     objc::release(event);
 }
 
-Point mouse_location_class(Class, Sel) {
-    const Point pointer = pointer_from_top_left();
-    return Point{pointer.x, screen_height() - pointer.y};
-}
-
 Point window_mouse_location(Id window, Sel) {
     const Point screen = mouse_location_class(nullptr, nullptr);
     const Rect& f = S(window).frame;
@@ -439,6 +459,16 @@ Id event_mouse_with_type(Class, Sel, std::uint64_t type, Point location, std::ui
     set_number_prop(event, "modifierFlags", static_cast<double>(flags));
     set_number_prop(event, "timestamp", timestamp);
     set_number_prop(event, "clickCount", static_cast<double>(click_count));
+    return objc::autorelease(event);
+}
+// It belongs to no window, so its location is the screen's.
+Id event_with_cg_event(Class, Sel, Id source) {
+    if (source == nullptr) return nullptr;
+    const cg::MouseEvent from = cg::mouse_event(source);
+    Id event = make_event(from.type, nullptr, Point{from.location.x, screen_height() - from.location.y});
+    set_number_prop(event, "modifierFlags", static_cast<double>(from.flags));
+    set_number_prop(event, "buttonNumber", static_cast<double>(from.button));
+    set_number_prop(event, "clickCount", static_cast<double>(from.clicks));
     return objc::autorelease(event);
 }
 Id event_other_with_type(Class, Sel, std::uint64_t type, Point location, std::uint64_t flags, double timestamp,
@@ -887,6 +917,13 @@ namespace nightcap::darwin::ak {
 
 void note_focus_changed() { g_focus_changed = true; }
 
+void start_window_drag(Id window, Sel, Id) {
+    if (S(window).popup_of == nullptr || (g_pressed_buttons & 1) == 0) return;
+    const Point at = mouse_location_class(nullptr, nullptr);
+    const Point origin = S(window).frame.origin;
+    g_window_drag = WindowDrag{window, Point{at.x - origin.x, at.y - origin.y}};
+}
+
 void forget_drag_target(Id view) {
     for (Id& held : g_drag_targets) {
         if (held == view) held = nullptr;
@@ -951,6 +988,7 @@ void define_app() {
         .cmethod(
             "mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:",
             event_mouse_with_type)
+        .cmethod("eventWithCGEvent:", event_with_cg_event)
         .cmethod("otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:",
                  event_other_with_type)
         .cmethod("addLocalMonitorForEventsMatchingMask:handler:", event_add_monitor)

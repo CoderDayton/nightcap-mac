@@ -924,6 +924,36 @@ int probe_hide_tool_panel(void) {
 }
 int probe_tool_panel_is_key(void) { return [g_panel isKeyWindow] ? 1 : 0; }
 int probe_tool_panel_keys(void) { return g_panel_keys; }
+
+@interface NSEvent (FromCG)
++ (id)eventWithCGEvent:(void*)event;
+@end
+@interface NSWindow (Drag)
+- (void)makeKeyWindow;
+- (void)performWindowDragWithEvent:(id)event;
+@end
+extern void* CGEventCreateMouseEvent(void* source, unsigned type, NSPoint location, unsigned button);
+extern void CFRelease(const void* object);
+
+// As Qtitan floats a dock panel: a titled Qt::Tool window that draws its own title bar, made key before it shows.
+int probe_open_floating_panel(void) {
+    g_popup_moves = 0;
+    g_panel = [[ToolPanel alloc] initWithContentRect:(NSRect){{70, 250}, {100, 80}} styleMask:25 backing:2 defer:NO];
+    [g_panel setLevel:3];
+    [g_panel setDelegate:[PopupWatcher new]];
+    [g_panel setStyleMask:25 | (1 << 15)];
+    [g_panel makeKeyWindow];
+    [g_panel makeKeyAndOrderFront:nil];
+    return (int)[g_panel windowNumber];
+}
+int probe_drag_floating_panel(void) {
+    void* press = CGEventCreateMouseEvent(0, 1, (NSPoint){100, 800}, 0);
+    id event = [NSEvent eventWithCGEvent:press];
+    NSPoint at = [event locationInWindow];
+    [g_panel performWindowDragWithEvent:event];
+    CFRelease(press);
+    return [event type] == 1 && [event window] == nil && at.x == 100 && at.y == 1080 - 800;
+}
 int probe_open_menu(void) {
     g_popup_moves = g_popup_closes = 0;
     g_menu = make_popup((NSRect){{70, 250}, {100, 80}}, 101);

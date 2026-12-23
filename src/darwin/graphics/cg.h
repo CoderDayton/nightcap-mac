@@ -53,6 +53,16 @@ struct PathData {
     Rect bounds() const;
 };
 PathData* path_data(Id path);
+
+// What a CGEvent holds that an NSEvent made from it needs. `location` counts down from the main display's top.
+struct MouseEvent {
+    std::uint32_t type;
+    std::uint64_t flags;
+    Point location;
+    std::int64_t button, clicks;
+};
+MouseEvent mouse_event(Id event);
+
 Id new_path(PathData data);
 
 enum Model : std::int32_t { kUnknown = -1, kMonochrome = 0, kRgb = 1, kCmyk = 2, kPattern = 6 };

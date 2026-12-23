@@ -262,6 +262,21 @@ int cgs_window_tags(int, int, const int*, int) { return 0; }
 
 }  // namespace
 
+cg::MouseEvent cg::mouse_event(Id event) {
+    const EventState& state = event_of(event);
+    const auto field = [&](std::uint32_t key) {
+        const auto it = state.integers.find(key);
+        return it != state.integers.end() ? it->second : 0;
+    };
+    constexpr std::uint32_t kClickState = 1, kButtonNumber = 3;
+    return {
+        .type = state.type,
+        .flags = state.flags,
+        .location = {state.location.x, state.location.y},
+        .button = field(kButtonNumber),
+        .clicks = field(kClickState)};
+}
+
 loader::HostLibrary make_coregraphics() {
     ensure_foundation_defined();
     static std::once_flag once;

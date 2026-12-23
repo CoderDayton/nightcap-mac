@@ -1066,11 +1066,12 @@ bool touches(const Rect& a, const Rect& b) {
            a.origin.y < b.origin.y + b.size.height + kGap && b.origin.y < a.origin.y + a.size.height + kGap;
 }
 
-// Qt's frameless tool windows, which Studio's ribbon menus are. Unlike a menu, one is the key window while in use, and
-// Studio closes it when it stops being that. The window system still gives the keyboard to the window it opened over.
+// Qt's tool windows without a system title bar: Studio's ribbon menus and floating dock panels. Unlike a menu, one is
+// the key window while in use, and a ribbon menu closes when it stops being that. The window system still gives the
+// keyboard to the window it opened over.
 bool is_tool_panel(Id window) {
-    return (S(window).style_mask & (kStyleTitled | kStyleUtility)) == kStyleUtility &&
-           number_prop(window, "level") < kPopUpMenuLevel;
+    const std::uint64_t mask = S(window).style_mask;
+    return (mask & kStyleUtility) != 0 && title_bar_height(mask) == 0 && number_prop(window, "level") < kPopUpMenuLevel;
 }
 
 Id popup_root(Id window) {
@@ -1092,8 +1093,8 @@ void move_key_to(Id window) {
 Id popup_owner(Id self) {
     const State& s = S(self);
     const bool panel = is_tool_panel(self);
-    if (!host_displays() || (s.style_mask & kStyleTitled) != 0 ||
-        (!panel && number_prop(self, "level") < kPopUpMenuLevel))
+    if (!host_displays() ||
+        (!panel && ((s.style_mask & kStyleTitled) != 0 || number_prop(self, "level") < kPopUpMenuLevel)))
         return nullptr;
     // A panel stays when another closes, so it never hangs from one.
     for (auto it = g_open_popups.rbegin(); !panel && it != g_open_popups.rend(); ++it) {
@@ -1301,6 +1302,8 @@ std::optional<ParentSurface> parent_surface(Id window) {
 
 namespace {
 void window_make_key(Id self, Sel) {
+    // Studio does this to a dock panel before it shows, when the panel has yet to be attached to the main window.
+    if (host_displays() && !S(self).visible && is_tool_panel(self)) return;
     if (S(self).popup_of == nullptr) {
         window_set_key_state(self, true);
     } else if (is_tool_panel(self)) {
@@ -1491,6 +1494,13 @@ void refit_open_windows(int shorter) {
         resize.dy = height - shorter;
         window_deliver(window, resize);
     }
+}
+
+bool move_popup(Id window, Point origin) {
+    if (!is_open(window) || S(window).popup_of == nullptr) return false;
+    window_set_origin(window, nullptr, origin);
+    tell_moved(window);
+    return true;
 }
 
 Id key_holder(Id window) {
@@ -1735,7 +1745,7 @@ void define_core() {
         .method("convertRectToScreen:", window_rect_to_screen)
         .method("convertRectFromScreen:", window_rect_from_screen)
         .method("standardWindowButton:", window_standard_button)
-        .method("performWindowDragWithEvent:", ignore_object)
+        .method("performWindowDragWithEvent:", start_window_drag)
         .method("depthLimit", window_depth_limit)
         .method("setDepthLimit:", window_set_depth_limit)
         .method("setTitleWithRepresentedFilename:", window_set_title_with_file)

@@ -498,6 +498,38 @@ TEST_F(DarwinAppKitPopups, ToolWindowsLoseTheKeyboardToAClickOutsideOrAnotherApp
     EXPECT_TRUE(backend()->shown(panel));
     EXPECT_EQ(call("_probe_popup_closes"), 0);
 }
+TEST_F(DarwinAppKitPopups, AFloatingDockPanelFollowsThePointerUntilTheButtonIsReleased) {
+    const int panel = call("_probe_open_floating_panel");
+    const auto spec = backend()->opened(panel);
+    ASSERT_TRUE(spec);
+    EXPECT_EQ(spec->popup_of, window_);
+    EXPECT_EQ(call("_probe_tool_panel_is_key"), 1);
+    int x = 0, y = 0, width = 0, height = 0;
+    backend()->get_frame(panel, x, y, width, height);
+    const auto expect_moved = [&](int dx, int dy) {
+        int now_x = 0, now_y = 0, now_width = 0, now_height = 0;
+        backend()->get_frame(panel, now_x, now_y, now_width, now_height);
+        EXPECT_EQ(now_x - x, dx);
+        EXPECT_EQ(now_y - y, dy);
+        EXPECT_EQ(now_width, width);
+        EXPECT_EQ(now_height, height);
+    };
+
+    // The press was on the docked panel, so its window gets the whole drag.
+    backend()->move_mouse(100, 800);
+    send(window_, appkit::EventKind::kMouseDown);
+    EXPECT_EQ(call("_probe_drag_floating_panel"), 1);
+    const int moves = call("_probe_popup_moves");
+    backend()->move_mouse(130, 790);
+    send(window_, appkit::EventKind::kMouseDragged);
+    expect_moved(30, -10);
+    EXPECT_GT(call("_probe_popup_moves"), moves);
+
+    send(window_, appkit::EventKind::kMouseUp);
+    backend()->move_mouse(300, 300);
+    send(window_, appkit::EventKind::kMouseDragged);
+    expect_moved(30, -10);
+}
 TEST_F(DarwinAppKit, PlayerWindowsNeverOpenAsPopups) {
     const auto spec = backend()->opened(call("_probe_open_menu"));
     call("_probe_close_popups");

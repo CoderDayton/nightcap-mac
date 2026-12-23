@@ -156,6 +156,10 @@ Id key_window();
 Id key_holder(Id window);
 // Moves key between a window and the tool windows open over it, as a click does.
 void follow_click(Id window);
+// Moves an open popup to a frame origin and tells the client. False for any other window.
+bool move_popup(Id window, Point origin);
+// -performWindowDragWithEvent:. Only popups move: the window system doesn't let an app place its other windows.
+void start_window_drag(Id window, Sel, Id event);
 const std::vector<Id>& open_windows();
 bool any_window_visible();
 void note_window_closed();
