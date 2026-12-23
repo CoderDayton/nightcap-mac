@@ -524,6 +524,12 @@ void view_set_needs_display(Id self, Sel, signed char needs) {
 void view_set_needs_display_in(Id self, Sel, Rect) { mark_dirty(S(self).window); }
 void view_display(Id self, Sel) { mark_dirty(S(self).window); }
 void window_flush(Id self, Sel) { present_canvas(self); }
+// sRGB until set. Qt copies its widgets' pixels into this space before drawing them, and draws nothing
+// without one.
+Id window_color_space(Id self, Sel) {
+    Id set = object_prop(self, "colorSpace");
+    return set != nullptr ? set : cmsg(objc::class_named("NSColorSpace"), "sRGBColorSpace");
+}
 
 // A view drawn by drawRect: is one whose class replaces NSView's and has no layer to show instead.
 bool draws_itself(Id view) {
@@ -1471,6 +1477,7 @@ void define_core() {
         .method("occlusionState", window_occlusion)
         .method("orderBack:", window_order_front)
         .method("flushWindow", window_flush)
+        .method("colorSpace", window_color_space)
         .method("invalidateShadow", ignore)
         .method("makeKeyWindow", window_make_key)
         .method("makeMainWindow", window_make_key)

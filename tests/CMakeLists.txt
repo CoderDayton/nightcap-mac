@@ -276,9 +276,15 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     COMMAND nightcap-darwin-tbd quartzcore > "${quartzcore_tbd}"
     DEPENDS nightcap-darwin-tbd
     COMMENT "Generating QuartzCore.tbd")
+  set(coregraphics_tbd "${fixture_dir}/CoreGraphics.tbd")
+  add_custom_command(
+    OUTPUT "${coregraphics_tbd}"
+    COMMAND nightcap-darwin-tbd coregraphics > "${coregraphics_tbd}"
+    DEPENDS nightcap-darwin-tbd
+    COMMENT "Generating CoreGraphics.tbd")
   nightcap_macho_fixture(darwin_fixture_appkit_probe OBJC
     SOURCES darwin/fixtures/appkit_probe.m
-    LINK "${appkit_tbd}" "${quartzcore_tbd}" "${foundation_tbd}" "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
+    LINK "${appkit_tbd}" "${coregraphics_tbd}" "${quartzcore_tbd}" "${foundation_tbd}" "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
     OUTPUT "${fixture_dir}/appkit_probe")
   add_dependencies(darwin_test darwin_fixture_appkit_probe)
   set(carbon_tbd "${fixture_dir}/Carbon.tbd")
@@ -323,12 +329,6 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     LINK "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
     OUTPUT "${fixture_dir}/locale_probe")
   add_dependencies(darwin_test darwin_fixture_locale_probe)
-  set(coregraphics_tbd "${fixture_dir}/CoreGraphics.tbd")
-  add_custom_command(
-    OUTPUT "${coregraphics_tbd}"
-    COMMAND nightcap-darwin-tbd coregraphics > "${coregraphics_tbd}"
-    DEPENDS nightcap-darwin-tbd
-    COMMENT "Generating CoreGraphics.tbd")
   nightcap_macho_fixture(darwin_fixture_coregraphics_probe OBJC
     SOURCES darwin/fixtures/coregraphics_probe.m
     LINK "${coregraphics_tbd}" "${foundation_tbd}" "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"

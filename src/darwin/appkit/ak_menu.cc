@@ -14,6 +14,7 @@
 
 #include "ak.h"
 #include "ak_print.h"
+#include "graphics/cg.h"
 
 namespace nightcap::darwin::ak {
 
@@ -296,6 +297,7 @@ Id color_space_named(const char* name, std::int64_t model, std::int64_t componen
         set_object_prop(space, "localizedName", string_utf8(name));
         set_number_prop(space, "colorSpaceModel", static_cast<double>(model));
         set_number_prop(space, "numberOfColorComponents", static_cast<double>(components));
+        set_object_prop(space, "CGColorSpace", model == 0 ? cg::device_gray_space() : cg::device_rgb_space());
     }
     return space;
 }

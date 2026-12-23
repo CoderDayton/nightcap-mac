@@ -1308,4 +1308,57 @@ int probe_private_pasteboard(void) {
 void* probe_print_session(void) { return [[NSPrintInfo sharedPrintInfo] PMPrintSession]; }
 void* probe_print_settings(void) { return [[NSPrintInfo sharedPrintInfo] PMPrintSettings]; }
 
+extern void* CGDataProviderCreateWithData(void* info, const void* data, NSUInteger size, void* release);
+extern void* CGImageCreate(NSUInteger width, NSUInteger height, NSUInteger component_bits, NSUInteger pixel_bits,
+                           NSUInteger row_bytes, void* space, unsigned int info, void* provider, const double* decode,
+                           BOOL interpolate, int intent);
+extern void* CGImageCreateCopyWithColorSpace(void* image, void* space);
+
+@interface NSColorSpace : NSObject
++ (NSColorSpace*)deviceRGBColorSpace;
+- (void*)CGColorSpace;
+@end
+@interface NSWindow (BackingStore)
+- (NSColorSpace*)colorSpace;
+@end
+@interface NSView (BackingStore)
+- (BOOL)lockFocusIfCanDraw;
+- (void)unlockFocus;
+@end
+@interface NSImage (BackingStore)
+- (id)initWithCGImage:(void*)image size:(NSSize)size;
+- (void)drawInRect:(NSRect)rect
+          fromRect:(NSRect)from
+         operation:(NSUInteger)operation
+          fraction:(double)fraction
+    respectFlipped:(BOOL)flipped
+             hints:(id)hints;
+@end
+
+// The steps Qt's widget backing store takes to show what it painted. Leaves the view focused. One bit for
+// each step that handed something on.
+int probe_widget_flush(void) {
+    static unsigned int red[16];
+    for (int i = 0; i < 16; ++i) red[i] = 0xffff0000u;
+    id view = [g_window contentView];
+    if (![view lockFocusIfCanDraw]) return 0;
+    void* provider = CGDataProviderCreateWithData(0, red, sizeof red, 0);
+    // Premultiplied alpha first, 32-bit little endian, as QImage::toCGImage makes it.
+    void* painted = CGImageCreate(4, 4, 8, 32, 16, [[NSColorSpace deviceRGBColorSpace] CGColorSpace], 2 | (2 << 12),
+                                  provider, 0, NO, 0);
+    void* tagged = CGImageCreateCopyWithColorSpace(painted, [[g_window colorSpace] CGColorSpace]);
+    NSImage* image = [[NSImage alloc] initWithCGImage:tagged size:(NSSize){0, 0}];
+    [image drawInRect:[view bounds]
+              fromRect:(NSRect) { {0, 0}, {4, 4} }
+             operation:1
+              fraction:1.0
+        respectFlipped:YES
+                 hints:nil];
+    return 1 + 2 * (painted != 0) + 4 * ([[g_window colorSpace] CGColorSpace] != 0) + 8 * (tagged != 0);
+}
+int probe_widget_flush_end(void) {
+    [[g_window contentView] unlockFocus];
+    return 0;
+}
+
 int main(void) { return 0; }

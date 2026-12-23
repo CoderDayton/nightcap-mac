@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "darwin/appkit/ak.h"
 #include "darwin/objc/objc_runtime.h"
 #include "nightcap/darwin/appkit.h"
 #include "nightcap/darwin/carbon.h"
@@ -40,6 +41,7 @@ protected:
         linker_->add_host_library(make_libobjc());
         linker_->add_host_library(make_foundation());
         linker_->add_host_library(make_corefoundation());
+        linker_->add_host_library(make_coregraphics());
         linker_->add_host_library(make_appkit());
         linker_->add_host_library(make_quartzcore());
         attach_objc(*linker_);
@@ -121,6 +123,14 @@ TEST_F(DarwinAppKit, TheAppLoopSleepsThroughTheLastMillisecondBeforeATimer) {
     const double wall =
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - wall_start).count();
     EXPECT_LT(cpu, wall * 0.1) << "the loop used " << cpu << " ms of CPU in " << wall << " ms";
+}
+
+TEST_F(DarwinAppKit, AWidgetBackingStoreReachesTheWindowCanvas) {
+    ASSERT_EQ(call("_probe_widget_flush"), 15);
+    const std::optional<ak::FocusTarget> target = ak::focus_target();
+    ASSERT_TRUE(target);
+    EXPECT_EQ(target->pixels[0], 0xffff0000u);
+    call("_probe_widget_flush_end");
 }
 
 TEST_F(DarwinAppKit, ContentViewFillsTheContentRect) {
