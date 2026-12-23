@@ -308,6 +308,17 @@ TEST(DarwinDataFree, NoCopyDataFreesThroughTheClientsHeap) {
     EXPECT_STREQ(static_cast<const char*>(fnd::msg<const void*>(data, "bytes")), "studio");
     EXPECT_EQ(probe<int (*)(int)>(linker, "_probe_count")(kFree), 1);
     objc::release(data);
+
+    block = probe<void* (*)(Zone*, std::size_t)>(linker, "_probe_zone_malloc")(custom, 24);
+    ASSERT_NE(block, nullptr);
+    std::memcpy(block, "studio", 7);
+    fnd::Id text =
+        fnd::msg(fnd::cmsg(objc::class_named("NSString"), "alloc"),
+                 "initWithBytesNoCopy:length:encoding:freeWhenDone:", block, std::uint64_t{6}, std::uint64_t{4}, true);
+    ASSERT_NE(text, nullptr);
+    EXPECT_EQ(fnd::utf8_of(text), "studio");
+    EXPECT_EQ(probe<int (*)(int)>(linker, "_probe_count")(kFree), 2);
+    objc::release(text);
     probe<void (*)(Zone*)>(linker, "_probe_unregister")(custom);
 }
 

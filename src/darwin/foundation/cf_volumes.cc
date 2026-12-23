@@ -107,12 +107,16 @@ private:
 Id create_bookmark_from_file(void*, Id url, Id* error) {
     if (error != nullptr) *error = nullptr;
     Id path = url != nullptr ? msg(url, "path") : nullptr;
-    std::ifstream file(path != nullptr ? utf8_of(path) : std::string(), std::ios::binary);
-    if (!file) {
+    const std::string name = path != nullptr ? utf8_of(path) : std::string();
+    struct stat info{};
+    std::ifstream file(name, std::ios::binary);
+    if (!file || ::stat(name.c_str(), &info) != 0) {
         fail(error, kReadNoSuchFile, "The file doesn’t exist.");
         return nullptr;
     }
-    const std::string bytes{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+    // Reading a directory throws.
+    std::string bytes;
+    if (S_ISREG(info.st_mode)) bytes.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
     if (!Bookmark(bytes).valid()) {
         fail(error, kReadCorruptFile, "The file isn’t an alias file.");
         return nullptr;

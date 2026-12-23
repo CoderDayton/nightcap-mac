@@ -605,6 +605,7 @@ struct Formatter {
     std::string format;
     Id zone = nullptr, locale = nullptr;  // retained; nil means the default
     std::uint64_t date_style = kNoStyle, time_style = kNoStyle;
+    bool styled = false;  // the format came from the styles, so a new locale rebuilds it
 };
 
 Formatter& formatter_of(Id self) {
@@ -650,8 +651,8 @@ std::string identifier_of(const Formatter& f) {
 }
 const Names& names_of(const Formatter& f) { return names_for(identifier_of(f)); }
 void restyle(Formatter& f) {
-    if (f.date_style != kNoStyle || f.time_style != kNoStyle)
-        f.format = styled_format(identifier_of(f), f.date_style, f.time_style);
+    f.format = styled_format(identifier_of(f), f.date_style, f.time_style);
+    f.styled = true;
 }
 
 std::string format_date(const Formatter& f, Id date) {
@@ -684,7 +685,9 @@ void formatter_dealloc(Id self, Sel) {
 }
 Id formatter_format(Id self, Sel) { return string_utf8(formatter_of(self).format); }
 void formatter_set_format(Id self, Sel, Id format) {
-    formatter_of(self).format = format != nullptr ? utf8_of(format) : std::string();
+    Formatter& f = formatter_of(self);
+    f.format = format != nullptr ? utf8_of(format) : std::string();
+    f.styled = false;
 }
 Id formatter_zone(Id self, Sel) { return zone_or_default(formatter_of(self)); }
 void formatter_set_zone(Id self, Sel, Id zone) { replace_retained(formatter_of(self).zone, zone); }
@@ -694,19 +697,19 @@ void formatter_set_locale(Id self, Sel, Id locale) {
     if (locale != nullptr) objc::retain(locale);
     if (f.locale != nullptr) objc::release(f.locale);
     f.locale = locale;
-    restyle(f);
+    if (f.styled) restyle(f);
 }
 std::uint64_t formatter_date_style(Id self, Sel) { return formatter_of(self).date_style; }
 std::uint64_t formatter_time_style(Id self, Sel) { return formatter_of(self).time_style; }
 void formatter_set_date_style(Id self, Sel, std::uint64_t style) {
     Formatter& f = formatter_of(self);
     f.date_style = style;
-    f.format = styled_format(identifier_of(f), f.date_style, f.time_style);
+    restyle(f);
 }
 void formatter_set_time_style(Id self, Sel, std::uint64_t style) {
     Formatter& f = formatter_of(self);
     f.time_style = style;
-    f.format = styled_format(identifier_of(f), f.date_style, f.time_style);
+    restyle(f);
 }
 Id formatter_string(Id self, Sel, Id date) {
     if (date == nullptr || !is_kind(date, g_classes.date)) return nullptr;

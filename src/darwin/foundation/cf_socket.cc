@@ -145,12 +145,17 @@ private:
                     if (!s.watched) continue;
                     s.armed = 0;
                     s.pending.fetch_or(events[i].events, std::memory_order_acq_rel);
-                    source = s.source;
-                    loop = s.loop;
+                    // Held past the lock: the socket can be invalidated meanwhile.
+                    if (s.source != nullptr && s.loop != nullptr) {
+                        source = objc::retain(s.source);
+                        loop = objc::retain(s.loop);
+                    }
                 }
-                if (source != nullptr && loop != nullptr) {
+                if (source != nullptr) {
                     runloop_signal_source(source);
                     runloop_wake(loop);
+                    objc::release(source);
+                    objc::release(loop);
                 }
             }
             std::vector<Id> retired;

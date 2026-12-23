@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include "darwin/foundation/fnd.h"
 #include "nightcap/darwin/carbon.h"
 #include "nightcap/darwin/coreservices.h"
 #include "nightcap/darwin/foundation.h"
@@ -158,6 +159,21 @@ TEST_F(DarwinCoreServices, CollatorOrdersTextAndKeysAlike) {
     EXPECT_EQ(equivalent, 1);
     EXPECT_EQ(order, 0);
     ASSERT_EQ(dispose(&collator), 0);
+
+    ASSERT_EQ(create(locale, 0, 1u << 17, &collator), 0);
+    ASSERT_EQ(compare(collator, u"Part2", 5, u"Part10", 6, &equivalent, &order), 0);
+    EXPECT_EQ(order, -1) << "digits compare as numbers";
+    ASSERT_EQ(dispose(&collator), 0);
+}
+
+TEST_F(DarwinCoreServices, AFolderIsNoAliasFile) {
+    const auto create =
+        host<void* (*)(void*, void*, void**)>(make_corefoundation(), "_CFURLCreateBookmarkDataFromFile");
+    ASSERT_NE(create, nullptr);
+    fnd::Id url = fnd::cmsg(objc::class_named("NSURL"), "fileURLWithPath:", fnd::string_utf8("/tmp"));
+    void* error = nullptr;
+    EXPECT_EQ(create(nullptr, url, &error), nullptr);
+    EXPECT_NE(error, nullptr);
 }
 
 TEST_F(DarwinCoreServices, LaunchServicesAndIconsFindNothing) {

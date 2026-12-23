@@ -12,6 +12,7 @@
 #include <cstring>
 #include <cwctype>
 
+#include "libsystem/client_heap.h"
 #include "objc/objc_runtime.h"
 #include "fnd_string.h"
 
@@ -158,7 +159,7 @@ Id init_bytes(Id self, Sel, const void* bytes, std::uint64_t length, std::uint64
 // The text is copied out, so a handed-over buffer is freed at once. On failure the caller keeps it, as on macOS.
 Id init_bytes_no_copy(Id self, Sel, void* bytes, std::uint64_t length, std::uint64_t encoding, signed char free_it) {
     Id result = init_bytes(self, nullptr, bytes, length, encoding);
-    if (result != nullptr && free_it != 0) std::free(bytes);
+    if (result != nullptr && free_it != 0) free_client_block(bytes);
     return result;
 }
 Id init_data(Id self, Sel, Id data, std::uint64_t encoding) {

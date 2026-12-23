@@ -74,6 +74,14 @@ TEST_F(DarwinDates, TheInstallerTimestampFormat) {
     EXPECT_EQ(fnd::utf8_of(msg(f, "stringFromDate:", date(kMoment))).size(), 23u);
 }
 
+TEST_F(DarwinDates, ALocaleKeepsAnExplicitFormat) {
+    Id f = formatter("");
+    msg<void>(f, "setDateStyle:", std::uint64_t{1});
+    msg<void>(f, "setDateFormat:", text("yyyy"));
+    msg<void>(f, "setLocale:", msg(cls("NSLocale"), "currentLocale"));
+    EXPECT_EQ(fnd::utf8_of(msg(f, "dateFormat")), "yyyy");
+}
+
 TEST_F(DarwinDates, FormatsEveryCommonField) {
     EXPECT_EQ(format("EEEE, MMMM d, y 'at' h:mm:ss a zzzz", kMoment),
               "Wednesday, November 15, 2023 at 3:43:20 AM GMT+05:30");

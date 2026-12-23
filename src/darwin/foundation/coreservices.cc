@@ -185,6 +185,7 @@ std::int32_t uc_key_translate(const void* layout, std::uint16_t key, std::uint16
 constexpr std::int32_t kNoSuchIcon = -2581;
 constexpr std::int64_t kApplicationNotFound = -10814;
 constexpr std::uint32_t kCollateCaseInsensitive = 1u << 3;
+constexpr std::uint32_t kCollateDigitsAsNumber = 1u << 17;
 
 // macOS has no call to free a LocaleRef, so each distinct name gets one for the life of the process.
 struct LocaleName {
@@ -220,6 +221,26 @@ locale_t collation_locale(const LocaleName* locale) {
     return ::newlocale(kMask, "C", nullptr);
 }
 
+// Digit runs without leading zeros, zero-padded to one width, so they collate by value.
+std::wstring pad_numbers(const std::wstring& text) {
+    constexpr std::size_t kWidth = 20;
+    const auto digit = [](wchar_t c) { return c >= L'0' && c <= L'9'; };
+    std::wstring out;
+    for (std::size_t i = 0; i < text.size();) {
+        if (!digit(text[i])) {
+            out.push_back(text[i++]);
+            continue;
+        }
+        std::size_t end = i;
+        while (end < text.size() && digit(text[end])) ++end;
+        while (i + 1 < end && text[i] == L'0') ++i;
+        if (end - i < kWidth) out.append(kWidth - (end - i), L'0');
+        out.append(text, i, end - i);
+        i = end;
+    }
+    return out;
+}
+
 std::wstring collation_text(const Collator& collator, const char16_t* text, std::size_t length) {
     std::wstring out;
     out.reserve(length);
@@ -231,7 +252,7 @@ std::wstring collation_text(const Collator& collator, const char16_t* text, std:
         if ((collator.options & kCollateCaseInsensitive) != 0) wide = ::towlower_l(wide, collator.locale);
         out.push_back(static_cast<wchar_t>(wide));
     }
-    return out;
+    return (collator.options & kCollateDigitsAsNumber) != 0 ? pad_numbers(out) : out;
 }
 
 void put_order(int compared, unsigned char* equivalent, std::int32_t* order) {
