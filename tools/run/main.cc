@@ -399,7 +399,7 @@ void install_crash_report() {
     struct sigaction action{};
     action.sa_sigaction = on_crash;
     action.sa_flags = SA_SIGINFO | SA_ONSTACK;
-    for (int sig : {SIGSEGV, SIGBUS, SIGILL, SIGFPE}) sigaction(sig, &action, nullptr);
+    for (int sig : {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP}) sigaction(sig, &action, nullptr);
     struct sigaction aborted{};
     aborted.sa_sigaction = on_abort;
     aborted.sa_flags = SA_SIGINFO | SA_ONSTACK;

@@ -70,6 +70,7 @@ const char* crash_kind(int signal_number) {
     case SIGBUS: return "bus error";
     case SIGILL: return "illegal instruction";
     case SIGFPE: return "arithmetic error";
+    case SIGTRAP: return "stopped on a failed check";
     case SIGABRT: return "aborted";
     default: return "fatal signal";
     }
