@@ -210,6 +210,14 @@ TEST_F(WebViewHelperTest, APageInAPanelPaintsAndTakesInput) {
     press(8, kPanelControl);
     EXPECT_TRUE(pump([&] { return clipboard == "aApasted"; })) << clipboard;
 
+    clipboard = "copied elsewhere";
+    display.set_focused(false);
+    ASSERT_TRUE(helper.send(
+        Control::evaluate("t.select(); s.background = document.execCommand('copy') ? '#123456' : '#654321'; 0;")));
+    EXPECT_TRUE(pump([&] { return pixel(5, 5) == 0xff123456; })) << "the page did try: " << std::hex << pixel(5, 5);
+    EXPECT_FALSE(pump([&] { return clipboard != "copied elsewhere"; }, 1)) << clipboard;
+    display.set_focused(true);
+
     size = {480, 320, 1};
     display.resize(size);
     EXPECT_TRUE(pump([&] { return pixel(5, 5) == 0xff00ffff; })) << std::hex << pixel(5, 5);

@@ -671,13 +671,17 @@ bool PanelDisplay::Server::answer_data(const Object& object, std::uint32_t id, s
             remove(id);
             return in.ok();
         }
-        const std::uint32_t source = in.u32();
-        (void)in.u32();
+        const std::uint32_t source = in.u32(), serial = in.u32();
         if (opcode != 1 || !in.ok()) return false;
         if (selection_ != 0 && selection_ != source) event(selection_, 2);
         const auto found = sources_.find(source);
         selection_ = found != sources_.end() ? source : 0;
         if (selection_ == 0) return true;
+        if (!in_use() || serial < first_press_) {
+            event(std::exchange(selection_, 0), 2);
+            if (key_focus_ != 0) offer_clipboard();
+            return true;
+        }
         const auto type = std::ranges::find_if(found->second, text_type);
         int ends[2] = {-1, -1};
         if (type == found->second.end() || ::pipe2(ends, O_CLOEXEC) != 0) return true;
@@ -713,7 +717,7 @@ bool PanelDisplay::Server::answer_data(const Object& object, std::uint32_t id, s
         (void)in.string();
         UniqueFd pipe = in.fd();
         if (!in.ok()) return false;
-        transfers_.send(std::move(pipe), host_.clipboard ? host_.clipboard() : std::string());
+        transfers_.send(std::move(pipe), in_use() && host_.clipboard ? host_.clipboard() : std::string());
         return true;
     }
     case 2: remove(id); return in.ok();

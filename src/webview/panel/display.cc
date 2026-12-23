@@ -302,11 +302,17 @@ void PanelDisplay::Server::leave() {
     finish();
 }
 
+std::uint32_t PanelDisplay::Server::press_serial(bool down) {
+    const std::uint32_t serial = next_serial();
+    if (down && first_press_ == 0) first_press_ = serial;
+    return serial;
+}
+
 void PanelDisplay::Server::button(std::uint32_t button, bool down) {
     if (down ? !buttons_.insert(button).second : buttons_.erase(button) == 0) return;
     if (surface(pointer_focus_) != nullptr) {
         for (const std::uint32_t id : all(Kind::kPointer))
-            event(id, 3).u32(next_serial()).u32(now_ms()).u32(button).u32(down ? 1 : 0);
+            event(id, 3).u32(press_serial(down)).u32(now_ms()).u32(button).u32(down ? 1 : 0);
         end_pointer_events();
     }
     follow_pointer();
@@ -344,7 +350,7 @@ void PanelDisplay::Server::modifiers(std::uint32_t held, std::uint32_t locked) {
 void PanelDisplay::Server::key(std::uint32_t key, bool down) {
     if (key_focus_ == 0 || (down ? !keys_.insert(key).second : keys_.erase(key) == 0)) return;
     for (const std::uint32_t id : all(Kind::kKeyboard))
-        event(id, 3).u32(next_serial()).u32(now_ms()).u32(key).u32(down ? 1 : 0);
+        event(id, 3).u32(press_serial(down)).u32(now_ms()).u32(key).u32(down ? 1 : 0);
     finish();
 }
 
@@ -372,7 +378,10 @@ void PanelDisplay::Server::follow_focus() {
     const bool arrived = key_focus_ == 0;
     key_focus_ = wanted;
     keys_.clear();
-    if (wanted == 0) return;
+    if (wanted == 0) {
+        first_press_ = 0;
+        return;
+    }
     if (arrived) offer_clipboard();
     for (const std::uint32_t id : keyboards) event(id, 1).u32(next_serial()).u32(wanted).array({});
     send_modifiers();

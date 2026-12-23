@@ -263,6 +263,8 @@ TEST_F(PanelTest, ClipboardGoesBothWays) {
     auto events = exchange();
     ASSERT_NE(find(events, device, 5), nullptr);
     const std::uint32_t offer = words(*find(events, device, 5)).at(0);
+    display_->key(46, true);
+    const std::uint32_t pressed = words(*find(exchange(), keyboard_, 3)).at(0);
     int ends[2];
     ASSERT_EQ(::pipe2(ends, O_CLOEXEC), 0);
     UniqueFd read_end(ends[0]);
@@ -275,7 +277,7 @@ TEST_F(PanelTest, ClipboardGoesBothWays) {
     const std::uint32_t source = take();
     send(manager, 0).u32(source);
     send(source, 0).string("text/plain;charset=utf-8");
-    send(device, 1).u32(source).u32(1);
+    send(device, 1).u32(source).u32(pressed);
     events = exchange();
     ASSERT_NE(find(events, source, 1), nullptr);
     {
@@ -295,6 +297,95 @@ TEST_F(PanelTest, ClipboardGoesBothWays) {
     display_->set_focused(false);
     display_->set_focused(true);
     EXPECT_NE(find(exchange(), source, 2), nullptr);
+}
+
+TEST_F(PanelTest, OnlyAPageInUseCopies) {
+    const std::uint32_t manager = bind("wl_data_device_manager"), device = take();
+    send(manager, 1).u32(device).u32(seat_);
+    const Window w = window();
+    paint(w.surface, 200, 100, kRed);
+    display_->set_visible(true);
+    display_->motion(5, 5);
+    exchange();
+    const auto copies = [&](std::uint32_t serial) {
+        const std::uint32_t source = take();
+        send(manager, 0).u32(source);
+        send(source, 0).string("text/plain");
+        send(device, 1).u32(source).u32(serial);
+        const auto events = exchange();
+        const bool taken = find(events, source, 1) != nullptr;
+        EXPECT_NE(taken, find(events, source, 2) != nullptr) << "a refused page is told so";
+        return taken;
+    };
+    const auto click = [&] {
+        display_->button(0x110, true);
+        const std::uint32_t serial = words(*find(exchange(), pointer_, 3)).at(0);
+        display_->button(0x110, false);
+        return serial;
+    };
+    EXPECT_FALSE(copies(1)) << "nobody is using the page";
+
+    // The click that brings the keys to the page may be told to it first.
+    const std::uint32_t first = click();
+    display_->set_focused(true);
+    exchange();
+    EXPECT_TRUE(copies(first));
+    display_->key(46, true);
+    EXPECT_TRUE(copies(words(*find(exchange(), keyboard_, 3)).at(0)));
+
+    display_->set_focused(false);
+    exchange();
+    EXPECT_FALSE(copies(first)) << "the keys are elsewhere";
+    display_->set_focused(true);
+    exchange();
+    EXPECT_FALSE(copies(first)) << "not used since the keys came back";
+    EXPECT_TRUE(copies(click()));
+}
+
+TEST_F(PanelTest, OnlyAPageInUseReadsTheClipboard) {
+    const std::uint32_t manager = bind("wl_data_device_manager"), device = take();
+    send(manager, 1).u32(device).u32(seat_);
+    const Window w = window();
+    paint(w.surface, 200, 100, kRed);
+    clipboard_ = "secret";
+    display_->set_visible(true);
+    display_->set_focused(true);
+    const auto events = exchange();
+    ASSERT_NE(find(events, device, 5), nullptr);
+    const std::uint32_t offer = words(*find(events, device, 5)).at(0);
+    const auto reads = [&] {
+        int ends[2];
+        EXPECT_EQ(::pipe2(ends, O_CLOEXEC), 0);
+        const UniqueFd read_end(ends[0]);
+        send(offer, 1).string("text/plain").fd(UniqueFd(ends[1]));
+        exchange();
+        exchange();
+        char text[64];
+        return std::string(text, static_cast<std::size_t>(std::max<ssize_t>(0, ::read(ends[0], text, sizeof text))));
+    };
+    EXPECT_EQ(reads(), "") << "not used yet";
+    display_->key(47, true);
+    EXPECT_EQ(reads(), "secret");
+    display_->set_focused(false);
+    EXPECT_EQ(reads(), "") << "the keys are elsewhere";
+}
+
+TEST_F(PanelTest, ARefusedCopyLeavesTheClipboardToPaste) {
+    const std::uint32_t manager = bind("wl_data_device_manager"), device = take(), source = take();
+    send(manager, 1).u32(device).u32(seat_);
+    const Window w = window();
+    paint(w.surface, 200, 100, kRed);
+    clipboard_ = "mine";
+    display_->set_visible(true);
+    display_->set_focused(true);
+    exchange();
+    send(manager, 0).u32(source);
+    send(source, 0).string("text/plain");
+    send(device, 1).u32(source).u32(0);
+    const auto events = exchange();
+    EXPECT_NE(find(events, source, 2), nullptr);
+    EXPECT_NE(find(events, device, 5), nullptr) << "the page dropped the last offer when it copied";
+    EXPECT_EQ(clipboard_, "mine");
 }
 
 TEST_F(PanelTest, CursorShapesReachTheApp) {

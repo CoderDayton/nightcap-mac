@@ -110,6 +110,9 @@ private:
     void cut_off(const char* why);
     panel::Wire::Event event(std::uint32_t id, std::uint16_t opcode) { return {wire_, id, opcode}; }
     std::uint32_t next_serial() { return ++serial_; }
+    std::uint32_t press_serial(bool down);
+    // Only a page the user is in may copy or read the clipboard.
+    bool in_use() const { return key_focus_ != 0 && first_press_ != 0; }
     std::uint32_t now_ms() const;
     std::vector<std::uint32_t> all(Kind kind) const;
     Surface* surface(std::uint32_t id);
@@ -168,7 +171,8 @@ private:
     std::set<std::uint32_t> buttons_, keys_;
     std::uint32_t held_ = 0, locked_ = 0;
 
-    std::uint32_t selection_ = 0;  // The page's own copied data.
+    std::uint32_t first_press_ = 0;  // The first key or click since the page last lost the keys.
+    std::uint32_t selection_ = 0;    // The page's own copied data.
     std::string copied_;
 };
 
