@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include <openssl/evp.h>
+#include <openssl/pem.h>
 #include <openssl/pkcs12.h>
 #include <openssl/x509.h>
 #include <openssl/x509v3.h>
@@ -275,6 +276,36 @@ TEST_F(DarwinSecurity, PeerTrustRejectsACertificateForAnotherHost) {
         blob.data(), static_cast<long>(blob.size()), &report);
     ASSERT_EQ(report.step, 0) << "status " << report.status;
     EXPECT_EQ(report.anchored, kTrustRecoverable);
+}
+
+TEST_F(DarwinSecurity, TheBuiltInCheckAcceptsOnlyTheNameOrAddressAskedFor) {
+    const std::vector<unsigned char> blob = make_pkcs12("pw", "DNS:localhost,IP:127.0.0.1");
+    const unsigned char* cursor = blob.data();
+    PKCS12* p12 = d2i_PKCS12(nullptr, &cursor, static_cast<long>(blob.size()));
+    EVP_PKEY* key = nullptr;
+    X509* cert = nullptr;
+    ASSERT_EQ(PKCS12_parse(p12, "pw", &key, &cert, nullptr), 1);
+    // The system's certificates are read once per process, so this stands in for them.
+    const std::string anchors = directory_ / "anchors.pem";
+    BIO* file = BIO_new_file(anchors.c_str(), "w");
+    ASSERT_EQ(PEM_write_bio_X509(file, cert), 1);
+    BIO_free(file);
+    X509_free(cert);
+    EVP_PKEY_free(key);
+    PKCS12_free(p12);
+    ::setenv("SSL_CERT_FILE", anchors.c_str(), 1);
+
+    const auto handshake = probe<int (*)(const unsigned char*, long, const char*)>(linker_, "_probe_tls_builtin");
+    const auto with = [&](const char* peer) { return handshake(blob.data(), static_cast<long>(blob.size()), peer); };
+    constexpr int kWouldBlock = -9803;
+    EXPECT_EQ(with("localhost"), 0);
+    EXPECT_EQ(with("127.0.0.1"), 0);
+    for (const char* other : {"example.com", "127.0.0.2"}) {
+        const int status = with(other);
+        EXPECT_NE(status, 0) << other;
+        EXPECT_NE(status, kWouldBlock) << other;
+    }
+    ::unsetenv("SSL_CERT_FILE");
 }
 
 }  // namespace

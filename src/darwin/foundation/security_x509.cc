@@ -135,6 +135,7 @@ const std::vector<X509*>& load_system_anchors() {
         paths.emplace_back(X509_get_default_cert_file());
         paths.emplace_back("/etc/ssl/certs/ca-certificates.crt");
         paths.emplace_back("/etc/pki/tls/certs/ca-bundle.crt");
+        paths.emplace_back("/etc/ssl/ca-bundle.pem");
         for (const std::string& path : paths) {
             BIO* file = BIO_new_file(path.c_str(), "r");
             if (file == nullptr) continue;

@@ -189,8 +189,10 @@ bool start(TlsState& s) {
             SSL_set_verify(s.ssl, SSL_VERIFY_NONE, nullptr);
         } else {
             use_system_verification(s);
+            X509_VERIFY_PARAM* param = SSL_get0_param(s.ssl);
             if (!s.peer_name.empty() &&
-                (ip ? SSL_set1_ipaddr(s.ssl, s.peer_name.c_str()) : SSL_set1_dnsname(s.ssl, s.peer_name.c_str())) != 1)
+                (ip ? X509_VERIFY_PARAM_set1_ip_asc(param, s.peer_name.c_str())
+                    : X509_VERIFY_PARAM_set1_host(param, s.peer_name.c_str(), s.peer_name.size())) != 1)
                 return false;
         }
     } else {

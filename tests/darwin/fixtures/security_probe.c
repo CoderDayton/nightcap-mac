@@ -387,4 +387,37 @@ void probe_tls(const unsigned char* blob, long length, TlsReport* report) {
     CFRelease(items);
 }
 
+// What the client's handshake ends with when it checks the server itself, expecting peer.
+OSStatus probe_tls_builtin(const unsigned char* blob, long length, const char* peer) {
+    OSStatus status = 0;
+    CFArrayRef items = import_p12(blob, length, "pw", &status);
+    if (status != 0) return status;
+    CFDictionaryRef entry = (CFDictionaryRef)CFArrayGetValueAtIndex(items, 0);
+    const void* chain[1] = {CFDictionaryGetValue(entry, kSecImportItemIdentity)};
+    CFArrayRef certificates = CFArrayCreate(0, chain, 1, &kCFTypeArrayCallBacks);
+
+    static Ends client_ends = {&g_to_client, &g_to_server}, server_ends = {&g_to_server, &g_to_client};
+    g_to_server.length = g_to_client.length = 0;
+    SSLContextRef client = SSLCreateContext(0, kClientSide, 0), server = SSLCreateContext(0, kServerSide, 0);
+    SSLSetIOFuncs(client, pipe_read, pipe_write);
+    SSLSetIOFuncs(server, pipe_read, pipe_write);
+    SSLSetConnection(client, &client_ends);
+    SSLSetConnection(server, &server_ends);
+    SSLSetCertificate(server, certificates);
+    size_t name_length = 0;
+    while (peer[name_length] != 0) ++name_length;
+    SSLSetPeerDomainName(client, peer, name_length);
+
+    status = kWouldBlock;
+    for (int round = 0; round < 32 && status == kWouldBlock; ++round) {
+        status = SSLHandshake(client);
+        SSLHandshake(server);
+    }
+    CFRelease(client);
+    CFRelease(server);
+    CFRelease(certificates);
+    CFRelease(items);
+    return status;
+}
+
 int main(void) { return 0; }
