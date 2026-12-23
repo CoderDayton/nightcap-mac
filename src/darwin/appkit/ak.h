@@ -152,6 +152,10 @@ struct FocusTarget {
 std::optional<FocusTarget> focus_target();
 Id main_window();
 Id key_window();
+// The window that gets keys sent to `window`: a tool window open over it, or itself.
+Id key_holder(Id window);
+// Moves key between a window and the tool windows open over it, as a click does.
+void follow_click(Id window);
 const std::vector<Id>& open_windows();
 bool any_window_visible();
 void note_window_closed();

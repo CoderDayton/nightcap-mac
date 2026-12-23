@@ -463,6 +463,41 @@ TEST_F(DarwinAppKitPopups, MenusOutliveTheWindowTheyOpenedOver) {
     ASSERT_TRUE(spec);
     EXPECT_EQ(spec->popup_of, 0);
 }
+TEST_F(DarwinAppKitPopups, FramelessToolWindowsOpenInPlaceAndTakeTheKeyboard) {
+    const int panel = call("_probe_open_tool_panel");
+    const auto spec = backend()->opened(panel);
+    ASSERT_TRUE(spec);
+    EXPECT_EQ(spec->popup_of, window_);
+    EXPECT_EQ(spec->x, 20);
+    EXPECT_EQ(spec->y, 20);
+    EXPECT_EQ(call("_probe_tool_panel_is_key"), 1);
+    EXPECT_EQ(call("_probe_main_window_is_key"), 0);
+    // The window system still sends keys to the main window.
+    send(window_, appkit::EventKind::kKeyDown);
+    EXPECT_EQ(call("_probe_tool_panel_keys"), 1);
+
+    call("_probe_hide_tool_panel");
+    EXPECT_EQ(call("_probe_main_window_is_key"), 1);
+    send(window_, appkit::EventKind::kKeyDown);
+    EXPECT_EQ(call("_probe_tool_panel_keys"), 1);
+}
+TEST_F(DarwinAppKitPopups, ToolWindowsLoseTheKeyboardToAClickOutsideOrAnotherApp) {
+    const int panel = call("_probe_open_tool_panel");
+    send(panel, appkit::EventKind::kMouseDown);
+    EXPECT_EQ(call("_probe_tool_panel_is_key"), 1);
+    send(window_, appkit::EventKind::kMouseDown);
+    EXPECT_EQ(call("_probe_tool_panel_is_key"), 0);
+    EXPECT_EQ(call("_probe_main_window_is_key"), 1);
+
+    send(panel, appkit::EventKind::kMouseDown);
+    EXPECT_EQ(call("_probe_tool_panel_is_key"), 1);
+    send(window_, appkit::EventKind::kWindowBlur);
+    EXPECT_EQ(call("_probe_tool_panel_is_key"), 0);
+    EXPECT_EQ(call("_probe_main_window_is_key"), 0);
+    // Closing is up to the client.
+    EXPECT_TRUE(backend()->shown(panel));
+    EXPECT_EQ(call("_probe_popup_closes"), 0);
+}
 TEST_F(DarwinAppKit, PlayerWindowsNeverOpenAsPopups) {
     const auto spec = backend()->opened(call("_probe_open_menu"));
     call("_probe_close_popups");

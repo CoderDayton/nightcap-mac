@@ -26,6 +26,7 @@ namespace {
 
 constexpr double kTitleBar = 28;
 constexpr std::uint64_t kStyleTitled = 1;
+constexpr std::uint64_t kStyleUtility = 1ULL << 4;
 constexpr std::uint64_t kStyleFullSizeContentView = 1ULL << 15;
 
 // In Studio a full-size content view fills the frame, title bar strip included. The Player keeps the strip, which
@@ -1027,15 +1028,16 @@ void window_set_key_state(Id self, bool key) {
     if (s.key == key) return;
     s.key = key;
     if (key) {
-        g_key_window = g_main_window = self;
+        g_key_window = self;
+        if (s.popup_of == nullptr) g_main_window = self;
         post("NSWindowDidBecomeKeyNotification", self);
         if (s.first_responder != nullptr && responds(s.first_responder, "becomeFirstResponder"))
             msg<signed char>(s.first_responder, "becomeFirstResponder");
-        tell_delegate(self, "windowDidBecomeMain:", nullptr);
+        if (s.popup_of == nullptr) tell_delegate(self, "windowDidBecomeMain:", nullptr);
     } else {
         if (g_key_window == self) g_key_window = nullptr;
         post("NSWindowDidResignKeyNotification", self);
-        tell_delegate(self, "windowDidResignMain:", nullptr);
+        if (s.popup_of == nullptr) tell_delegate(self, "windowDidResignMain:", nullptr);
     }
     text_input_focus_changed();
 }
@@ -1064,13 +1066,39 @@ bool touches(const Rect& a, const Rect& b) {
            a.origin.y < b.origin.y + b.size.height + kGap && b.origin.y < a.origin.y + a.size.height + kGap;
 }
 
+// Qt's frameless tool windows, which Studio's ribbon menus are. Unlike a menu, one is the key window while in use, and
+// Studio closes it when it stops being that. The window system still gives the keyboard to the window it opened over.
+bool is_tool_panel(Id window) {
+    return (S(window).style_mask & (kStyleTitled | kStyleUtility)) == kStyleUtility &&
+           number_prop(window, "level") < kPopUpMenuLevel;
+}
+
+Id popup_root(Id window) {
+    while (S(window).popup_of != nullptr) window = S(window).popup_of;
+    return window;
+}
+
+// The old key window hears of it once the new one is in place, as Qt expects.
+void move_key_to(Id window) {
+    const Id before = g_key_window;
+    if (before == window) return;
+    if (responds(window, "canBecomeKeyWindow") && msg<signed char>(window, "canBecomeKeyWindow") == 0) return;
+    g_key_window = window;
+    if (before != nullptr) window_set_key_state(before, false);
+    window_set_key_state(window, true);
+}
+
 // The menu a submenu opens beside, else the window in use; null for a window that isn't a popup.
 Id popup_owner(Id self) {
     const State& s = S(self);
-    if (!host_displays() || (s.style_mask & kStyleTitled) != 0 || number_prop(self, "level") < kPopUpMenuLevel)
+    const bool panel = is_tool_panel(self);
+    if (!host_displays() || (s.style_mask & kStyleTitled) != 0 ||
+        (!panel && number_prop(self, "level") < kPopUpMenuLevel))
         return nullptr;
-    for (auto it = g_open_popups.rbegin(); it != g_open_popups.rend(); ++it) {
-        if (*it != self && !is_tooltip(*it) && touches(S(*it).frame, s.frame)) return *it;
+    // A panel stays when another closes, so it never hangs from one.
+    for (auto it = g_open_popups.rbegin(); !panel && it != g_open_popups.rend(); ++it) {
+        if (*it == self || is_tooltip(*it) || (is_tool_panel(*it) && !S(*it).key)) continue;
+        if (touches(S(*it).frame, s.frame)) return *it;
     }
     for (Id window : {s.parent_window, g_key_window, g_main_window}) {
         if (window != self && is_open(window) && S(window).popup_of == nullptr) return window;
@@ -1136,9 +1164,12 @@ void dismiss_popups_over(Id window) {
     const std::vector<Id> open = g_open_popups;
     for (auto it = open.rbegin(); it != open.rend(); ++it) {
         if (!std::ranges::contains(g_open_popups, *it)) continue;
-        Id root = *it;
-        while (S(root).popup_of != nullptr) root = S(root).popup_of;
-        if (root == window) dismiss_popup(*it);
+        if (popup_root(*it) != window) continue;
+        if (is_tool_panel(*it)) {
+            window_set_key_state(*it, false);
+        } else {
+            dismiss_popup(*it);
+        }
     }
 }
 
@@ -1157,6 +1188,7 @@ void window_order_front(Id self, Sel, Id) {
 void window_make_key_and_order_front(Id self, Sel, Id) {
     if (prepare_popup(self)) {
         window_order_front(self, nullptr, nullptr);
+        if (is_tool_panel(self) && g_key_window != nullptr) move_key_to(self);
         return;
     }
     State& s = S(self);
@@ -1173,6 +1205,7 @@ void window_order_out(Id self, Sel, Id) {
     std::erase(g_open_popups, self);
     shown_elsewhere(self, false);
     appkit_backend().show(s.backend_id, false);
+    if (s.key && s.popup_of != nullptr && is_open(popup_root(self))) move_key_to(popup_root(self));
     window_set_key_state(self, false);
 }
 // The child stays its own backend window; a page shown for it sits on the parent (parent_surface).
@@ -1268,7 +1301,11 @@ std::optional<ParentSurface> parent_surface(Id window) {
 
 namespace {
 void window_make_key(Id self, Sel) {
-    if (S(self).popup_of == nullptr) window_set_key_state(self, true);
+    if (S(self).popup_of == nullptr) {
+        window_set_key_state(self, true);
+    } else if (is_tool_panel(self)) {
+        move_key_to(self);
+    }
 }
 signed char window_is_key(Id self, Sel) { return S(self).key; }
 signed char window_is_main(Id self, Sel) { return g_main_window == self; }
@@ -1456,6 +1493,17 @@ void refit_open_windows(int shorter) {
     }
 }
 
+Id key_holder(Id window) {
+    const Id key = g_key_window;
+    return key != nullptr && window != nullptr && popup_root(key) == window ? key : window;
+}
+
+void follow_click(Id window) {
+    if (window == nullptr) return;
+    const bool popup = S(window).popup_of != nullptr;
+    if (popup ? is_tool_panel(window) : key_holder(window) != window) move_key_to(window);
+}
+
 void window_deliver(Id window, const appkit::RawEvent& event) {
     using appkit::EventKind;
     State& s = S(window);
@@ -1476,7 +1524,7 @@ void window_deliver(Id window, const appkit::RawEvent& event) {
         tell_moved(window);
         break;
     case EventKind::kWindowFocus:
-        window_set_key_state(window, true);
+        if (key_holder(window) == window) window_set_key_state(window, true);
         note_focus_changed();
         break;
     case EventKind::kWindowBlur:

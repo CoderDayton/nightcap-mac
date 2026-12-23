@@ -895,7 +895,35 @@ static NSWindow* make_popup(NSRect rect, NSInteger level) {
     [window setDelegate:[PopupWatcher new]];
     return window;
 }
-static NSWindow *g_menu, *g_submenu, *g_tooltip;
+static NSWindow *g_menu, *g_submenu, *g_tooltip, *g_panel;
+
+static int g_panel_keys;
+@interface ToolPanel : NSWindow
+@end
+@implementation ToolPanel
+- (BOOL)canBecomeKeyWindow {
+    return YES;
+}
+- (void)keyDown:(id)event {
+    (void)event;
+    ++g_panel_keys;
+}
+@end
+// As Qt opens a frameless Qt::Tool window: a utility style at the floating level.
+int probe_open_tool_panel(void) {
+    g_panel_keys = g_popup_closes = 0;
+    g_panel = [[ToolPanel alloc] initWithContentRect:(NSRect){{70, 250}, {100, 80}} styleMask:20 backing:2 defer:NO];
+    [g_panel setLevel:3];
+    [g_panel setDelegate:[PopupWatcher new]];
+    [g_panel makeKeyAndOrderFront:nil];
+    return (int)[g_panel windowNumber];
+}
+int probe_hide_tool_panel(void) {
+    [g_panel orderOut:nil];
+    return 0;
+}
+int probe_tool_panel_is_key(void) { return [g_panel isKeyWindow] ? 1 : 0; }
+int probe_tool_panel_keys(void) { return g_panel_keys; }
 int probe_open_menu(void) {
     g_popup_moves = g_popup_closes = 0;
     g_menu = make_popup((NSRect){{70, 250}, {100, 80}}, 101);
@@ -929,7 +957,8 @@ int probe_close_popups(void) {
     [g_submenu close];
     [g_menu close];
     [g_tooltip close];
-    g_submenu = g_menu = g_tooltip = nil;
+    [g_panel close];
+    g_submenu = g_menu = g_tooltip = g_panel = nil;
     return 0;
 }
 

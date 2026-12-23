@@ -320,6 +320,7 @@ void convert_raw(const appkit::RawEvent& raw, Id app) {
     case EventKind::kMouseDown:
         g_pressed_buttons |= std::uint64_t{1} << (static_cast<unsigned>(raw.button) & 63U);
         type = raw.button == 0 ? kLeftDown : raw.button == 1 ? kRightDown : kOtherDown;
+        follow_click(window);
         break;
     case EventKind::kMouseUp:
         g_pressed_buttons &= ~(std::uint64_t{1} << (static_cast<unsigned>(raw.button) & 63U));
@@ -342,8 +343,8 @@ void convert_raw(const appkit::RawEvent& raw, Id app) {
         return;
     }
     case EventKind::kTextEditing:
-    case EventKind::kTextInput: text_input_deliver(window != nullptr ? window : key_window(), raw); return;
-    case EventKind::kPaste: send_paste(window != nullptr ? window : key_window()); return;
+    case EventKind::kTextInput: text_input_deliver(window != nullptr ? key_holder(window) : key_window(), raw); return;
+    case EventKind::kPaste: send_paste(window != nullptr ? key_holder(window) : key_window()); return;
     case EventKind::kQuit: msg<void>(app, "terminate:", nullptr); return;
     case EventKind::kNone:
     case EventKind::kWake: return;
@@ -353,6 +354,7 @@ void convert_raw(const appkit::RawEvent& raw, Id app) {
     }
     if (window == nullptr) window = key_window();
     if (window == nullptr) return;
+    if (type == kKeyDown || type == kKeyUp || type == kFlags) window = key_holder(window);
     double x = raw.x, y = raw.y, dx = raw.dx, dy = raw.dy;
     if (type != kKeyDown && type != kKeyUp && type != kFlags) {
         if (raw.relative) {
