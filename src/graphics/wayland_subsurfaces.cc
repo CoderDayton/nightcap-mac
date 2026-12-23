@@ -147,7 +147,7 @@ struct WaylandSubsurfaces::Impl {
     std::vector<Child*> children;
     bool moved = false;
     int geometry_width = 0, geometry_height = 0;
-    // The window's size in pixels at the last fill Refresh made; a painted fill of another size keeps.
+    // The window's size in pixels at the last fill that covered it; a painted fill of another size keeps.
     int sized_width = 0, sized_height = 0;
 
     explicit Impl(const Wayland& wayland) : w(wayland) {}
@@ -408,6 +408,12 @@ PaintResult WaylandSubsurfaces::Paint(const std::uint32_t* pixels, int width, in
     const SurfaceCommits::Hold hold = WindowSurfaceCommits().ForCommit();
     if (!hold.held()) return PaintResult::kBusy;
     if (!s.NewFill(width, height, pixels, stride)) return PaintResult::kFailed;
+    int window_width = 0, window_height = 0;
+    if (SDL_GetWindowSizeInPixels(s.window, &window_width, &window_height) && width == window_width &&
+        height == window_height) {
+        s.sized_width = width;
+        s.sized_height = height;
+    }
     s.Commit(true);
     return PaintResult::kShown;
 }

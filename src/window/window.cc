@@ -686,9 +686,31 @@ bool Start(int width, int height, const char* title) {
     return true;
 }
 
+namespace {
+
+std::uint32_t OpenPopup(const WindowOptions& options, bool high_density) {
+    SDL_Window* const parent = SdlWindowOf(options.parent);
+    if (parent == nullptr) return 0;
+    const SDL_WindowFlags flags =
+        WindowFlagsFor(WindowLook{.surface = options.surface, .high_density = high_density, .popup = options.popup});
+    SDL_Window* const window =
+        SDL_CreatePopupWindow(parent, options.x, options.y, options.width, options.height, flags);
+    if (window == nullptr) {
+        std::fprintf(stderr, "  [window] SDL_CreatePopupWindow failed: %s\n", SDL_GetError());
+        return 0;
+    }
+    const std::uint32_t id = SDL_GetWindowID(window);
+    const std::lock_guard lock(g_table_mutex);
+    g_table[id] = TableEntry{window, false};
+    return id;
+}
+
+}
+
 std::uint32_t OpenWindow(const WindowOptions& options) {
     if (!g_initialised.load()) return 0;
     Host& host = *MainHost();
+    if (options.popup != Popup::kNone) return OpenPopup(options, host.high_dpi);
     const bool game = !options.scratch && host.game_id == 0;
 
     const LaunchLayout layout = game && (host.persistence_active || host.gamescope) ? LaunchLayoutFor(host.placement)

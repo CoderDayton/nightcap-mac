@@ -3,6 +3,12 @@
 
 #include <gtest/gtest.h>
 
+#ifdef NIGHTCAP_HAVE_METAL
+#include <SDL3/SDL.h>
+
+#include "darwin/graphics/metal.h"
+#endif
+
 #include <chrono>
 #include <ctime>
 #include <mutex>
@@ -382,6 +388,89 @@ TEST_F(DarwinAppKit, StudioReportsWindowSystemMaximize) {
     use_host_displays(false);
     EXPECT_EQ(zoomed, 1);
 }
+class DarwinAppKitPopups : public DarwinAppKit {
+protected:
+    void SetUp() override {
+        DarwinAppKit::SetUp();
+        use_host_displays(true);
+    }
+    void TearDown() override {
+        call("_probe_close_popups");
+        use_host_displays(false);
+    }
+    void send(int window, appkit::EventKind kind) {
+        appkit::RawEvent event;
+        event.kind = kind;
+        event.window = window;
+        backend()->inject(std::move(event));
+        call("_probe_pump");
+    }
+};
+TEST_F(DarwinAppKitPopups, MenusAttachToTheWindowTheyOpenOverAndLeaveItTheKeyboard) {
+    const int menu = call("_probe_open_menu");
+    const auto spec = backend()->opened(menu);
+    ASSERT_TRUE(spec);
+    EXPECT_EQ(spec->popup_of, window_);
+    EXPECT_FALSE(spec->tooltip);
+    EXPECT_TRUE(spec->borderless);
+    EXPECT_EQ(spec->x, 20);
+    EXPECT_EQ(spec->y, 20);
+    EXPECT_TRUE(backend()->shown(menu));
+    EXPECT_EQ(call("_probe_main_window_is_key"), 1);
+    EXPECT_GE(call("_probe_popup_moves"), 1);
+}
+TEST_F(DarwinAppKitPopups, SubmenusAttachToTheirMenuAndTooltipsToTheWindow) {
+    const int menu = call("_probe_open_menu");
+    const auto submenu = backend()->opened(call("_probe_open_submenu"));
+    ASSERT_TRUE(submenu);
+    EXPECT_EQ(submenu->popup_of, menu);
+    EXPECT_EQ(submenu->x, 100);
+    EXPECT_EQ(submenu->y, 20);
+    const auto tooltip = backend()->opened(call("_probe_open_tooltip"));
+    ASSERT_TRUE(tooltip);
+    EXPECT_EQ(tooltip->popup_of, window_);
+    EXPECT_TRUE(tooltip->tooltip);
+}
+TEST_F(DarwinAppKitPopups, AMenuShownAgainIsAFreshPopup) {
+    const int first = call("_probe_open_menu");
+    const int again = call("_probe_reopen_menu");
+    EXPECT_FALSE(backend()->opened(first));
+    const auto spec = backend()->opened(again);
+    ASSERT_TRUE(spec);
+    EXPECT_EQ(spec->popup_of, window_);
+    EXPECT_TRUE(backend()->shown(again));
+}
+TEST_F(DarwinAppKitPopups, MenusCloseWithTheFocusOrWhenTheWindowSystemAsks) {
+    const int menu = call("_probe_open_menu");
+    const int submenu = call("_probe_open_submenu");
+    send(window_, appkit::EventKind::kWindowBlur);
+    EXPECT_FALSE(backend()->shown(menu));
+    EXPECT_FALSE(backend()->shown(submenu));
+    EXPECT_EQ(call("_probe_popup_closes"), 2);
+
+    const int again = call("_probe_reopen_menu");
+    ASSERT_TRUE(backend()->shown(again));
+    send(again, appkit::EventKind::kWindowClose);
+    EXPECT_FALSE(backend()->shown(again));
+    EXPECT_EQ(call("_probe_popup_closes"), 3);
+    EXPECT_TRUE(backend()->opened(again));
+}
+TEST_F(DarwinAppKitPopups, MenusOutliveTheWindowTheyOpenedOver) {
+    const int menu = call("_probe_open_menu");
+    call("_probe_close_main_window");
+    EXPECT_FALSE(backend()->opened(menu));
+    const auto spec = backend()->opened(call("_probe_menu_number"));
+    ASSERT_TRUE(spec);
+    EXPECT_EQ(spec->popup_of, 0);
+}
+TEST_F(DarwinAppKit, PlayerWindowsNeverOpenAsPopups) {
+    const auto spec = backend()->opened(call("_probe_open_menu"));
+    call("_probe_close_popups");
+    ASSERT_TRUE(spec);
+    EXPECT_EQ(spec->popup_of, 0);
+    EXPECT_FALSE(spec->borderless);
+    EXPECT_FALSE(spec->scratch);
+}
 TEST_F(DarwinAppKit, FlippedViewsCountFromTheTop) { EXPECT_EQ(call("_probe_flipped_conversion"), 1); }
 TEST_F(DarwinAppKit, BuildsAMouseEventForAWindowDrag) { EXPECT_EQ(call("_probe_built_mouse_event"), 1); }
 TEST_F(DarwinAppKit, MenusKeepTheirItemTreeForSubclassedItems) { EXPECT_EQ(call("_probe_menu_tree"), 0x1f); }
@@ -687,6 +776,68 @@ TEST(DarwinAppKitSdl, WindowGlContextAndEventsOnARealDisplay) {
     EXPECT_EQ(backend->clipboard(), "nightcap");
     backend->destroy_window(window);
 }
+
+#ifdef NIGHTCAP_HAVE_METAL
+TEST(DarwinAppKitSdl, PopupsOpenWhereAskedOnARealDisplay) {
+    if (std::getenv("NIGHTCAP_SDL_TEST") == nullptr) GTEST_SKIP() << "set NIGHTCAP_SDL_TEST=1 to open a real window";
+    appkit::Backend* const backend = testing::SdlTestBackend();
+    if (backend == nullptr) GTEST_SKIP() << "no SDL3 backend";
+    if (std::string(SDL_GetCurrentVideoDriver()) != "wayland") GTEST_SKIP() << "checks Wayland's popups";
+    appkit::WindowSpec spec;
+    spec.surface = appkit::Surface::kVulkan;
+    spec.scratch = true;
+    const int window = backend->create_window(spec);
+    ASSERT_NE(window, 0);
+    std::vector<appkit::RawEvent> events;
+    const auto wait = [&] {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(150);
+        while (std::chrono::steady_clock::now() < until) backend->poll(10, events);
+    };
+    // As Studio's widgets draw.
+    const auto draw = [&](int target, int width, int height) {
+        backend->show(target, true);
+        const auto across = static_cast<std::size_t>(width);
+        const std::vector<std::uint32_t> pixels(across * static_cast<std::size_t>(height), 0xFF336699);
+        EXPECT_EQ(mtl::present_window_pixels(target, pixels.data(), width, height, across * sizeof(std::uint32_t)),
+                  graphics::PaintResult::kShown);
+        wait();
+    };
+    const auto on_screen = [&](int popup) {
+        const SDL_PropertiesID properties =
+            SDL_GetWindowProperties(static_cast<SDL_Window*>(backend->vulkan_window(popup)));
+        return SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_WAYLAND_XDG_POPUP_POINTER, nullptr) != nullptr;
+    };
+    const auto open = [&](int owner, int x, int y, bool tooltip) {
+        spec.popup_of = owner;
+        spec.x = x, spec.y = y, spec.width = 120, spec.height = 90;
+        spec.tooltip = tooltip;
+        const int popup = backend->create_window(spec);
+        EXPECT_NE(popup, 0);
+        draw(popup, 120, 90);
+        EXPECT_TRUE(on_screen(popup));
+        int at_x = 0, at_y = 0, width = 0, height = 0;
+        backend->get_frame(popup, at_x, at_y, width, height);
+        EXPECT_EQ(at_x, x);
+        EXPECT_EQ(at_y, y);
+        EXPECT_EQ(width, 120);
+        EXPECT_EQ(height, 90);
+        return popup;
+    };
+    draw(window, spec.width, spec.height);
+    for (int round = 0; round < 2; ++round) {
+        const int menu = open(window, 40, 30, false);
+        const int submenu = open(menu, 118, 10, false);
+        const int tooltip = open(window, 200, 200, true);
+        backend->show(menu, false);
+        wait();
+        EXPECT_FALSE(on_screen(submenu));
+        for (const int popup : {menu, submenu, tooltip}) backend->destroy_window(popup);
+        wait();
+    }
+    for (const appkit::RawEvent& event : events) EXPECT_NE(event.kind, appkit::EventKind::kWindowClose);
+    backend->destroy_window(window);
+}
+#endif
 
 class DarwinAppKitTextInput : public DarwinAppKit {
 protected:

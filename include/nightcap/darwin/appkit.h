@@ -88,8 +88,14 @@ struct WindowSpec {
     bool resizable = true;
     bool borderless = false;
     Surface surface = Surface::kNone;
-    // A hidden drawable for a GL context with no view; never the game window.
+    // Never the game window, and placed by set_frame only: a hidden drawable for a GL context with no view, or a
+    // window that may become a popup.
     bool scratch = false;
+    // The window this one is a popup of, or 0. A popup's position, here and in set_frame, get_frame and its move
+    // events, counts from that window's top-left.
+    int popup_of = 0;
+    // A popup the pointer passes through.
+    bool tooltip = false;
 };
 
 class Backend {
@@ -208,6 +214,9 @@ public:
         int stops = 0;
     };
     TextInputState text_input() const;
+
+    std::optional<WindowSpec> opened(int window) const;
+    bool shown(int window) const;
 
     void inject(RawEvent event);
 

@@ -416,6 +416,12 @@ void close_layers(int window) {
     }
 }
 
+void forget_layers(int window) {
+    if (g_exiting.load()) return;
+    const std::lock_guard guard(g_lock);
+    std::erase_if(g_layers, [&](const auto& entry) { return entry.second.window == window; });
+}
+
 graphics::PaintResult present_window_pixels(int window, const std::uint32_t* pixels, int width, int height,
                                             std::size_t stride) {
     if (g_exiting.load()) return graphics::PaintResult::kFailed;

@@ -50,6 +50,7 @@ std::vector<Id>& all_windows() {
 }
 Id g_key_window = nullptr;
 Id g_main_window = nullptr;
+std::vector<Id> g_open_popups;
 
 const char* key_of(Sel cmd) { return keys().at(cmd); }
 Slot& slot_of(Id self, Sel cmd) { return slot_in(S(self), key_of(cmd)); }
@@ -877,12 +878,47 @@ bool is_key_window_centre(double global_x, double global_y) {
 
 namespace {
 
+// The content's top-left, from the main display's.
+Point content_corner(const State& s) {
+    return {
+        s.frame.origin.x, screen_height() - (s.frame.origin.y + s.frame.size.height) + title_bar_height(s.style_mask)};
+}
+Point backend_origin(const State& s) { return s.popup_of != nullptr ? content_corner(S(s.popup_of)) : Point{}; }
+
 void sync_backend(Id self) {
     const State& s = S(self);
     const Rect content = content_rect_for(s.frame, s.style_mask);
-    const double top = screen_height() - (s.frame.origin.y + s.frame.size.height) + title_bar_height(s.style_mask);
-    appkit_backend().set_frame(s.backend_id, static_cast<int>(content.origin.x), static_cast<int>(top),
-                               static_cast<int>(content.size.width), static_cast<int>(content.size.height));
+    const Point corner = content_corner(s), origin = backend_origin(s);
+    appkit_backend().set_frame(s.backend_id, static_cast<int>(corner.x - origin.x),
+                               static_cast<int>(corner.y - origin.y), static_cast<int>(content.size.width),
+                               static_cast<int>(content.size.height));
+}
+
+// The levels Qt gives menus and drop-downs, and tooltips.
+constexpr double kPopUpMenuLevel = 101;
+constexpr double kTooltipLevel = 1000;
+bool is_tooltip(Id window) { return number_prop(window, "level") >= kTooltipLevel; }
+
+appkit::WindowSpec backend_spec(Id self) {
+    const State& s = S(self);
+    const Rect content = content_rect_for(s.frame, s.style_mask);
+    const Point corner = content_corner(s), origin = backend_origin(s);
+    appkit::WindowSpec spec;
+    spec.title = s.title;
+    spec.width = static_cast<int>(std::max(content.size.width, 1.0));
+    spec.height = static_cast<int>(std::max(content.size.height, 1.0));
+    spec.x = static_cast<int>(corner.x - origin.x);
+    spec.y = static_cast<int>(corner.y - origin.y);
+    spec.resizable = (s.style_mask & 8) != 0;
+    // Qt's frameless windows are miniaturizable, which draws nothing. The Player keeps its frames.
+    spec.borderless = (s.style_mask & (host_displays() ? kStyleTitled : 0xf)) == 0;
+    // A window is made for one renderer: Metal's when the client gets a device.
+    spec.surface = mtl::shared_device() != nullptr ? appkit::Surface::kVulkan : appkit::Surface::kOpenGl;
+    if (s.popup_of != nullptr) {
+        spec.popup_of = S(s.popup_of).backend_id;
+        spec.tooltip = is_tooltip(self);
+    }
+    return spec;
 }
 
 void layout_content(Id self) {
@@ -903,16 +939,13 @@ Id window_init(Id self, Sel, Rect content, std::uint64_t mask, std::uint64_t, si
     State& s = S(self);
     s.style_mask = mask;
     s.frame = frame_rect_for(content, mask);
-    appkit::WindowSpec spec;
-    spec.width = static_cast<int>(std::max(content.size.width, 1.0));
-    spec.height = static_cast<int>(std::max(content.size.height, 1.0));
-    spec.x = static_cast<int>(content.origin.x);
-    spec.y = static_cast<int>(screen_height() - (content.origin.y + content.size.height));
-    spec.resizable = (mask & 8) != 0;
-    spec.borderless = (mask & 0xf) == 0;
-    // A window is made for one renderer: Metal's when the client gets a device.
-    spec.surface = mtl::shared_device() != nullptr ? appkit::Surface::kVulkan : appkit::Surface::kOpenGl;
+    appkit::WindowSpec spec = backend_spec(self);
+    // A frameless window opened over Studio's may turn out to be a menu, whose size must not be saved as the game's.
+    spec.scratch = host_displays() && spec.borderless && std::ranges::any_of(all_windows(), [](Id other) {
+                       return S(other).visible && (S(other).style_mask & kStyleTitled) != 0;
+                   });
     s.backend_id = appkit_backend().create_window(spec);
+    if (spec.scratch) sync_backend(self);
     // The backend may size and place the window itself, as it does the game
     // window from config.yaml and its saved geometry.
     int x = 0, y = 0, width = 0, height = 0;
@@ -1014,7 +1047,118 @@ bool shown_elsewhere(Id self, bool shown) {
     return handler != nullptr && handler(self, shown);
 }
 
+// ---- Popups: in Studio, menus, drop-downs and tooltips are attached to the window they open over, which keeps the
+// keyboard. The window system fixes a popup's owner and place when it is made, so each show makes a new backend window.
+
+void window_order_out(Id self, Sel, Id);
+bool close_window(Id self);
+bool rehost(Id self, Id owner);
+
+bool is_open(Id window) {
+    return window != nullptr && std::ranges::contains(all_windows(), window) && S(window).visible;
+}
+
+bool touches(const Rect& a, const Rect& b) {
+    constexpr double kGap = 8;
+    return a.origin.x < b.origin.x + b.size.width + kGap && b.origin.x < a.origin.x + a.size.width + kGap &&
+           a.origin.y < b.origin.y + b.size.height + kGap && b.origin.y < a.origin.y + a.size.height + kGap;
+}
+
+// The menu a submenu opens beside, else the window in use; null for a window that isn't a popup.
+Id popup_owner(Id self) {
+    const State& s = S(self);
+    if (!host_displays() || (s.style_mask & kStyleTitled) != 0 || number_prop(self, "level") < kPopUpMenuLevel)
+        return nullptr;
+    for (auto it = g_open_popups.rbegin(); it != g_open_popups.rend(); ++it) {
+        if (*it != self && !is_tooltip(*it) && touches(S(*it).frame, s.frame)) return *it;
+    }
+    for (Id window : {s.parent_window, g_key_window, g_main_window}) {
+        if (window != self && is_open(window) && S(window).popup_of == nullptr) return window;
+    }
+    return nullptr;
+}
+
+// Closing a backend window closes its popups with it.
+void release_popups(Id owner) {
+    for (Id window : std::vector<Id>(all_windows())) {
+        if (!std::ranges::contains(all_windows(), window) || S(window).popup_of != owner) continue;
+        if (S(window).visible) window_order_out(window, nullptr, nullptr);
+        if (!rehost(window, nullptr)) close_window(window);
+    }
+}
+
+// Moves a hidden window to a new backend window, a popup of `owner` or on its own. False keeps the old one.
+bool rehost(Id self, Id owner) {
+    State& s = S(self);
+    const Id before = std::exchange(s.popup_of, owner);
+    appkit::WindowSpec spec = backend_spec(self);
+    spec.scratch = true;
+    const int made = appkit_backend().create_window(spec);
+    if (made == 0) {
+        s.popup_of = before;
+        return false;
+    }
+    release_popups(self);
+    const int old = std::exchange(s.backend_id, made);
+    s.number = made;
+    windows_by_backend().erase(old);
+    windows_by_backend()[made] = self;
+    appkit_backend().destroy_window(old);
+    mtl::forget_layers(old);
+    redraw_from_scratch(self);
+    return true;
+}
+
+bool prepare_popup(Id self) {
+    const State& s = S(self);
+    if (!s.visible && s.backend_id != 0) {
+        const Id owner = popup_owner(self);
+        if (owner != nullptr || s.popup_of != nullptr) rehost(self, owner);
+    }
+    return s.popup_of != nullptr;
+}
+
+void tell_moved(Id window) {
+    post("NSWindowDidMoveNotification", window);
+    tell_delegate(window, "windowDidMove:", nullptr);
+}
+
+void dismiss_popup(Id popup) {
+    objc::retain(popup);
+    const Id delegate = S(popup).delegate;
+    const bool closes = delegate == nullptr || !responds(delegate, "windowShouldClose:") ||
+                        msg<signed char>(delegate, "windowShouldClose:", popup) != 0;
+    if (closes && std::ranges::contains(g_open_popups, popup)) window_order_out(popup, nullptr, nullptr);
+    objc::release(popup);
+}
+
+void dismiss_popups_over(Id window) {
+    const std::vector<Id> open = g_open_popups;
+    for (auto it = open.rbegin(); it != open.rend(); ++it) {
+        if (!std::ranges::contains(g_open_popups, *it)) continue;
+        Id root = *it;
+        while (S(root).popup_of != nullptr) root = S(root).popup_of;
+        if (root == window) dismiss_popup(*it);
+    }
+}
+
+void window_order_front(Id self, Sel, Id) {
+    const bool popup = prepare_popup(self);
+    const bool opens = !S(self).visible;
+    S(self).visible = true;
+    mark_dirty(self);
+    appkit_backend().show(S(self).backend_id, !shown_elsewhere(self, true));
+    if (!popup || !opens) return;
+    g_open_popups.push_back(self);
+    // The window system reports no move for a popup that opens where it was asked to, and Qt 5 ignores input to a
+    // window until it hears of one.
+    tell_moved(self);
+}
 void window_make_key_and_order_front(Id self, Sel, Id) {
+    if (prepare_popup(self)) {
+        window_order_front(self, nullptr, nullptr);
+        return;
+    }
     State& s = S(self);
     s.visible = true;
     const bool here = !shown_elsewhere(self, true);
@@ -1023,14 +1167,10 @@ void window_make_key_and_order_front(Id self, Sel, Id) {
     window_set_key_state(self, true);
     mark_dirty(self);
 }
-void window_order_front(Id self, Sel, Id) {
-    S(self).visible = true;
-    mark_dirty(self);
-    appkit_backend().show(S(self).backend_id, !shown_elsewhere(self, true));
-}
 void window_order_out(Id self, Sel, Id) {
     State& s = S(self);
     s.visible = false;
+    std::erase(g_open_popups, self);
     shown_elsewhere(self, false);
     appkit_backend().show(s.backend_id, false);
     window_set_key_state(self, false);
@@ -1127,7 +1267,9 @@ std::optional<ParentSurface> parent_surface(Id window) {
 }
 
 namespace {
-void window_make_key(Id self, Sel) { window_set_key_state(self, true); }
+void window_make_key(Id self, Sel) {
+    if (S(self).popup_of == nullptr) window_set_key_state(self, true);
+}
 signed char window_is_key(Id self, Sel) { return S(self).key; }
 signed char window_is_main(Id self, Sel) { return g_main_window == self; }
 signed char window_is_visible(Id self, Sel) { return S(self).visible && !S(self).miniaturized; }
@@ -1138,6 +1280,7 @@ bool close_window(Id self) {
     tell_delegate(self, "windowWillClose:", nullptr);
     post("NSWindowWillCloseNotification", self);
     window_order_out(self, nullptr, nullptr);
+    release_popups(self);
     appkit_backend().destroy_window(s.backend_id);
     windows_by_backend().erase(s.backend_id);
     g_canvases.erase(self);
@@ -1145,6 +1288,7 @@ bool close_window(Id self) {
     auto& list = all_windows();
     list.erase(std::remove(list.begin(), list.end(), self), list.end());
     s.backend_id = 0;
+    s.popup_of = nullptr;
     return true;
 }
 void window_close(Id self, Sel) {
@@ -1220,6 +1364,9 @@ Rect window_rect_from_screen(Id self, Sel, Rect r) {
 }
 Id window_standard_button(Id, Sel, std::int64_t) { return nullptr; }
 std::int64_t window_at_point(Class, Sel, Point p, std::int64_t) {
+    for (auto it = g_open_popups.rbegin(); it != g_open_popups.rend(); ++it) {
+        if (!is_tooltip(*it) && contains(S(*it).frame, p)) return S(*it).number;
+    }
     for (auto it = all_windows().rbegin(); it != all_windows().rend(); ++it) {
         if (S(*it).visible && contains(S(*it).frame, p)) return S(*it).number;
     }
@@ -1281,7 +1428,9 @@ double view_refresh_hz(Id view) {
 
 // Puts the content's top-left at backend point (x, y).
 void place_content_at(State& s, double x, double y) {
-    s.frame.origin = Point{x, screen_height() - y - s.frame.size.height + title_bar_height(s.style_mask)};
+    const Point origin = backend_origin(s);
+    s.frame.origin =
+        Point{x + origin.x, screen_height() - (y + origin.y) - s.frame.size.height + title_bar_height(s.style_mask)};
 }
 
 // SDL can move a window without a move event: on Wayland, fullscreen puts it at 0,0 and leaving puts it back.
@@ -1324,8 +1473,7 @@ void window_deliver(Id window, const appkit::RawEvent& event) {
     case EventKind::kWindowMoved:
         place_content_at(s, event.x, event.y);
         // Qt 5 ignores input to a window until it hears this after show.
-        post("NSWindowDidMoveNotification", window);
-        tell_delegate(window, "windowDidMove:", nullptr);
+        tell_moved(window);
         break;
     case EventKind::kWindowFocus:
         window_set_key_state(window, true);
@@ -1334,8 +1482,15 @@ void window_deliver(Id window, const appkit::RawEvent& event) {
     case EventKind::kWindowBlur:
         window_set_key_state(window, false);
         note_focus_changed();
+        dismiss_popups_over(window);
         break;
-    case EventKind::kWindowClose: window_perform_close(window, nullptr, nullptr); break;
+    case EventKind::kWindowClose:
+        if (s.popup_of != nullptr) {
+            dismiss_popup(window);
+        } else {
+            window_perform_close(window, nullptr, nullptr);
+        }
+        break;
     case EventKind::kWindowMinimized:
         s.miniaturized = true;
         post("NSWindowDidMiniaturizeNotification", window);

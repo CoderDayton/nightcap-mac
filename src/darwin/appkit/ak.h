@@ -82,6 +82,8 @@ struct State : Obj {
     Id first_responder = nullptr;
     // Not retained and never cleared when the parent closes: check open_windows() before using it.
     Id parent_window = nullptr;
+    // On a window shown as a popup: the window it is attached to. Not retained; cleared when that window closes.
+    Id popup_of = nullptr;
     // On a layer: the view it was set on. Not retained; the view clears it.
     Id layer_host = nullptr;
     std::vector<Id> subviews;

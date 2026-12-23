@@ -867,6 +867,72 @@ int probe_open_zoom_window(void) {
 }
 int probe_zoom_window_is_zoomed(void) { return [g_zoom_window isZoomed] ? 1 : 0; }
 
+@interface NSWindow (Popups)
+- (void)setLevel:(NSInteger)level;
+- (void)orderFront:(id)sender;
+- (void)orderOut:(id)sender;
+@end
+
+static int g_popup_moves, g_popup_closes;
+@interface PopupWatcher : NSObject
+@end
+@implementation PopupWatcher
+- (void)windowDidMove:(id)note {
+    (void)note;
+    ++g_popup_moves;
+}
+- (BOOL)windowShouldClose:(id)window {
+    (void)window;
+    ++g_popup_closes;
+    return YES;
+}
+@end
+
+// Qt gives its frameless windows a miniaturizable style.
+static NSWindow* make_popup(NSRect rect, NSInteger level) {
+    NSWindow* window = [[NSWindow alloc] initWithContentRect:rect styleMask:4 backing:2 defer:NO];
+    [window setLevel:level];
+    [window setDelegate:[PopupWatcher new]];
+    return window;
+}
+static NSWindow *g_menu, *g_submenu, *g_tooltip;
+int probe_open_menu(void) {
+    g_popup_moves = g_popup_closes = 0;
+    g_menu = make_popup((NSRect){{70, 250}, {100, 80}}, 101);
+    [g_menu makeKeyAndOrderFront:nil];
+    return (int)[g_menu windowNumber];
+}
+int probe_open_submenu(void) {
+    g_submenu = make_popup((NSRect){{170, 240}, {60, 70}}, 101);
+    [g_submenu orderFront:nil];
+    return (int)[g_submenu windowNumber];
+}
+int probe_open_tooltip(void) {
+    g_tooltip = make_popup((NSRect){{300, 60}, {50, 20}}, 1000);
+    [g_tooltip orderFront:nil];
+    return (int)[g_tooltip windowNumber];
+}
+int probe_reopen_menu(void) {
+    [g_menu orderOut:nil];
+    [g_menu orderFront:nil];
+    return (int)[g_menu windowNumber];
+}
+int probe_menu_number(void) { return (int)[g_menu windowNumber]; }
+int probe_popup_moves(void) { return g_popup_moves; }
+int probe_popup_closes(void) { return g_popup_closes; }
+int probe_main_window_is_key(void) { return [g_window isKeyWindow] ? 1 : 0; }
+int probe_close_main_window(void) {
+    [g_window close];
+    return 0;
+}
+int probe_close_popups(void) {
+    [g_submenu close];
+    [g_menu close];
+    [g_tooltip close];
+    g_submenu = g_menu = g_tooltip = nil;
+    return 0;
+}
+
 typedef struct {
     NSUInteger location, length;
 } NSRange;

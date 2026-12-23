@@ -33,5 +33,13 @@ TEST(WindowFlagsTest, TheGameWindowIsAlwaysResizableAndNeverBorderless) {
     EXPECT_EQ(popup, SDL_WINDOW_HIDDEN | SDL_WINDOW_BORDERLESS);
 }
 
+TEST(WindowFlagsTest, PopupsLeaveTheKeyboardWithTheirWindow) {
+    WindowLook look{.surface = Surface::kVulkan, .resizable = true, .borderless = true, .popup = Popup::kMenu};
+    const SDL_WindowFlags common = SDL_WINDOW_HIDDEN | SDL_WINDOW_VULKAN | SDL_WINDOW_NOT_FOCUSABLE;
+    EXPECT_EQ(WindowFlagsFor(look), common | SDL_WINDOW_POPUP_MENU);
+    look.popup = Popup::kTooltip;
+    EXPECT_EQ(WindowFlagsFor(look), common | SDL_WINDOW_TOOLTIP);
+}
+
 }
 }

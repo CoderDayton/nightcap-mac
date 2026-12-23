@@ -73,6 +73,20 @@ TEST_F(WindowHostTest, CreatesNoWindowBeforeInit) {
     EXPECT_EQ(host::GameWindowId(), 0U);
 }
 
+// The offscreen driver has no popups.
+TEST_F(WindowHostTest, APopupThatCannotOpenLeavesTheGameWindowAlone) {
+    ASSERT_TRUE(host::Start(900, 500, "Configured"));
+    WindowOptions popup = Plain(64, 64);
+    popup.popup = Popup::kMenu;
+    EXPECT_EQ(host::OpenWindow(popup), 0U);
+    EXPECT_EQ(host::GameWindowId(), 0U);
+    const std::uint32_t game = host::OpenWindow(Plain(640, 480));
+    ASSERT_NE(game, 0U);
+    popup.parent = game;
+    EXPECT_EQ(host::OpenWindow(popup), 0U);
+    EXPECT_EQ(host::GameWindowId(), game);
+}
+
 TEST_F(WindowHostTest, TheFirstClientWindowIsTheGameWindowAtTheConfiguredSize) {
     ASSERT_TRUE(host::Start(900, 500, "Configured"));
     WindowOptions scratch = Plain(64, 64);

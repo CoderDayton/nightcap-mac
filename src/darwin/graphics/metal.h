@@ -40,6 +40,8 @@ void add_layer_methods(fnd::Builder& metal_layer);
 // Before a backend window is destroyed: its Metal layers let go of it.
 // 0 is every window.
 void close_layers(int window);
+// After its view's window moved to another backend window: a layer asks for that one on its next drawable.
+void forget_layers(int window);
 void settle_frames();
 // The window system asked backend `window` for a frame: a window whose layers present on surfaces of their
 // own commits its own surface, or SDL never takes an interactive resize.

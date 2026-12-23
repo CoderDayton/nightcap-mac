@@ -99,8 +99,10 @@ public:
     int create_window(const WindowSpec& spec) override {
         window::WindowOptions options;
         options.title = spec.title;
-        const SDL_Point origin = desktop_origin();
+        const SDL_Point origin = spec.popup_of != 0 ? SDL_Point{0, 0} : desktop_origin();
         options.x = spec.x + origin.x, options.y = spec.y + origin.y;
+        options.parent = id_of(spec.popup_of);
+        if (spec.popup_of != 0) options.popup = spec.tooltip ? window::Popup::kTooltip : window::Popup::kMenu;
         options.width = spec.width, options.height = spec.height;
         options.resizable = spec.resizable;
         options.borderless = spec.borderless;
@@ -140,14 +142,14 @@ public:
         // Moving a fullscreen window commits its surface.
         const nightcap::graphics::SurfaceCommits::Hold commits = nightcap::graphics::WindowSurfaceCommits().ForCommit();
         SDL_SetWindowSize(w, width, height);
-        const SDL_Point origin = desktop_origin();
+        const SDL_Point origin = position_origin(w);
         SDL_SetWindowPosition(w, x + origin.x, y + origin.y);
     }
     void get_frame(int window, int& x, int& y, int& width, int& height) override {
         x = y = width = height = 0;
         if (SDL_Window* w = find(window)) {
             SDL_GetWindowPosition(w, &x, &y);
-            const SDL_Point origin = desktop_origin();
+            const SDL_Point origin = position_origin(w);
             x -= origin.x, y -= origin.y;
             SDL_GetWindowSize(w, &width, &height);
         }
@@ -190,6 +192,11 @@ public:
         SDL_Rect bounds{};
         if (!SDL_GetDisplayBounds(SDL_GetPrimaryDisplay(), &bounds)) return {0, 0};
         return {bounds.x, bounds.y};
+    }
+    // SDL counts a popup's position from its parent.
+    static SDL_Point position_origin(SDL_Window* w) {
+        const bool popup = w != nullptr && (SDL_GetWindowFlags(w) & (SDL_WINDOW_POPUP_MENU | SDL_WINDOW_TOOLTIP)) != 0;
+        return popup ? SDL_Point{0, 0} : desktop_origin();
     }
     std::vector<Display> displays() override {
         std::vector<Display> out;
@@ -390,7 +397,7 @@ private:
             }
         } else if (const auto* moved = std::get_if<platform::WindowMovedEvent>(&event.payload)) {
             r.kind = EventKind::kWindowMoved;
-            const SDL_Point origin = desktop_origin();
+            const SDL_Point origin = position_origin(find(r.window));
             r.x = moved->x - origin.x, r.y = moved->y - origin.y;
         } else if (const auto* minimized = std::get_if<platform::WindowMinimizedEvent>(&event.payload)) {
             r.kind = minimized->minimized ? EventKind::kWindowMinimized : EventKind::kWindowRestored;

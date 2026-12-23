@@ -18,6 +18,7 @@ struct HeadlessBackend::Impl {
         int x = 0, y = 0, w = 0, h = 0;
         bool visible = false;
         bool maximized = false;
+        WindowSpec spec;
     };
     std::mutex lock;
     std::map<int, Win> windows;
@@ -32,7 +33,7 @@ HeadlessBackend::~HeadlessBackend() = default;
 int HeadlessBackend::create_window(const WindowSpec& spec) {
     const std::lock_guard guard(impl_->lock);
     const int id = impl_->next++;
-    impl_->windows[id] = {spec.x, spec.y, spec.width, spec.height};
+    impl_->windows[id] = {.x = spec.x, .y = spec.y, .w = spec.width, .h = spec.height, .spec = spec};
     return id;
 }
 void HeadlessBackend::destroy_window(int window) {
@@ -105,6 +106,16 @@ void HeadlessBackend::stop_text_input(int window) {
 HeadlessBackend::TextInputState HeadlessBackend::text_input() const {
     const std::lock_guard guard(impl_->lock);
     return impl_->text;
+}
+std::optional<WindowSpec> HeadlessBackend::opened(int window) const {
+    const std::lock_guard guard(impl_->lock);
+    const auto it = impl_->windows.find(window);
+    return it != impl_->windows.end() ? std::optional(it->second.spec) : std::nullopt;
+}
+bool HeadlessBackend::shown(int window) const {
+    const std::lock_guard guard(impl_->lock);
+    const auto it = impl_->windows.find(window);
+    return it != impl_->windows.end() && it->second.visible;
 }
 void HeadlessBackend::inject(RawEvent event) {
     const std::lock_guard guard(impl_->lock);

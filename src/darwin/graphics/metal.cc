@@ -689,6 +689,7 @@ fnd::Id shared_device() { return nullptr; }
 fnd::Id made_shared_device() { return nullptr; }
 void add_layer_methods(fnd::Builder&) {}
 void close_layers(int) {}
+void forget_layers(int) {}
 void settle_frames() {}
 void expose_window(int) {}
 std::vector<fnd::Id> layers_over_window() { return {}; }
