@@ -137,8 +137,6 @@ Flickable {
 
                 required property int row
                 required name
-                required status
-                required players
                 required played
                 required publicServer
                 required rejoinable
@@ -151,7 +149,7 @@ Flickable {
                 playedWord: false
                 Layout.fillWidth: true
                 busy: !home.backend.launch.available || home.backend.launch.starting || home.backend.updates.downloading
-                    || home.backend.updates.notInstalled
+                    || home.backend.updates.notInstalled || home.backend.servers.joining
                 onRejoined: home.backend.servers.rejoin(recent.row)
             }
         }

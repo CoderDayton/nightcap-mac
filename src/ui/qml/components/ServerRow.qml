@@ -6,14 +6,11 @@ import QtQuick
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 
-// One past server: the place, whether it still runs, when you played, Rejoin.
+// One past server: the place, when you played, Rejoin.
 Rectangle {
     id: row
 
     property string name: ""
-    // "open", "closed", or empty when unknown.
-    property string status: ""
-    property string players: ""
     property string played: ""
     // Where the server is, when the location lookup found it.
     property string region: ""
@@ -141,36 +138,24 @@ Rectangle {
                 font.pixelSize: Style.textHeading
                 font.weight: Font.DemiBold
             }
-            RowLayout {
-                spacing: Style.unit * 2
-
-                Chip {
-                    visible: row.status !== ""
-                    dot: true
-                    tone: row.status === "open" ? "good" : "plain"
-                    text: row.status === "open" ? (row.players !== "" ? qsTr("Open · %1").arg(row.players) : qsTr("Open"))
-                        : qsTr("Closed")
-                }
-                Words {
-                    objectName: "serverDetails"
-                    Layout.fillWidth: true
-                    // The city before play time: play time is per game, so only the city tells two of its servers apart.
-                    text: [row.publicServer ? "" : qsTr("Private server"), row.played, row.region,
-                           row.playTime !== "" && row.playedWord ? qsTr("%1 played").arg(row.playTime) : row.playTime].filter(part => part !== "").join(" · ")
-                    elide: Text.ElideRight
-                    maximumLineCount: 1
-                    font.pixelSize: Style.textSmall
-                    color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
-                }
+            Words {
+                objectName: "serverDetails"
+                Layout.fillWidth: true
+                // The city before play time: play time is per game, so only the city tells two of its servers apart.
+                text: [row.publicServer ? "" : qsTr("Private server"), row.played, row.region,
+                       row.playTime !== "" && row.playedWord ? qsTr("%1 played").arg(row.playTime) : row.playTime].filter(part => part !== "").join(" · ")
+                elide: Text.ElideRight
+                maximumLineCount: 1
+                font.pixelSize: Style.textSmall
+                color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
             }
         }
         PushButton {
             objectName: "rejoin"
-            text: row.status === "closed" || !row.rejoinable ? qsTr("Play") : qsTr("Rejoin")
+            text: row.rejoinable ? qsTr("Rejoin") : qsTr("Play")
             glyph: "play"
-            tip: row.status === "closed" ? qsTr("The server closed; Roblox picks another one of this place")
-                : !row.rejoinable ? qsTr("This join can't be repeated by link; this opens the place")
-                : row.publicServer ? qsTr("Joins the same server")
+            tip: !row.rejoinable ? qsTr("This join can't be repeated by link; this opens the place")
+                : row.publicServer ? qsTr("Joins the same server, or another one if it has shut down")
                 : qsTr("Joins the private server the way you joined it before")
             enabled: !row.busy
             onClicked: row.rejoined()

@@ -21,6 +21,11 @@ This file lists Nightcap Mac's releases.
 - **Flickering edges with SGSR 2 and FSR 3.1:** hard edges and fine detail lost their history when nothing had changed.
   They now stay steady and sharper while standing still.
 
+### Launcher
+
+- **Rejoining a server that shut down:** Rejoin now joins another one of the game.
+- **No more open and closed labels:** player counts and Remove closed servers are gone too.
+
 ## 0.2.6 - 2026-12-20
 
 ### Game

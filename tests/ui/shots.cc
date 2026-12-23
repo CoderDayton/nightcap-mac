@@ -368,10 +368,7 @@ bool ShootLauncher(const QString& out, const QString& theme) {
         // The third icon never arrives, so its tile shows the spinner.
         while (url.find("rbxcdn") != std::string::npos && !cancel)
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
-        if (url.find("/games/1/") != std::string::npos) {
-            return std::string(R"({"nextPageCursor":null,"data":[{"id":"aa-11","playing":24,"maxPlayers":30}]})");
-        }
-        return std::string(R"({"nextPageCursor":null,"data":[]})");
+        return std::string();
     });
     SettingsApp app(&backend);
     if (!app.Load(QStringLiteral("home"))) return false;

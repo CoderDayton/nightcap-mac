@@ -29,18 +29,20 @@ What Nightcap stores and what it connects to.
   `~/.local/state/nightcap/play_time.json` (mode 0600); `launcher.play_time:
   false` stops counting it. `launcher.server_history: 0` keeps neither and
   empties both files. Clear history empties both at once; its Undo works from a copy held
-  in the launcher's memory until you dismiss it or the launcher closes. While the launcher shows them, it asks
-  Roblox's public server list whether each still runs and fetches game names
-  and icons from Roblox's public website and image CDN, through your configured
+  in the launcher's memory until you dismiss it or the launcher closes. While the launcher shows them, it
+  fetches game names and icons from Roblox's public website and image CDN, through your configured
   proxy, without your sign-in. Each icon is shrunk to 128×128 pixels, kept in `~/.cache/nightcap/thumbnails` and fetched again after 7 days;
-  icons of games no longer listed are deleted. `launcher.check_servers: false` turns the server check
-  off; game names and icons are still fetched.
+  icons of games no longer listed are deleted.
+- **Rejoining a public server** first sends its place and server ID to Roblox's
+  join service (`gamejoin.roblox.com`) with your Roblox sign-in, through your
+  configured proxy, to see whether it is still running.
+  `launcher.check_servers: false` turns this off.
 - **Private server share links** (`roblox.com/share?code=…&type=Server`) name
   no game, so pressing Join on one sends the link's code to Roblox's share-link
   API (`apis.roblox.com`) with your Roblox sign-in, as roblox.com does in a
   browser, then looks up the game on Roblox's public website without it. Both go
-  through your configured proxy. The sign-in is read for that request only and
-  is sent to no other host.
+  through your configured proxy. The sign-in is read for that request only. The
+  launcher sends it to these two Roblox services and no other host.
 - **Server location** in the overlay is off by default. When on, it downloads
   Nightcap's list of measured Roblox servers from GitHub once a day and a
   community list once a week, and finds the server in them, so no address is

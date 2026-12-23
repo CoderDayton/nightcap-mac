@@ -131,7 +131,6 @@ void Visit(S& s, F&& key) {
     key("launcher.reopen_after_game", "NIGHTCAP_REOPEN_AFTER_GAME", s.launcher.reopen_after_game, Flag{});
     key("launcher.server_history", "NIGHTCAP_SERVER_HISTORY", s.launcher.server_history, kServerHistory);
     key("launcher.check_servers", "NIGHTCAP_CHECK_SERVERS", s.launcher.check_servers, Flag{});
-    key("launcher.remove_closed_servers", "NIGHTCAP_REMOVE_CLOSED_SERVERS", s.launcher.remove_closed_servers, Flag{});
     key("launcher.play_time", "NIGHTCAP_PLAY_TIME", s.launcher.play_time, Flag{});
     key("launcher.system_title_bar", "NIGHTCAP_SYSTEM_TITLE_BAR", s.launcher.system_title_bar, Flag{});
     key("launcher.corner_radius", "NIGHTCAP_CORNER_RADIUS", s.launcher.corner_radius, kCornerRadius);
@@ -242,6 +241,7 @@ void Visit(S& s, F&& key) {
 // still loads; each is listed as ignored.
 inline constexpr std::string_view kRetiredSections[] = {"device", "compatibility"};
 inline constexpr std::string_view kRetiredKeys[] = {
+    "launcher.remove_closed_servers",
     "runtime.roblox_library",
     "graphics.backend",
     "graphics.texture_compression",
@@ -284,10 +284,8 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"launcher.server_history", "20", true,
      "How many past servers the launcher lists, 0 to 100; 0 keeps none and no play\ntime (default: 20)."},
     {"launcher.check_servers", "true", true,
-     "Ask Roblox's public server list whether past servers are still running, while\nthe launcher shows them. Sends "
-     "the place id, not your sign-in (default: true)."},
-    {"launcher.remove_closed_servers", "false", true,
-     "Drop a server from the list once a check finds it closed (default: false)."},
+     "Before Rejoin, ask Roblox whether the public server is still running, with your\nsign-in, and join another "
+     "one if it has shut down (default: true)."},
     {"launcher.play_time", "true", true,
      "Count the time you spend in each game, shown on Servers. Kept on this computer\n(default: true)."},
     {"launcher.system_title_bar", "false", true,
