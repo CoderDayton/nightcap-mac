@@ -35,10 +35,14 @@ appimageTools.wrapAppImage {
     printf '#!/bin/sh\nexec %s nightcap-updater "$@"\n' "$out/bin/nightcap" > $out/bin/nightcap-updater
     chmod +x $out/bin/nightcap-updater
 
-    install -Dm644 ${contents}/${appId}.desktop ${contents}/share/applications/${appId}-studio.desktop -t $out/share/applications
+    install -Dm644 ${contents}/${appId}.desktop -t $out/share/applications
     sed -i '/^X-AppImage-/d' $out/share/applications/${appId}.desktop
     (cd ${contents}/share && find icons -name '${appId}.*' -exec install -Dm644 {} $out/share/{} \;)
-    install -Dm644 ${contents}/${appId}-studio.svg -t $out/share/icons/hicolor/scalable/apps
+    # release.json can still name an AppImage from before Studio.
+    if [ -e ${contents}/share/applications/${appId}-studio.desktop ]; then
+      install -Dm644 ${contents}/share/applications/${appId}-studio.desktop -t $out/share/applications
+      install -Dm644 ${contents}/${appId}-studio.svg -t $out/share/icons/hicolor/scalable/apps
+    fi
   '';
 
   meta = {
