@@ -4,6 +4,8 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
+#include <span>
 #include <vector>
 
 #include "coretext/font_library.h"
@@ -16,7 +18,7 @@ namespace nightcap::darwin::text {
 void ensure_graphics_font_classes();
 fnd::Id new_graphics_font(FaceRef face);
 FaceRef face_of_graphics_font(fnd::Id font);
-const std::vector<std::uint8_t>* provider_bytes(fnd::Id provider);
+std::optional<std::span<const std::uint8_t>> provider_bytes(fnd::Id provider);
 
 // CTFont's parts, for lines and glyph drawing in ct_line.cc.
 struct FontParts {

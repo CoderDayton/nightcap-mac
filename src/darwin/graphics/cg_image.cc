@@ -6,7 +6,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
+#include <memory>
 #include <mutex>
+#include <optional>
+#include <span>
 #include <utility>
 
 #include "coretext/text.h"
@@ -18,12 +22,41 @@ namespace {
 
 fnd::Class g_image_class;
 
-struct ImageState {
+// Shared by an image and its copies in other color spaces. Pixels already in our layout stay in their provider until
+// something needs them all.
+struct Storage {
     Pixels pixels;
-    ~ImageState() {
-        if (pixels.space != nullptr) objc::release(pixels.space);
+    Id provider = nullptr;
+    const std::uint32_t* borrowed = nullptr;
+    std::size_t stride = 0;
+    std::uint32_t opaque = 0;
+    std::once_flag converted;
+
+    ~Storage() {
+        if (provider != nullptr) objc::release(provider);
+    }
+    PixelView view() const {
+        if (borrowed != nullptr) return {borrowed, pixels.width, pixels.height, stride, opaque, false};
+        return {pixels.argb.data(), pixels.width, pixels.height, pixels.width, 0, pixels.mask};
+    }
+    const Pixels& all() {
+        if (borrowed == nullptr) return pixels;
+        std::call_once(converted, [this] {
+            pixels.argb.resize(pixels.width * pixels.height);
+            for (std::size_t y = 0; y < pixels.height; ++y) {
+                std::transform(borrowed + y * stride, borrowed + y * stride + pixels.width,
+                               pixels.argb.data() + y * pixels.width, [this](std::uint32_t w) { return w | opaque; });
+            }
+        });
+        return pixels;
     }
 };
+struct ImageState {
+    std::shared_ptr<Storage> storage;
+};
+ImageState* image_state(Id image) {
+    return fnd::is_kind(image, g_image_class) ? fnd::state<ImageState>(image) : nullptr;
+}
 
 std::uint32_t alpha_of(const Format& f) { return f.info & kAlphaMask; }
 bool alpha_first(std::uint32_t alpha) {
@@ -50,39 +83,67 @@ void ensure_class() {
 
 std::size_t row_bytes(const Format& f) { return (f.width * f.bits_per_pixel + 7) / 8; }
 
-bool read_into(const Format& f, Id provider, Pixels& out) {
-    const std::vector<std::uint8_t>* bytes = text::provider_bytes(provider);
-    if (bytes == nullptr || f.height == 0 || f.width > SIZE_MAX / 32) return false;
+Id image_from(std::shared_ptr<Storage> storage) {
+    ensure_class();
+    Id self = fnd::make_instance(g_image_class);
+    fnd::state_slot(self) = new ImageState{std::move(storage)};
+    return self;
+}
+
+bool holds_format(const Format& f, std::span<const std::uint8_t> bytes) {
+    if (f.height == 0 || f.width > SIZE_MAX / 32) return false;
     if (!format_supported(f)) return false;
     std::size_t span = 0, pixels = 0;
     if (__builtin_mul_overflow(f.bytes_per_row, f.height - 1, &span) ||
         __builtin_add_overflow(span, row_bytes(f), &span) || __builtin_mul_overflow(f.width, f.height, &pixels)) {
         return false;
     }
-    if (bytes->size() < span) return false;
+    return bytes.size() >= span;
+}
+
+// Premultiplied ARGB words, or the same without alpha: how Qt keeps a window's widgets.
+bool in_our_layout(const Format& f, std::span<const std::uint8_t> bytes) {
+    const std::uint32_t alpha = alpha_of(f);
+    return f.bits_per_pixel == 32 && (f.info & kByteOrderMask) == kByteOrder32Little &&
+           (alpha == kPremultipliedFirst || alpha == kNoneSkipFirst) && f.bytes_per_row % 4 == 0 &&
+           reinterpret_cast<std::uintptr_t>(bytes.data()) % 4 == 0;
+}
+
+void read_into(const Format& f, std::span<const std::uint8_t> bytes, Pixels& out) {
     out.width = f.width, out.height = f.height;
     out.argb.resize(f.width * f.height);
     for (std::size_t y = 0; y < f.height; ++y) {
-        const std::uint8_t* row = bytes->data() + y * f.bytes_per_row;
+        const std::uint8_t* row = bytes.data() + y * f.bytes_per_row;
         for (std::size_t x = 0; x < f.width; ++x) out.argb[y * f.width + x] = read_pixel(row, x, f);
     }
-    return true;
 }
 
 Id image_create(std::size_t width, std::size_t height, std::size_t bpc, std::size_t bpp, std::size_t bpr, Id space,
                 std::uint32_t info, Id provider, const double*, bool, std::int32_t) {
     Format f{width, height, bpc, bpp, bpr, info, space_model(space)};
     if (alpha_of(f) != kAlphaOnly && f.model == kUnknown) return nullptr;
-    Pixels pixels;
-    if (!read_into(f, provider, pixels)) return nullptr;
-    pixels.space = space != nullptr ? objc::retain(space) : nullptr;
-    return new_image(std::move(pixels));
+    const auto bytes = text::provider_bytes(provider);
+    if (!bytes || !holds_format(f, *bytes)) return nullptr;
+    auto storage = std::make_shared<Storage>();
+    if (in_our_layout(f, *bytes)) {
+        storage->pixels.width = width, storage->pixels.height = height;
+        storage->provider = objc::retain(provider);
+        storage->borrowed = reinterpret_cast<const std::uint32_t*>(bytes->data());
+        storage->stride = bpr / 4;
+        storage->opaque = alpha_opaque(alpha_of(f)) ? 0xff000000u : 0;
+    } else {
+        read_into(f, *bytes, storage->pixels);
+    }
+    return image_from(std::move(storage));
 }
 
 Id image_mask_create(std::size_t width, std::size_t height, std::size_t bpc, std::size_t bpp, std::size_t bpr,
                      Id provider, const double* decode, bool) {
+    const Format f{width, height, bpc, bpp, bpr, kAlphaNone, kMonochrome};
+    const auto bytes = text::provider_bytes(provider);
+    if (!bytes || !holds_format(f, *bytes)) return nullptr;
     Pixels pixels;
-    if (!read_into({width, height, bpc, bpp, bpr, kAlphaNone, kMonochrome}, provider, pixels)) return nullptr;
+    read_into(f, *bytes, pixels);
     // A mask paints where its samples are 0, unless the decode array flips them.
     const bool flipped = decode != nullptr && decode[0] > decode[1];
     for (std::uint32_t& word : pixels.argb) {
@@ -94,41 +155,43 @@ Id image_mask_create(std::size_t width, std::size_t height, std::size_t bpc, std
 }
 
 Id image_copy_with_space(Id image, Id space) {
-    const Pixels* source = image_pixels(image);
-    if (source == nullptr || source->mask || space_model(space) == kUnknown) return nullptr;
-    Pixels copy{source->width, source->height, false, source->argb, objc::retain(space)};
-    return new_image(std::move(copy));
+    const ImageState* source = image_state(image);
+    if (source == nullptr || source->storage->pixels.mask || space_model(space) == kUnknown) return nullptr;
+    return image_from(source->storage);
 }
 
 Id image_in_rect(Id image, Rect rect) {
-    const Pixels* source = image_pixels(image);
-    if (source == nullptr) return nullptr;
+    const std::optional<PixelView> source = image_view(image);
+    if (!source) return nullptr;
     rect = standardize(rect);
     const auto clampw = [&](double v) { return static_cast<std::size_t>(std::clamp(v, 0.0, double(source->width))); };
     const auto clamph = [&](double v) { return static_cast<std::size_t>(std::clamp(v, 0.0, double(source->height))); };
     const std::size_t x0 = clampw(std::floor(rect.origin.x)), x1 = clampw(std::ceil(rect.origin.x + rect.size.width));
     const std::size_t y0 = clamph(std::floor(rect.origin.y)), y1 = clamph(std::ceil(rect.origin.y + rect.size.height));
     if (x1 <= x0 || y1 <= y0) return nullptr;
-    Pixels copy{x1 - x0, y1 - y0, source->mask, {}, source->space != nullptr ? objc::retain(source->space) : nullptr};
+    auto piece = std::make_shared<Storage>();
+    Pixels& copy = piece->pixels;
+    copy.width = x1 - x0, copy.height = y1 - y0, copy.mask = source->mask;
     copy.argb.reserve(copy.width * copy.height);
     for (std::size_t y = y0; y < y1; ++y) {
-        const auto row = source->argb.begin() + static_cast<std::ptrdiff_t>(y * source->width);
-        copy.argb.insert(copy.argb.end(), row + static_cast<std::ptrdiff_t>(x0), row + static_cast<std::ptrdiff_t>(x1));
+        const std::uint32_t* row = source->argb + y * source->stride;
+        std::transform(row + x0, row + x1, std::back_inserter(copy.argb),
+                       [&](std::uint32_t w) { return w | source->opaque; });
     }
-    return new_image(std::move(copy));
+    return image_from(std::move(piece));
 }
 
 std::size_t image_width(Id image) {
-    const Pixels* p = image_pixels(image);
-    return p != nullptr ? p->width : 0;
+    const std::optional<PixelView> p = image_view(image);
+    return p ? p->width : 0;
 }
 std::size_t image_height(Id image) {
-    const Pixels* p = image_pixels(image);
-    return p != nullptr ? p->height : 0;
+    const std::optional<PixelView> p = image_view(image);
+    return p ? p->height : 0;
 }
 bool image_is_mask(Id image) {
-    const Pixels* p = image_pixels(image);
-    return p != nullptr && p->mask;
+    const std::optional<PixelView> p = image_view(image);
+    return p && p->mask;
 }
 void image_release(Id image) {
     if (image != nullptr) objc::release(image);
@@ -205,14 +268,19 @@ void write_pixel(std::uint8_t* row, std::size_t x, const Format& f, std::uint32_
 }
 
 const Pixels* image_pixels(Id image) {
-    return fnd::is_kind(image, g_image_class) ? &fnd::state<ImageState>(image)->pixels : nullptr;
+    const ImageState* state = image_state(image);
+    return state != nullptr ? &state->storage->all() : nullptr;
+}
+std::optional<PixelView> image_view(Id image) {
+    const ImageState* state = image_state(image);
+    if (state == nullptr) return std::nullopt;
+    return state->storage->view();
 }
 
 Id new_image(Pixels pixels) {
-    ensure_class();
-    Id self = fnd::make_instance(g_image_class);
-    fnd::state_slot(self) = new ImageState{std::move(pixels)};
-    return self;
+    auto storage = std::make_shared<Storage>();
+    storage->pixels = std::move(pixels);
+    return image_from(std::move(storage));
 }
 
 void define_images(loader::HostLibrary& library) {

@@ -139,6 +139,48 @@ TEST_F(DarwinAppKit, AWidgetBackingStoreReachesTheWindowCanvas) {
     call("_probe_widget_flush_end");
 }
 
+TEST_F(DarwinAppKit, AFlushDamagesOnlyThePixelsItChanges) {
+    constexpr int kWidth = 900, kHeight = 700;
+    std::vector<std::uint32_t> store(std::size_t{kWidth} * kHeight, 0xff102030u);
+    const auto flush = probe<int (*)(std::uint32_t*, int, int, int, int, int, int)>(linker_, "_probe_flush_piece");
+    const auto damaged = [&](int x, int y, int across, int down) {
+        EXPECT_EQ(flush(store.data(), kWidth, kHeight, x, y, across, down), 1);
+        const std::optional<ak::FocusTarget> target = ak::focus_target();
+        std::vector<graphics::Box> boxes;
+        if (target) {
+            boxes = target->damage->boxes();
+            target->damage->Clear();
+            EXPECT_EQ(target->pixels[y * target->width + x], store[static_cast<std::size_t>(y * kWidth + x)]);
+        }
+        call("_probe_widget_flush_end");
+        return boxes;
+    };
+    damaged(0, 0, 400, 300);
+    EXPECT_TRUE(damaged(0, 0, 400, 300).empty());
+    for (int y = 20; y < 24; ++y) store[static_cast<std::size_t>(y * kWidth + 50)] = 0xffffffffu;
+    EXPECT_EQ(damaged(10, 10, 200, 40), (std::vector<graphics::Box>{{10, 20, 210, 24}}));
+    EXPECT_EQ(call("_probe_stores_released"), 3);
+}
+
+TEST_F(DarwinAppKit, AStudioWindowThatIsNotOpaqueIsClearWhereNothingDraws) {
+    const auto empty_pixel = [this] {
+        call("_probe_pump");
+        EXPECT_EQ(call("_probe_focus_content"), 1);
+        const std::optional<ak::FocusTarget> target = ak::focus_target();
+        const std::uint32_t found = target ? target->pixels[0] : 1;
+        call("_probe_widget_flush_end");
+        return found;
+    };
+    call("_probe_painter_add");
+    EXPECT_EQ(empty_pixel(), 0xff000000u);
+    ASSERT_EQ(call("_probe_window_clear"), 0);
+    EXPECT_EQ(empty_pixel(), 0xff000000u);
+    use_host_displays(true);
+    empty_pixel();
+    EXPECT_EQ(empty_pixel(), 0u);
+    use_host_displays(false);
+}
+
 TEST_F(DarwinAppKit, AWidgetLeavesNothingWhereItNoLongerIs) {
     constexpr std::uint32_t kRed = 0xffff0000u, kBlack = 0xff000000u;
     // The content is 400x300; the widget covers rows 270 to 289 of the canvas.
@@ -865,8 +907,11 @@ TEST(DarwinAppKitSdl, PopupsOpenWhereAskedOnARealDisplay) {
         backend->show(target, true);
         const auto across = static_cast<std::size_t>(width);
         const std::vector<std::uint32_t> pixels(across * static_cast<std::size_t>(height), 0xFF336699);
-        EXPECT_EQ(mtl::present_window_pixels(target, pixels.data(), width, height, across * sizeof(std::uint32_t)),
-                  graphics::PaintResult::kShown);
+        graphics::Damage all;
+        all.Add({0, 0, width, height});
+        EXPECT_EQ(
+            mtl::present_window_pixels(target, pixels.data(), width, height, across * sizeof(std::uint32_t), all, true),
+            graphics::PaintResult::kShown);
         wait();
     };
     const auto on_screen = [&](int popup) {

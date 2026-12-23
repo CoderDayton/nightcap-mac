@@ -819,7 +819,7 @@ endif()
 
 if(TARGET Nightcap::Graphics)
   find_package(Threads REQUIRED)
-  add_executable(graphics_test graphics/overlay_plan_test.cc graphics/present_mode_policy_test.cc
+  add_executable(graphics_test graphics/damage_test.cc graphics/overlay_plan_test.cc graphics/present_mode_policy_test.cc
     graphics/surface_commits_test.cc)
   target_link_libraries(graphics_test PRIVATE
     Nightcap::Graphics

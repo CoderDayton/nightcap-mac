@@ -423,7 +423,7 @@ void forget_layers(int window) {
 }
 
 graphics::PaintResult present_window_pixels(int window, const std::uint32_t* pixels, int width, int height,
-                                            std::size_t stride) {
+                                            std::size_t stride, const graphics::Damage& damage, bool opaque) {
     if (g_exiting.load()) return graphics::PaintResult::kFailed;
     const std::lock_guard guard(g_lock);
     auto split = g_split.find(window);
@@ -435,7 +435,7 @@ graphics::PaintResult present_window_pixels(int window, const std::uint32_t* pix
         split = g_split.emplace(window, std::move(surfaces)).first;
         g_any_split.store(true, std::memory_order_relaxed);
     }
-    return split->second->Paint(pixels, width, height, stride);
+    return split->second->Paint(pixels, width, height, stride, damage, opaque);
 }
 
 std::shared_ptr<metal::Texture> mirror_target(Id buffer) {

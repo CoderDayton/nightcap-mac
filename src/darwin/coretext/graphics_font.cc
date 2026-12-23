@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <cstdint>
+#include <memory>
 #include <mutex>
+#include <optional>
+#include <span>
 #include <vector>
 
 #include "coretext/text.h"
@@ -23,8 +26,15 @@ fnd::Class g_provider_class;
 struct FontState {
     FaceRef face;
 };
+using ReleaseData = void (*)(void* info, const void* data, std::size_t size);
 struct ProviderState {
-    std::vector<std::uint8_t> bytes;
+    std::vector<std::uint8_t> own;
+    std::span<const std::uint8_t> bytes;
+    void* info = nullptr;
+    ReleaseData release = nullptr;
+    ~ProviderState() {
+        if (release != nullptr) release(info, bytes.data(), bytes.size());
+    }
 };
 
 template <typename State>
@@ -36,26 +46,34 @@ void dealloc(Id self, objc::Sel) {
 unsigned long font_type(Id, objc::Sel) { return kGraphicsFontTypeId; }
 unsigned long provider_type(Id, objc::Sel) { return kDataProviderTypeId; }
 
-Id new_provider(std::vector<std::uint8_t> bytes) {
+Id new_provider(std::unique_ptr<ProviderState> state) {
     Id self = fnd::make_instance(g_provider_class);
-    fnd::state_slot(self) = new ProviderState{std::move(bytes)};
+    fnd::state_slot(self) = state.release();
     return self;
+}
+Id new_provider(std::span<const std::uint8_t> bytes) {
+    auto state = std::make_unique<ProviderState>();
+    state->own.assign(bytes.begin(), bytes.end());
+    state->bytes = state->own;
+    return new_provider(std::move(state));
 }
 
 Id provider_with_cfdata(Id data) {
     if (data == nullptr) return nullptr;
     const std::string_view view = fnd::data_view(data);
-    return new_provider({view.begin(), view.end()});
+    return new_provider({reinterpret_cast<const std::uint8_t*>(view.data()), view.size()});
 }
 
-using ReleaseData = void (*)(void* info, const void* data, std::size_t size);
 Id provider_with_data(void* info, const void* data, std::size_t size, ReleaseData release) {
     const auto* bytes = static_cast<const std::uint8_t*>(data);
-    Id provider =
-        new_provider(bytes != nullptr ? std::vector<std::uint8_t>(bytes, bytes + size) : std::vector<std::uint8_t>{});
-    // The bytes are copied, so the caller's buffer can go now.
-    if (release != nullptr) release(info, data, size);
-    return provider;
+    const std::span<const std::uint8_t> given(bytes, bytes != nullptr ? size : 0);
+    // Without a release callback nothing says how long the bytes last.
+    if (release == nullptr) return new_provider(given);
+    auto state = std::make_unique<ProviderState>();
+    state->bytes = given;
+    state->info = info;
+    state->release = release;
+    return new_provider(std::move(state));
 }
 
 void release_object(Id object) {
@@ -65,7 +83,8 @@ Id retain_object(Id object) { return object != nullptr ? objc::retain(object) : 
 
 Id font_from_provider(Id provider) {
     if (!fnd::is_kind(provider, g_provider_class)) return nullptr;
-    std::vector<FaceRef> faces = faces_in_data(fnd::state<ProviderState>(provider)->bytes);
+    const std::span<const std::uint8_t> bytes = fnd::state<ProviderState>(provider)->bytes;
+    std::vector<FaceRef> faces = faces_in_data({bytes.begin(), bytes.end()});
     return faces.empty() ? nullptr : new_graphics_font(faces.front());
 }
 
@@ -111,9 +130,10 @@ FaceRef face_of_graphics_font(Id font) {
     return fnd::is_kind(font, g_font_class) ? fnd::state<FontState>(font)->face : nullptr;
 }
 
-const std::vector<std::uint8_t>* provider_bytes(Id provider) {
+std::optional<std::span<const std::uint8_t>> provider_bytes(Id provider) {
     ensure_graphics_font_classes();
-    return fnd::is_kind(provider, g_provider_class) ? &fnd::state<ProviderState>(provider)->bytes : nullptr;
+    if (!fnd::is_kind(provider, g_provider_class)) return std::nullopt;
+    return fnd::state<ProviderState>(provider)->bytes;
 }
 
 void define_graphics_fonts(loader::HostLibrary& library) {

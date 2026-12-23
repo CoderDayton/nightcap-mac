@@ -97,6 +97,7 @@ typedef struct {
 
 @interface NSImage : NSObject
 - (id)initWithSize:(NSSize)size;
+- (void)release;
 @end
 
 @interface NSCursor : NSObject
@@ -1492,6 +1493,34 @@ int probe_widget_flush_end(void) {
     return 0;
 }
 
+extern void CGImageRelease(void* image);
+extern void CGDataProviderRelease(void* provider);
+static int g_stores_released;
+int probe_stores_released(void) { return g_stores_released; }
+static void store_released(void* info, const void* data, NSUInteger size) { ++g_stores_released; }
+// One of Qt's flushes: a piece of a large backing store, drawn where it belongs in the content view.
+int probe_flush_piece(unsigned int* store, int width, int height, int x, int y, int across, int down) {
+    id view = [g_window contentView];
+    if (![view lockFocusIfCanDraw]) return 0;
+    void* provider = CGDataProviderCreateWithData(0, store, (NSUInteger)width * height * 4, store_released);
+    void* painted = CGImageCreate(width, height, 8, 32, (NSUInteger)width * 4,
+                                  [[NSColorSpace deviceRGBColorSpace] CGColorSpace], 2 | (2 << 12), provider, 0, NO, 0);
+    CGDataProviderRelease(provider);
+    void* tagged = CGImageCreateCopyWithColorSpace(painted, [[g_window colorSpace] CGColorSpace]);
+    CGImageRelease(painted);
+    NSImage* image = [[NSImage alloc] initWithCGImage:tagged size:(NSSize){0, 0}];
+    CGImageRelease(tagged);
+    const double up = [view isFlipped] ? y : [view bounds].size.height - y - down;
+    [image drawInRect:(NSRect){{x, up}, {across, down}}
+              fromRect:(NSRect) { {x, height - y - down}, {across, down} }
+             operation:1
+              fraction:1.0
+        respectFlipped:YES
+                 hints:nil];
+    [image release];
+    return 1;
+}
+
 // Qt's mouse move helper: not a view, and only a tracking area's owner.
 @interface Tracker : NSObject
 @end
@@ -1590,6 +1619,10 @@ int probe_painter_add(void) {
     [[g_window contentView] addSubview:g_painter];
     [g_painter setNeedsDisplay:YES];
     return 0;
+}
+int probe_window_clear(void) {
+    [g_window setOpaque:NO];
+    return [g_window isOpaque];
 }
 int probe_painter_hide(void) {
     [g_painter setHidden:YES];

@@ -211,8 +211,8 @@ void draw_in_focus(Id self, Rect to, Rect from, std::int64_t operation, double f
     const std::optional<FocusTarget> target = focus_target();
     if (!target || (operation != kCopy && operation != kSourceOver)) return;
     Id cg_image = object_prop(self, "cgImage");
-    const cg::Pixels* source = cg_image != nullptr ? cg::image_pixels(cg_image) : nullptr;
-    if (source == nullptr || source->mask || source->width == 0 || source->height == 0) return;
+    const std::optional<cg::PixelView> source = cg_image != nullptr ? cg::image_view(cg_image) : std::nullopt;
+    if (!source || source->mask || source->width == 0 || source->height == 0) return;
     Size size = image_size(self, nullptr);
     if (size.width <= 0 || size.height <= 0) size = {double(source->width), double(source->height)};
     if (from.size.width <= 0 || from.size.height <= 0) from = rect_of(0, 0, size.width, size.height);
@@ -234,27 +234,55 @@ void draw_in_focus(Id self, Rect to, Rect from, std::int64_t operation, double f
     const int y1 = clamp_to(
         std::min(std::round(dst_y + dst_h), std::round((t.view.origin.y + t.view.size.height) * t.scale)), 0, t.height);
     if (x0 >= x1 || y0 >= y1) return;
+    const auto alpha = static_cast<std::uint32_t>(std::lround(std::clamp(fraction, 0.0, 1.0) * 255));
+    graphics::Box changed{x0, y1, x1, y0};
+    const auto row_changed = [&](int y) {
+        changed.y0 = std::min(changed.y0, y);
+        changed.y1 = std::max(changed.y1, y + 1);
+    };
+    const double skip_x = src_x + x0 - dst_x, skip_y = src_y + y0 - dst_y;
+    const auto whole = [](double v) { return v == std::floor(v); };
+    // Pixel for pixel, as Qt's flushes are: rows that already match, or are copied.
+    if (operation == kCopy && alpha == 255 && !mirrored && src_w == dst_w && src_h == dst_h && whole(skip_x) &&
+        whole(skip_y) && skip_x >= 0 && skip_y >= 0 && skip_x + (x1 - x0) <= double(source->width) &&
+        skip_y + (y1 - y0) <= double(source->height)) {
+        const auto across = static_cast<std::size_t>(x1 - x0);
+        for (int y = y0; y < y1; ++y) {
+            const std::uint32_t* in =
+                source->argb + (static_cast<std::size_t>(skip_y) + static_cast<std::size_t>(y - y0)) * source->stride +
+                static_cast<std::size_t>(skip_x);
+            std::uint32_t* out = t.pixels + static_cast<std::size_t>(y) * static_cast<std::size_t>(t.width) + x0;
+            std::uint32_t differs = 0;
+            for (std::size_t x = 0; x < across; ++x) {
+                const std::uint32_t p = in[x] | source->opaque;
+                differs |= p ^ out[x];
+                out[x] = p;
+            }
+            if (differs != 0) row_changed(y);
+        }
+        t.damage->Add(changed);
+        return;
+    }
     std::vector<std::size_t> columns(static_cast<std::size_t>(x1 - x0));
     for (int x = x0; x < x1; ++x) {
         const double sx = src_x + (x + 0.5 - dst_x) * src_w / dst_w;
         columns[static_cast<std::size_t>(x - x0)] =
             static_cast<std::size_t>(std::clamp(sx, 0.0, double(source->width) - 1));
     }
-    const auto alpha = static_cast<std::uint32_t>(std::lround(std::clamp(fraction, 0.0, 1.0) * 255));
     for (int y = y0; y < y1; ++y) {
         double sy = (y + 0.5 - dst_y) * src_h / dst_h;
         if (mirrored) sy = src_h - sy;
         const auto row = static_cast<std::size_t>(std::clamp(src_y + sy, 0.0, double(source->height) - 1));
-        const std::uint32_t* in = source->argb.data() + row * source->width;
+        const std::uint32_t* in = source->argb + row * source->stride;
         std::uint32_t* out = t.pixels + static_cast<std::size_t>(y) * static_cast<std::size_t>(t.width);
         for (int x = x0; x < x1; ++x) {
-            std::uint32_t p = in[columns[static_cast<std::size_t>(x - x0)]];
+            std::uint32_t p = in[columns[static_cast<std::size_t>(x - x0)]] | source->opaque;
             if (alpha != 255) {
                 const auto scale = [alpha](std::uint32_t c) { return (c * alpha + 127) / 255; };
                 p = scale(p >> 24) << 24 | scale((p >> 16) & 0xff) << 16 | scale((p >> 8) & 0xff) << 8 |
                     scale(p & 0xff);
             }
-            const std::uint32_t a = p >> 24;
+            const std::uint32_t a = p >> 24, before = out[x];
             if (operation == kCopy || a == 255) {
                 out[x] = p;
             } else if (a != 0) {
@@ -264,8 +292,10 @@ void draw_in_focus(Id self, Rect to, Rect from, std::int64_t operation, double f
                 };
                 out[x] = mix(24) | mix(16) | mix(8) | mix(0);
             }
+            if (out[x] != before) row_changed(y);
         }
     }
+    t.damage->Add(changed);
 }
 void image_draw(Id self, Sel, Rect to, Rect from, std::int64_t operation, double fraction) {
     draw_in_focus(self, to, from, operation, fraction, false);
@@ -275,8 +305,8 @@ void image_draw_hints(Id self, Sel, Rect to, Rect from, std::int64_t operation, 
     draw_in_focus(self, to, from, operation, fraction, respect_flipped != 0);
 }
 Id image_init_cg(Id self, Sel, Id cg_image, Size size) {
-    const cg::Pixels* pixels = cg_image != nullptr ? cg::image_pixels(cg_image) : nullptr;
-    if (size.width == 0 && size.height == 0 && pixels != nullptr) {
+    const std::optional<cg::PixelView> pixels = cg_image != nullptr ? cg::image_view(cg_image) : std::nullopt;
+    if (size.width == 0 && size.height == 0 && pixels) {
         size = Size{static_cast<double>(pixels->width), static_cast<double>(pixels->height)};
     }
     set_object_prop(self, "cgImage", cg_image);
@@ -399,7 +429,6 @@ Id image_cg(Id self, Sel, Rect*, Id, Id) {
         pixels.height = static_cast<std::size_t>(std::max(1.0, size.height));
         pixels.argb.assign(pixels.width * pixels.height, 0);
     }
-    pixels.space = objc::retain(cg::device_rgb_space());
     return keep(cg::new_image(std::move(pixels)));
 }
 

@@ -453,6 +453,13 @@ struct Canvas {
     int width = 0, height = 0;
     double scale = 1;
     bool stale = false;  // Holds drawing from views that have moved or gone.
+    bool opaque = true;
+    graphics::Damage damage;  // Since it was last shown.
+    bool waiting = false;     // To be shown on the next pump.
+    std::chrono::steady_clock::time_point shown;
+
+    void damage_all() { damage.Add({0, 0, width, height}); }
+    std::uint32_t background() const { return opaque ? 0xff000000u : 0; }
 };
 std::map<Id, Canvas> g_canvases;
 std::set<Id> g_dirty_windows;
@@ -477,7 +484,13 @@ void redraw_from_scratch(Id window) {
     mark_dirty(window);
 }
 
-// Cleared to black when the window's size in pixels changes.
+void show_all(Id window) {
+    if (const auto canvas = g_canvases.find(window); canvas != g_canvases.end()) canvas->second.damage_all();
+    mark_dirty(window);
+}
+
+bool shows_opaque(Id window) { return !host_displays() || msg<signed char>(window, "isOpaque") != 0; }
+
 Canvas* canvas_for(Id window) {
     const State& s = S(window);
     if (s.backend_id == 0 || s.content_view == nullptr) return nullptr;
@@ -487,27 +500,40 @@ Canvas* canvas_for(Id window) {
     const int height = static_cast<int>(std::lround(size.height * scale));
     if (width <= 0 || height <= 0) return nullptr;
     Canvas& c = g_canvases[window];
+    if (const bool opaque = shows_opaque(window); c.opaque != opaque) {
+        c.opaque = opaque;
+        redraw_from_scratch(window);
+    }
     if (c.width != width || c.height != height) {
-        c.pixels.assign(static_cast<std::size_t>(width) * static_cast<std::size_t>(height), 0xff000000u);
+        c.pixels.assign(static_cast<std::size_t>(width) * static_cast<std::size_t>(height), c.background());
         c.width = width;
         c.height = height;
+        c.damage.Clear();
+        c.damage_all();
     }
     c.scale = scale;
     return &c;
 }
 
+// The next pump must not wait for an event before it shows the canvas.
+void present_soon(Canvas& canvas) {
+    if (std::exchange(canvas.waiting, true)) return;
+    g_any_dirty.store(true, std::memory_order_relaxed);
+    appkit_backend().wake();
+}
+
 void present_canvas(Id window) {
     const auto it = g_canvases.find(window);
     if (it == g_canvases.end() || S(window).backend_id == 0) return;
-    const Canvas& c = it->second;
+    Canvas& c = it->second;
+    c.waiting = false;
     switch (mtl::present_window_pixels(S(window).backend_id, c.pixels.data(), c.width, c.height,
-                                       static_cast<std::size_t>(c.width) * 4)) {
-    case graphics::PaintResult::kShown: break;
-    case graphics::PaintResult::kBusy:
-        // Drawn again on the next pump, which must not wait for an event first.
-        redraw_from_scratch(window);
-        appkit_backend().wake();
+                                       static_cast<std::size_t>(c.width) * 4, c.damage, c.opaque)) {
+    case graphics::PaintResult::kShown:
+        c.damage.Clear();
+        c.shown = std::chrono::steady_clock::now();
         break;
+    case graphics::PaintResult::kBusy: present_soon(c); break;
     case graphics::PaintResult::kFailed: {
         static std::once_flag said;
         std::call_once(said, [] { std::fputs("[nightcap] AppKit: a window's drawing could not be shown\n", stderr); });
@@ -548,7 +574,18 @@ void view_set_needs_display(Id self, Sel, signed char needs) {
 }
 void view_set_needs_display_in(Id self, Sel, Rect) { mark_dirty(S(self).window); }
 void view_display(Id self, Sel) { mark_dirty(S(self).window); }
-void window_flush(Id self, Sel) { present_canvas(self); }
+// Qt flushes each widget it repaints. The first shows at once, for a client that doesn't pump while it loads; those
+// right behind it show together.
+void window_flush(Id self, Sel) {
+    constexpr std::chrono::milliseconds kTogether{8};
+    const auto canvas = g_canvases.find(self);
+    if (canvas == g_canvases.end()) return;
+    if (std::chrono::steady_clock::now() - canvas->second.shown < kTogether) {
+        present_soon(canvas->second);
+    } else {
+        present_canvas(self);
+    }
+}
 // sRGB until set. Qt copies its widgets' pixels into this space before drawing them, and draws nothing
 // without one.
 Id window_color_space(Id self, Sel) {
@@ -804,9 +841,17 @@ void display_dirty_windows() {
         if (!stale && !tree_draws(S(window).content_view)) continue;
         Canvas* const canvas = canvas_for(window);
         if (canvas == nullptr) continue;
-        if (std::exchange(canvas->stale, false)) std::ranges::fill(canvas->pixels, 0xff000000u);
+        if (std::exchange(canvas->stale, false)) {
+            std::ranges::fill(canvas->pixels, canvas->background());
+            canvas->damage_all();
+        }
         if (draw_tree(S(window).content_view) || stale) present_canvas(window);
     }
+    std::vector<Id> waiting;
+    for (const auto& [window, canvas] : g_canvases) {
+        if (canvas.waiting) waiting.push_back(window);
+    }
+    std::ranges::for_each(waiting, present_canvas);
 }
 
 std::optional<FocusTarget> focus_target() {
@@ -816,7 +861,7 @@ std::optional<FocusTarget> focus_target() {
     Rect place;
     if (canvas == g_canvases.end() || !view_place(f.view, place)) return std::nullopt;
     Canvas& c = canvas->second;
-    return FocusTarget{c.pixels.data(), c.width, c.height, c.scale, place, is_flipped(f.view)};
+    return FocusTarget{c.pixels.data(), c.width, c.height, c.scale, place, is_flipped(f.view), &c.damage};
 }
 Id main_window() { return g_main_window; }
 Id key_window() { return g_key_window; }
@@ -955,6 +1000,7 @@ Id window_init(Id self, Sel, Rect content, std::uint64_t mask, std::uint64_t, si
         s.frame = frame_rect_for(rect_of(x, screen_height() - (y + height), width, height), mask);
     }
     s.number = s.backend_id;
+    set_number_prop(self, "opaque", 1);
     windows_by_backend()[s.backend_id] = self;
     all_windows().push_back(self);
     return self;
@@ -1178,7 +1224,11 @@ void window_order_front(Id self, Sel, Id) {
     const bool popup = prepare_popup(self);
     const bool opens = !S(self).visible;
     S(self).visible = true;
-    mark_dirty(self);
+    if (opens) {
+        show_all(self);
+    } else {
+        mark_dirty(self);
+    }
     appkit_backend().show(S(self).backend_id, !shown_elsewhere(self, true));
     if (!popup || !opens) return;
     g_open_popups.push_back(self);
@@ -1198,7 +1248,7 @@ void window_make_key_and_order_front(Id self, Sel, Id) {
     appkit_backend().show(s.backend_id, here);
     if (here) appkit_backend().raise(s.backend_id);
     window_set_key_state(self, true);
-    mark_dirty(self);
+    show_all(self);
 }
 void window_order_out(Id self, Sel, Id) {
     State& s = S(self);

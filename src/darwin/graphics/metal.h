@@ -11,6 +11,7 @@
 
 #include "foundation/fnd.h"
 #include "nightcap/base/result.h"
+#include "nightcap/graphics/damage.h"
 #include "nightcap/graphics/surface_commits.h"
 
 namespace nightcap::metal {
@@ -53,7 +54,7 @@ std::vector<fnd::Id> layers_over_window();
 // Shows CPU-drawn XRGB pixels (the window's size in pixels) on backend `window`'s own surface, under its layers.
 // Fails where one layer presents on that surface, or off Wayland.
 graphics::PaintResult present_window_pixels(int window, const std::uint32_t* pixels, int width, int height,
-                                            std::size_t stride);
+                                            std::size_t stride, const graphics::Damage& damage, bool opaque);
 
 #if NIGHTCAP_HAVE_METAL
 

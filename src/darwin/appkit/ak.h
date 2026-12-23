@@ -13,6 +13,7 @@
 
 #include "foundation/fnd.h"
 #include "nightcap/darwin/appkit.h"
+#include "nightcap/graphics/damage.h"
 
 namespace nightcap::darwin::ak {
 
@@ -141,13 +142,15 @@ std::vector<std::size_t> layer_depth(Id layer);
 // window's canvas goes on screen. One relaxed load when none is marked.
 void display_dirty_windows();
 // While a view has focus: its window's canvas (premultiplied ARGB, `width` x `height` pixels, `scale` per point),
-// and the view's frame in points from the window's top-left.
+// and the view's frame in points from the window's top-left. Drawing adds the pixels it changed to `damage`: only
+// those are copied and shown.
 struct FocusTarget {
     std::uint32_t* pixels;
     int width, height;
     double scale;
     Rect view;
     bool flipped;
+    graphics::Damage* damage;
 };
 std::optional<FocusTarget> focus_target();
 Id main_window();

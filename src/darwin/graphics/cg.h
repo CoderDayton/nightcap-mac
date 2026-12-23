@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "appkit/ak.h"
@@ -117,10 +118,18 @@ struct Pixels {
     std::size_t width = 0, height = 0;
     bool mask = false;
     std::vector<std::uint32_t> argb;
-    Id space = nullptr;
 };
 const Pixels* image_pixels(Id image);
 Id new_image(Pixels pixels);
+// An image's pixels where they are, which spares copying a large one to use a piece of it. `opaque` is set in every
+// word: borrowed pixels without alpha hold anything there.
+struct PixelView {
+    const std::uint32_t* argb;
+    std::size_t width, height, stride;
+    std::uint32_t opaque;
+    bool mask;
+};
+std::optional<PixelView> image_view(Id image);
 
 bool is_context(Id context);
 Affine text_matrix(Id context);

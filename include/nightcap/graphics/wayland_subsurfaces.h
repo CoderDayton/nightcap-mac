@@ -9,6 +9,7 @@
 #include <memory>
 #include <vector>
 
+#include "nightcap/graphics/damage.h"
 #include "nightcap/graphics/surface_commits.h"
 
 struct SDL_Window;
@@ -47,9 +48,11 @@ public:
     // Commits the window's surface when a placement changed or the window was resized, or always with `wanted`.
     // SDL holds back an interactive resize until that surface's frame callback, so it must commit when asked.
     void Refresh(bool wanted = false);
-    // Shows XRGB pixels, rows `stride` bytes apart, on the window's own surface under the children. Sized in the
-    // window's pixels; a later resize replaces them with the plain fill until the next paint.
-    PaintResult Paint(const std::uint32_t* pixels, int width, int height, std::size_t stride);
+    // Shows premultiplied ARGB pixels, rows `stride` bytes apart, on the window's own surface under the children; alpha
+    // counts unless `opaque`. Sized in the window's pixels; a later resize replaces them with the plain fill until the
+    // next paint. `damage` is what changed since the last paint that was shown.
+    PaintResult Paint(const std::uint32_t* pixels, int width, int height, std::size_t stride, const Damage& damage,
+                      bool opaque);
 
 private:
     std::unique_ptr<Impl> impl_;
