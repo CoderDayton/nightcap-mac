@@ -23,6 +23,7 @@ This file lists Nightcap Mac's releases.
 
 ### Launcher
 
+- **Roblox Studio:** the launcher now has a Studio side beside Player, which installs and opens Roblox Studio.
 - **Rejoining a server that shut down:** Rejoin now joins another one of the game.
 - **No more open and closed labels:** player counts and Remove closed servers are gone too.
 
