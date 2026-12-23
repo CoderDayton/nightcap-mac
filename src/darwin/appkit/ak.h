@@ -80,7 +80,10 @@ struct State : Obj {
     Id next_responder = nullptr;
     Id delegate = nullptr;
     Id content_view = nullptr;
+    // Not retained; set it with set_first_responder(). Never dangles: a freed one gives way to the window.
     Id first_responder = nullptr;
+    // On a view: the window it is the first responder of. Not retained; cleared when that window goes away.
+    Id responder_of = nullptr;
     // Not retained and never cleared when the parent closes: check open_windows() before using it.
     Id parent_window = nullptr;
     // On a window shown as a popup: the window it is attached to. Not retained; cleared when that window closes.
@@ -134,6 +137,10 @@ void tell_delegate(Id owner, const char* selector, Id argument);
 Id window_for_backend(int backend_id);
 // The backend window of the view `layer` is set on; 0 when it has none.
 int layer_backend_window(Id layer);
+// False when what is behind that view's window shows through where nothing draws.
+bool layer_window_opaque(Id layer);
+// A Metal layer's opacity changed, or the layer goes away (`opaque`).
+void note_layer_opaque(Id layer, bool opaque);
 // Where that view shows in its window's content area, in points from the top-left; false while it doesn't show.
 bool layer_place(Id layer, Rect& out);
 // Each ancestor's index among its siblings, top first: views sort after those they draw over.

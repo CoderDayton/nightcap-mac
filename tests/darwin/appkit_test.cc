@@ -277,6 +277,11 @@ TEST_F(DarwinAppKit, MouseDownReachesTheViewInBottomLeftCoordinates) {
     EXPECT_EQ(call("_probe_first_responder_is_view"), 1);
 }
 
+TEST_F(DarwinAppKit, AFreedFirstResponderHandsItsPlaceToTheWindow) {
+    EXPECT_EQ(call("_probe_first_responder_freed"), 1);
+    EXPECT_EQ(call("_probe_first_responder_outlives_window"), 1);
+}
+
 TEST_F(DarwinAppKit, KeyDownGoesToTheFirstResponderWithAMacKeyCode) {
     appkit::RawEvent down;
     down.kind = appkit::EventKind::kMouseDown;
@@ -472,6 +477,30 @@ TEST_F(DarwinAppKitPopups, SubmenusAttachToTheirMenuAndTooltipsToTheWindow) {
     ASSERT_TRUE(tooltip);
     EXPECT_EQ(tooltip->popup_of, window_);
     EXPECT_TRUE(tooltip->tooltip);
+    EXPECT_EQ(call("_probe_window_under_popover"), window_);
+}
+TEST_F(DarwinAppKitPopups, APopoverAtTheTooltipLevelTakesClicks) {
+    const int popover = call("_probe_open_popover");
+    const auto spec = backend()->opened(popover);
+    ASSERT_TRUE(spec);
+    EXPECT_EQ(spec->popup_of, window_);
+    EXPECT_FALSE(spec->tooltip);
+    EXPECT_EQ(call("_probe_window_under_popover"), popover);
+    EXPECT_EQ(call("_probe_main_window_is_key"), 1);
+}
+TEST_F(DarwinAppKitPopups, AClearLayerMakesItsPopupClearButNotAWindow) {
+    call("_probe_open_popover");
+    const auto layer_in = probe<void* (*)(int)>(linker_, "_probe_metal_layer");
+    const auto set_opaque = probe<void (*)(void*, int)>(linker_, "_probe_metal_layer_set_opaque");
+    ASSERT_TRUE(layer_in != nullptr && set_opaque != nullptr);
+    for (const bool popover : {true, false}) {
+        void* const layer = layer_in(popover ? 1 : 0);
+        EXPECT_TRUE(ak::layer_window_opaque(static_cast<fnd::Id>(layer)));
+        set_opaque(layer, 0);
+        EXPECT_EQ(ak::layer_window_opaque(static_cast<fnd::Id>(layer)), !popover);
+        set_opaque(layer, 1);
+        EXPECT_TRUE(ak::layer_window_opaque(static_cast<fnd::Id>(layer)));
+    }
 }
 TEST_F(DarwinAppKitPopups, AMenuShownAgainIsAFreshPopup) {
     const int first = call("_probe_open_menu");

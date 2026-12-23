@@ -75,7 +75,10 @@ VkExtent2D PickExtent(const VkSurfaceCapabilitiesKHR& capabilities, VkExtent2D w
         std::clamp(window_pixels.height, capabilities.minImageExtent.height, capabilities.maxImageExtent.height)};
 }
 
-VkCompositeAlphaFlagBitsKHR PickCompositeAlpha(VkCompositeAlphaFlagsKHR supported) {
+VkCompositeAlphaFlagBitsKHR PickCompositeAlpha(VkCompositeAlphaFlagsKHR supported, bool opaque) {
+    if (!opaque && (supported & VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR) != 0) {
+        return VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR;
+    }
     for (const VkCompositeAlphaFlagBitsKHR wanted :
          {VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR,
           VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR, VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR}) {
@@ -92,9 +95,10 @@ std::optional<std::uint64_t> PresentWatch::TakeStall(std::uint64_t now_ns) {
 }
 
 Result<std::unique_ptr<VulkanSwapchain>> VulkanSwapchain::Create(const VulkanDevice& device, SDL_Window* window,
-                                                                 const WaylandTarget* target) {
+                                                                 const WaylandTarget* target, bool opaque) {
     std::unique_ptr<VulkanSwapchain> out(new VulkanSwapchain(device, window));
     if (target != nullptr) out->target_ = *target;
+    out->opaque_ = opaque;
     NIGHTCAP_TRY_VOID(out->OpenSurface());
 
     int width = 0;
@@ -251,7 +255,7 @@ Result<bool> VulkanSwapchain::Rebuild() {
     info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | (capabilities.supportedUsageFlags & kOptionalUsage);
     info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
     info.preTransform = capabilities.currentTransform;
-    info.compositeAlpha = PickCompositeAlpha(capabilities.supportedCompositeAlpha);
+    info.compositeAlpha = PickCompositeAlpha(capabilities.supportedCompositeAlpha, opaque_);
     info.presentMode = mode;
     info.clipped = VK_TRUE;
     info.oldSwapchain = swapchain_;

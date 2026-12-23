@@ -48,6 +48,14 @@ Id layer_init(Id self, Sel) {
     slot(self, "anchorPoint").v[1] = 0.5;
     return self;
 }
+Id metal_layer_init(Id self, Sel cmd) {
+    set_number_prop(self, "opaque", 1);
+    return layer_init(self, cmd);
+}
+void metal_layer_set_opaque(Id self, Sel, signed char opaque) {
+    set_number_prop(self, "opaque", opaque != 0 ? 1 : 0);
+    note_layer_opaque(self, opaque != 0);
+}
 Id layer_make(Id cls, Sel) { return keep(msg(msg(cls, "alloc"), "init")); }
 
 Id layer_sublayers(Id self, Sel) { return S(self).subviews.empty() ? nullptr : array_from(S(self).subviews); }
@@ -289,6 +297,7 @@ void define_classes() {
     Builder metal("CAMetalLayer", layer_class);
     // First, so these win over the plain properties below.
     mtl::add_layer_methods(metal);
+    metal.method("init", metal_layer_init).method("setOpaque:", metal_layer_set_opaque);
     define_props(metal, {{"device", '@'},
                          {"pixelFormat", 'i'},
                          {"drawableSize", 's'},

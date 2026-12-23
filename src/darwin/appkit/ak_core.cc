@@ -489,7 +489,22 @@ void show_all(Id window) {
     mark_dirty(window);
 }
 
-bool shows_opaque(Id window) { return !host_displays() || msg<signed char>(window, "isOpaque") != 0; }
+std::mutex g_clear_layers_lock;
+std::vector<Id> g_clear_layers;  // Metal layers that aren't opaque.
+
+Id layer_window(Id layer) {
+    Id view = S(layer).layer_host;
+    return view != nullptr ? S(view).window : nullptr;
+}
+
+// Studio gives a menu with rounded corners a clear layer, and that counts for the menu's window too.
+bool shows_opaque(Id window) {
+    if (!host_displays()) return true;
+    if (msg<signed char>(window, "isOpaque") == 0) return false;
+    if (S(window).popup_of == nullptr) return true;
+    const std::lock_guard guard(g_clear_layers_lock);
+    return std::ranges::none_of(g_clear_layers, [&](Id layer) { return layer_window(layer) == window; });
+}
 
 Canvas* canvas_for(Id window) {
     const State& s = S(window);
@@ -686,7 +701,18 @@ void window_invalidate_cursor_rects(Id self, Sel, Id view) {
     if (!cursors.empty() && self == key_window()) msg<void>(cursors.back(), "set");
 }
 
+void set_first_responder(Id window, Id responder) {
+    Id& held = S(window).first_responder;
+    if (held != nullptr && held != window) S(held).responder_of = nullptr;
+    held = responder;
+    if (responder == nullptr || responder == window) return;
+    Id& owner = S(responder).responder_of;
+    if (owner != nullptr) S(owner).first_responder = owner;
+    owner = window;
+}
+
 void view_dealloc(Id self, Sel) {
+    if (Id window = S(self).responder_of) set_first_responder(window, window);
     for (Id sub : S(self).subviews) S(sub).superview = nullptr;
     forget_drag_target(self);
     view_set_layer(self, nullptr, nullptr);
@@ -809,9 +835,21 @@ Id window_for_backend(int backend_id) {
     return it == windows_by_backend().end() ? nullptr : it->second;
 }
 int layer_backend_window(Id layer) {
-    Id view = S(layer).layer_host;
-    Id window = view != nullptr ? S(view).window : nullptr;
+    Id window = layer_window(layer);
     return window != nullptr ? S(window).backend_id : 0;
+}
+bool layer_window_opaque(Id layer) {
+    Id window = layer_window(layer);
+    return window == nullptr || shows_opaque(window);
+}
+void note_layer_opaque(Id layer, bool opaque) {
+    {
+        const std::lock_guard guard(g_clear_layers_lock);
+        if (std::ranges::contains(g_clear_layers, layer) != opaque) return;
+        std::erase(g_clear_layers, layer);
+        if (!opaque) g_clear_layers.push_back(layer);
+    }
+    if (Id window = layer_window(layer)) redraw_from_scratch(window);
 }
 bool layer_place(Id layer, Rect& out) { return view_place(S(layer).layer_host, out); }
 
@@ -944,6 +982,10 @@ void sync_backend(Id self) {
 constexpr double kPopUpMenuLevel = 101;
 constexpr double kTooltipLevel = 1000;
 bool is_tooltip(Id window) { return number_prop(window, "level") >= kTooltipLevel; }
+// Studio's File menu is a window at the tooltip level that takes clicks.
+bool passes_clicks(Id window) {
+    return S(window).popup_of != nullptr && is_tooltip(window) && number_prop(window, "ignoresMouseEvents") != 0;
+}
 
 appkit::WindowSpec backend_spec(Id self) {
     const State& s = S(self);
@@ -962,7 +1004,7 @@ appkit::WindowSpec backend_spec(Id self) {
     spec.surface = mtl::shared_device() != nullptr ? appkit::Surface::kVulkan : appkit::Surface::kOpenGl;
     if (s.popup_of != nullptr) {
         spec.popup_of = S(s.popup_of).backend_id;
-        spec.tooltip = is_tooltip(self);
+        spec.tooltip = passes_clicks(self);
     }
     return spec;
 }
@@ -1052,7 +1094,7 @@ void window_set_content_view(Id self, Sel, Id view) {
     if (S(view).superview != nullptr) view_detach(view);
     layout_content(self);
     attach_window(view, self);
-    S(self).first_responder = s.first_responder != nullptr ? s.first_responder : self;
+    if (s.first_responder == nullptr) set_first_responder(self, self);
 }
 
 Id window_title(Id self, Sel) { return string_utf8(S(self).title); }
@@ -1428,7 +1470,7 @@ signed char window_make_first_responder(Id self, Sel, Id responder) {
     if (responder != nullptr && responder != self && msg<signed char>(responder, "acceptsFirstResponder") == 0)
         return 0;
     if (s.first_responder != nullptr && msg<signed char>(s.first_responder, "resignFirstResponder") == 0) return 0;
-    s.first_responder = responder;
+    set_first_responder(self, responder);
     if (responder != nullptr) msg<signed char>(responder, "becomeFirstResponder");
     text_input_focus_changed();
     return 1;
@@ -1455,15 +1497,16 @@ Rect window_rect_from_screen(Id self, Sel, Rect r) {
 Id window_standard_button(Id, Sel, std::int64_t) { return nullptr; }
 std::int64_t window_at_point(Class, Sel, Point p, std::int64_t) {
     for (auto it = g_open_popups.rbegin(); it != g_open_popups.rend(); ++it) {
-        if (!is_tooltip(*it) && contains(S(*it).frame, p)) return S(*it).number;
+        if (!passes_clicks(*it) && contains(S(*it).frame, p)) return S(*it).number;
     }
     for (auto it = all_windows().rbegin(); it != all_windows().rend(); ++it) {
-        if (S(*it).visible && contains(S(*it).frame, p)) return S(*it).number;
+        if (S(*it).visible && !passes_clicks(*it) && contains(S(*it).frame, p)) return S(*it).number;
     }
     return 0;
 }
 void window_dealloc(Id self, Sel) {
     close_window(self);
+    set_first_responder(self, nullptr);
     ak_dealloc(self, nullptr);
 }
 

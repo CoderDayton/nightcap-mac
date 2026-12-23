@@ -148,6 +148,7 @@ typedef struct {
 @property NSUInteger pixelFormat;
 @property NSSize drawableSize;
 @property BOOL framebufferOnly;
+@property(getter=isOpaque) BOOL opaque;
 - (id<CAMetalDrawable>)nextDrawable;
 @end
 
@@ -525,6 +526,8 @@ int probe_blit_buffers(void) {
 
 static NSWindow* g_window;
 static CAMetalLayer* g_layer;
+
+int probe_new_layer_is_opaque(void) { return [[CAMetalLayer layer] isOpaque]; }
 
 // A window whose content view hosts a Metal layer, as the client makes it.
 int probe_layer_setup(void) {

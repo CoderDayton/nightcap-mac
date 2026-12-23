@@ -202,6 +202,12 @@ TEST(PickCompositeAlpha, PrefersOpaque) {
     EXPECT_EQ(PickCompositeAlpha(VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR), VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR);
 }
 
+TEST(PickCompositeAlpha, LetsASeeThroughSurfaceShowWhatIsBehind) {
+    EXPECT_EQ(PickCompositeAlpha(VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR | VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR, false),
+              VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR);
+    EXPECT_EQ(PickCompositeAlpha(VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, false), VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR);
+}
+
 TEST(PresentWatch, ReportsAStalledPresentOnce) {
     constexpr std::uint64_t kStart = 1'000;
     PresentWatch watch;

@@ -440,6 +440,44 @@ int probe_layer(void) {
 - (void)removeFromSuperview;
 @end
 
+@interface NSObject (Memory)
+- (void)release;
+- (void)dealloc;
+@end
+static int g_focusable_freed;
+@interface Focusable : NSView
+@end
+@implementation Focusable
+- (BOOL)acceptsFirstResponder {
+    return YES;
+}
+- (void)dealloc {
+    g_focusable_freed++;
+    [super dealloc];
+}
+@end
+static Focusable* focused_view(NSWindow* window) {
+    Focusable* view = [[Focusable alloc] initWithFrame:(NSRect){{0, 0}, {10, 10}}];
+    [[window contentView] addSubview:view];
+    return [window makeFirstResponder:view] ? view : nil;
+}
+int probe_first_responder_freed(void) {
+    Focusable* view = focused_view(g_window);
+    [view removeFromSuperview];
+    [view release];
+    return g_focusable_freed == 1 && [g_window firstResponder] == g_window &&
+           [g_window makeFirstResponder:[g_window contentView]];
+}
+int probe_first_responder_outlives_window(void) {
+    NSWindow* window = [[NSWindow alloc] initWithContentRect:(NSRect){{0, 0}, {50, 50}} styleMask:0 backing:2 defer:NO];
+    [window setContentView:[[NSView alloc] initWithFrame:(NSRect){{0, 0}, {50, 50}}]];
+    Focusable* view = focused_view(window);
+    [view removeFromSuperview];
+    [window release];
+    [view release];
+    return g_focusable_freed == 2;
+}
+
 static int g_window_changes, g_window_matches;
 
 @interface WindowWatcher : NSObject
@@ -870,6 +908,8 @@ int probe_zoom_window_is_zoomed(void) { return [g_zoom_window isZoomed] ? 1 : 0;
 
 @interface NSWindow (Popups)
 - (void)setLevel:(NSInteger)level;
+- (void)setIgnoresMouseEvents:(BOOL)ignores;
++ (NSInteger)windowNumberAtPoint:(NSPoint)point belowWindowWithWindowNumber:(NSInteger)number;
 - (void)orderFront:(id)sender;
 - (void)orderOut:(id)sender;
 @end
@@ -966,10 +1006,32 @@ int probe_open_submenu(void) {
     [g_submenu orderFront:nil];
     return (int)[g_submenu windowNumber];
 }
-int probe_open_tooltip(void) {
+static int open_at_tooltip_level(BOOL ignores_mouse) {
     g_tooltip = make_popup((NSRect){{300, 60}, {50, 20}}, 1000);
+    [g_tooltip setIgnoresMouseEvents:ignores_mouse];
     [g_tooltip orderFront:nil];
     return (int)[g_tooltip windowNumber];
+}
+int probe_open_tooltip(void) { return open_at_tooltip_level(YES); }
+// As Studio opens its File menu: a Qt::ToolTip window with items to click.
+int probe_open_popover(void) { return open_at_tooltip_level(NO); }
+@interface CAMetalLayer : CALayer
+- (void)setOpaque:(BOOL)opaque;
+@end
+// The Metal layer of the popover's view, or of the main window's when `popover` is 0.
+void* probe_metal_layer(int popover) {
+    NSView* view = [[NSView alloc] initWithFrame:(NSRect){{0, 0}, {50, 20}}];
+    if (popover) {
+        [g_tooltip setContentView:view];
+    } else {
+        [[g_window contentView] addSubview:view];
+    }
+    [view setLayer:[CAMetalLayer layer]];
+    return [view layer];
+}
+void probe_metal_layer_set_opaque(void* layer, int opaque) { [(CAMetalLayer*)layer setOpaque:opaque != 0]; }
+int probe_window_under_popover(void) {
+    return (int)[NSWindow windowNumberAtPoint:(NSPoint){310, 70} belowWindowWithWindowNumber:0];
 }
 int probe_reopen_menu(void) {
     [g_menu orderOut:nil];

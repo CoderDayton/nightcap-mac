@@ -24,8 +24,8 @@ public:
     struct Child;
     struct Impl;
 
-    // Null unless SDL runs on Wayland and the compositor offers subsurfaces.
-    static std::unique_ptr<WaylandSubsurfaces> Open(SDL_Window* window);
+    // Null unless SDL runs on Wayland and the compositor offers subsurfaces. The plain fill is clear unless `opaque`.
+    static std::unique_ptr<WaylandSubsurfaces> Open(SDL_Window* window, bool opaque = true);
     explicit WaylandSubsurfaces(std::unique_ptr<Impl> impl);
     ~WaylandSubsurfaces();
     WaylandSubsurfaces(const WaylandSubsurfaces&) = delete;

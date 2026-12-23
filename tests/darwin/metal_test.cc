@@ -86,6 +86,11 @@ TEST_F(DarwinMetal, NoDeviceUnlessAskedFor) {
     EXPECT_EQ(call("_probe_all_devices"), 0);
 }
 
+TEST_F(DarwinMetal, AMetalLayerStartsOpaque) {
+    Load(false);
+    EXPECT_EQ(call("_probe_new_layer_is_opaque"), 1);
+}
+
 TEST_F(DarwinMetal, DescriptorsWorkWithoutADevice) {
     Load(false);
     EXPECT_EQ(call("_probe_descriptor_defaults"), 1);

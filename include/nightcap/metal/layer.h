@@ -47,7 +47,8 @@ public:
 
     // A drawable can keep the layer alive past `window`: Close() first.
     static Result<std::shared_ptr<Layer>> Create(std::shared_ptr<Device> device, SDL_Window* window,
-                                                 const graphics::VulkanSwapchain::WaylandTarget* target = nullptr);
+                                                 const graphics::VulkanSwapchain::WaylandTarget* target = nullptr,
+                                                 bool opaque = true);
     // Gives up the window. No drawables after this, and presenting one fails.
     void Close();
 

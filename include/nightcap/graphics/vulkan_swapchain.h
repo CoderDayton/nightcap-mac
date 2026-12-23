@@ -27,7 +27,8 @@ VkSurfaceFormatKHR PickSurfaceFormat(std::span<const VkSurfaceFormatKHR> formats
 
 VkExtent2D PickExtent(const VkSurfaceCapabilitiesKHR& capabilities, VkExtent2D window_pixels);
 
-VkCompositeAlphaFlagBitsKHR PickCompositeAlpha(VkCompositeAlphaFlagsKHR supported);
+// Unless `opaque`, what is behind shows through premultiplied pixels, where the surface can do that.
+VkCompositeAlphaFlagBitsKHR PickCompositeAlpha(VkCompositeAlphaFlagsKHR supported, bool opaque = true);
 
 // Notices a present that does not return. A blocked vkQueuePresentKHR cannot
 // be cancelled, so this only reports it; another thread polls TakeStall.
@@ -77,7 +78,7 @@ public:
     };
 
     static Result<std::unique_ptr<VulkanSwapchain>> Create(const VulkanDevice& device, SDL_Window* window,
-                                                           const WaylandTarget* target = nullptr);
+                                                           const WaylandTarget* target = nullptr, bool opaque = true);
     ~VulkanSwapchain();
 
     VulkanSwapchain(const VulkanSwapchain&) = delete;
@@ -128,6 +129,7 @@ private:
     const VulkanDevice& device_;
     SDL_Window* window_;
     std::optional<WaylandTarget> target_;
+    bool opaque_ = true;
     VkSurfaceKHR surface_ = VK_NULL_HANDLE;
     VkSwapchainKHR swapchain_ = VK_NULL_HANDLE;
     VkSurfaceFormatKHR format_{};

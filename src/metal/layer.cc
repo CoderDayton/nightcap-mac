@@ -253,9 +253,9 @@ void Layer::DrainFrames() {
 void Layer::AwaitTaken(const Drawable& drawable) { Presenter::Get().AwaitTaken(drawable); }
 
 Result<std::shared_ptr<Layer>> Layer::Create(std::shared_ptr<Device> device, SDL_Window* window,
-                                             const graphics::VulkanSwapchain::WaylandTarget* target) {
+                                             const graphics::VulkanSwapchain::WaylandTarget* target, bool opaque) {
     if (window == nullptr) return fail("a Metal layer needs a window");
-    NIGHTCAP_TRY(swapchain, graphics::VulkanSwapchain::Create(device->vulkan(), window, target));
+    NIGHTCAP_TRY(swapchain, graphics::VulkanSwapchain::Create(device->vulkan(), window, target, opaque));
     if (!FindMetalFormat(swapchain->format())) {
         return fail("the window's surface format " + std::to_string(swapchain->format()) +
                     " has no Metal pixel format");

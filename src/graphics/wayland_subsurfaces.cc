@@ -305,7 +305,7 @@ struct WaylandSubsurfaces::Impl {
 WaylandSubsurfaces::WaylandSubsurfaces(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 WaylandSubsurfaces::~WaylandSubsurfaces() = default;
 
-std::unique_ptr<WaylandSubsurfaces> WaylandSubsurfaces::Open(SDL_Window* window) {
+std::unique_ptr<WaylandSubsurfaces> WaylandSubsurfaces::Open(SDL_Window* window, bool opaque) {
     const char* driver = SDL_GetCurrentVideoDriver();
     if (window == nullptr || driver == nullptr || std::string_view(driver) != "wayland") return nullptr;
     const Wayland* w = wayland();
@@ -321,6 +321,7 @@ std::unique_ptr<WaylandSubsurfaces> WaylandSubsurfaces::Open(SDL_Window* window)
     impl->window = window;
     impl->display = display;
     impl->parent = parent;
+    impl->format = opaque ? kXrgb8888 : kArgb8888;
     // A queue of our own, so SDL's dispatching never sees these objects' events.
     impl->queue = w->create_queue(display);
     impl->wrapper = w->create_wrapper(display);

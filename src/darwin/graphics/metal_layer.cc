@@ -20,6 +20,7 @@
 #include "libsystem/clock.h"
 #include "metal.h"
 #include "nightcap/darwin/appkit.h"
+#include "nightcap/darwin/coregraphics.h"
 #include "nightcap/darwin/dispatch.h"
 #include "nightcap/darwin/libsystem.h"
 #include "nightcap/graphics/wayland_subsurfaces.h"
@@ -82,6 +83,8 @@ void close_layers_at_exit() {
 
 std::uint32_t pixels(double value) { return value > 0 ? static_cast<std::uint32_t>(value) : 0; }
 
+bool see_through(Id layer) { return host_displays() && ak::number_prop(layer, "opaque") == 0; }
+
 double shown_area(Id layer) {
     if (ak::number_prop(layer, "hidden") != 0) return 0;
     const ak::Slot& size = ak::slot(layer, "drawableSize");
@@ -137,7 +140,7 @@ LayerState* realize_child(Id self, Id device, int window, graphics::WaylandSubsu
     const graphics::VulkanSwapchain::WaylandTarget target{
         surfaces.display(), graphics::WaylandSubsurfaces::surface(*child), std::max(pixels(size.v[0]), 1u),
         std::max(pixels(size.v[1]), 1u)};
-    auto layer = Layer::Create(device_of(device), sdl, &target);
+    auto layer = Layer::Create(device_of(device), sdl, &target, !see_through(self));
     if (!layer) {
         std::fprintf(stderr, "  [metal] layer surface: %s\n", layer.error().message.c_str());
         surfaces.Remove(child);
@@ -167,7 +170,7 @@ LayerState* realize(Id self, Id device) {
         return realize_child(self, device, window, *split->second, sdl);
     }
     if (const auto shown = presenter(window); shown != g_layers.end()) {
-        if (auto surfaces = graphics::WaylandSubsurfaces::Open(sdl)) {
+        if (auto surfaces = graphics::WaylandSubsurfaces::Open(sdl, ak::layer_window_opaque(self))) {
             std::fputs("  [metal] the window's layers each present at their view's place\n", stderr);
             for (auto it = g_layers.begin(); it != g_layers.end();) {
                 if (it->second.window != window) {
@@ -195,7 +198,7 @@ LayerState* realize(Id self, Id device) {
         g_mirror.layer->Close();
         g_mirror = {};
     }
-    auto layer = Layer::Create(device_of(device), sdl);
+    auto layer = Layer::Create(device_of(device), sdl, nullptr, !see_through(self) || ak::layer_window_opaque(self));
     if (!layer) {
         std::fprintf(stderr, "  [metal] nextDrawable: %s\n", layer.error().message.c_str());
         return nullptr;
@@ -302,6 +305,7 @@ void layer_set_drawable_size(Id self, Sel, ak::Size size) {
 }
 
 void layer_dealloc(Id self, Sel) {
+    ak::note_layer_opaque(self, true);
     {
         const std::lock_guard guard(g_lock);
         if (const auto it = g_layers.find(self); it != g_layers.end() && g_split.contains(it->second.window)) {
@@ -429,8 +433,8 @@ graphics::PaintResult present_window_pixels(int window, const std::uint32_t* pix
     auto split = g_split.find(window);
     if (split == g_split.end()) {
         if (presenter(window) != g_layers.end()) return graphics::PaintResult::kFailed;
-        auto surfaces =
-            graphics::WaylandSubsurfaces::Open(static_cast<SDL_Window*>(appkit_backend().vulkan_window(window)));
+        auto* sdl = static_cast<SDL_Window*>(appkit_backend().vulkan_window(window));
+        auto surfaces = graphics::WaylandSubsurfaces::Open(sdl, opaque);
         if (!surfaces) return graphics::PaintResult::kFailed;
         split = g_split.emplace(window, std::move(surfaces)).first;
         g_any_split.store(true, std::memory_order_relaxed);
