@@ -158,6 +158,40 @@ int probe_clip(void) {
     return clipped + 4 * (px[12] == 0xffff0000u);
 }
 
+// Source-in replaces only what the shape covers.
+void CGContextSetBlendMode(CFTypeRef context, int mode);
+int probe_fill_source_in(void) {
+    unsigned px[16] = {0};
+    CFTypeRef context = native_context(px, 4);
+    CGContextSetRGBFillColor(context, 1, 0, 0, 1);
+    CGContextFillRect(context, kAll);
+    CGContextSetBlendMode(context, 18);
+    CGContextSetRGBFillColor(context, 0, 0, 1, 1);
+    CGContextFillRect(context, (CGRect){{0, 0}, {2, 2}});
+    CGContextRelease(context);
+    return (px[12] == 0xff0000ffu) + 2 * (px[0] == 0xffff0000u);
+}
+
+// The same for a stroke: of a rect whose left edge alone is in the picture, over its left half.
+CFTypeRef CGColorCreateGenericRGB(double r, double g, double b, double a);
+void CGContextSetStrokeColorWithColor(CFTypeRef context, CFTypeRef color);
+void CGContextSetLineWidth(CFTypeRef context, double width);
+void CGContextAddRect(CFTypeRef context, CGRect rect);
+void CGContextStrokePath(CFTypeRef context);
+int probe_stroke_source_in(void) {
+    unsigned px[16] = {0};
+    CFTypeRef context = native_context(px, 4);
+    CGContextSetRGBFillColor(context, 1, 0, 0, 1);
+    CGContextFillRect(context, kAll);
+    CGContextSetBlendMode(context, 18);
+    CGContextSetStrokeColorWithColor(context, CGColorCreateGenericRGB(0, 0, 1, 1));
+    CGContextSetLineWidth(context, 2);
+    CGContextAddRect(context, (CGRect){{1, -5}, {10, 14}});
+    CGContextStrokePath(context);
+    CGContextRelease(context);
+    return (px[0] == 0xff0000ffu && px[13] == 0xff0000ffu) + 2 * (px[2] == 0xffff0000u && px[15] == 0xffff0000u);
+}
+
 // An image's first row is its top, wherever the CTM puts it.
 int probe_draw_image(void) {
     static const unsigned char rgba[16] = {255, 0, 0, 255};

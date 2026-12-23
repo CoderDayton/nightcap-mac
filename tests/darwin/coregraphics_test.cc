@@ -80,6 +80,8 @@ TEST_F(DarwinCoreGraphics, AffineTransformsComposeInCgOrder) { EXPECT_EQ(call("_
 TEST_F(DarwinCoreGraphics, BitmapContextsDrawFromTheBottomLeft) { EXPECT_EQ(call("_probe_fill_flipped"), 15); }
 TEST_F(DarwinCoreGraphics, NonCairoFormatsAreConvertedBothWays) { EXPECT_EQ(call("_probe_fill_converted"), 3); }
 TEST_F(DarwinCoreGraphics, ClipsEndWithTheirGraphicsState) { EXPECT_EQ(call("_probe_clip"), 7); }
+TEST_F(DarwinCoreGraphics, SourceInLeavesWhatTheShapeDoesNotCover) { EXPECT_EQ(call("_probe_fill_source_in"), 3); }
+TEST_F(DarwinCoreGraphics, AStrokeInSourceInLeavesTheRest) { EXPECT_EQ(call("_probe_stroke_source_in"), 3); }
 TEST_F(DarwinCoreGraphics, ImagesDrawTopRowUp) { EXPECT_EQ(call("_probe_draw_image"), 3); }
 #endif
 

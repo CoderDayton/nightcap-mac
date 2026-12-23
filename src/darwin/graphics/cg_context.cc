@@ -175,6 +175,12 @@ cairo_operator_t blend_operator(std::int32_t mode) {
     return mode >= 0 && mode < static_cast<std::int32_t>(std::size(kModes)) ? kModes[mode] : CAIRO_OPERATOR_OVER;
 }
 
+// The operators with which cairo also clears what a shape leaves uncovered; CG touches only the shape.
+bool unbounded(cairo_operator_t op) {
+    return op == CAIRO_OPERATOR_IN || op == CAIRO_OPERATOR_OUT || op == CAIRO_OPERATOR_DEST_IN ||
+           op == CAIRO_OPERATOR_DEST_ATOP;
+}
+
 void apply_style(ContextState& s) {
     const GState& g = s.g();
     cairo_set_operator(s.cr, blend_operator(g.blend));
@@ -193,6 +199,38 @@ void apply_style(ContextState& s) {
 }
 
 void set_rgba(cairo_t* cr, const Rgba& c, double alpha) { cairo_set_source_rgba(cr, c.r, c.g, c.b, c.a * alpha); }
+
+// Strokes the current path with an unbounded operator. A stroke can't be a clip, so its coverage mixes the blended
+// picture into the old one.
+void stroke_within(cairo_t* cr, cairo_surface_t* target, const Rgba& color, double alpha) {
+    const cairo_operator_t op = cairo_get_operator(cr);
+    cairo_push_group_with_content(cr, CAIRO_CONTENT_ALPHA);
+    cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+    cairo_set_source_rgba(cr, 0, 0, 0, 1);
+    cairo_stroke(cr);
+    cairo_pattern_t* const coverage = cairo_pop_group(cr);
+
+    cairo_push_group(cr);
+    cairo_save(cr);
+    cairo_identity_matrix(cr);
+    cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
+    cairo_set_source_surface(cr, target, 0, 0);
+    cairo_paint(cr);
+    cairo_restore(cr);
+    cairo_set_operator(cr, op);
+    set_rgba(cr, color, alpha);
+    cairo_paint(cr);
+    cairo_pattern_t* const blended = cairo_pop_group(cr);
+
+    cairo_set_operator(cr, CAIRO_OPERATOR_DEST_OUT);
+    cairo_set_source_rgba(cr, 0, 0, 0, 1);
+    cairo_mask(cr, coverage);
+    cairo_set_operator(cr, CAIRO_OPERATOR_ADD);
+    cairo_set_source(cr, blended);
+    cairo_mask(cr, coverage);
+    cairo_pattern_destroy(blended);
+    cairo_pattern_destroy(coverage);
+}
 
 void paint_path(ContextState& s, const PathData& device, Paint paint, const Rgba* fill_override) {
     if (s.cr == nullptr || device.empty() || !invertible(s.g().ctm)) return;
@@ -218,14 +256,25 @@ void paint_path(ContextState& s, const PathData& device, Paint paint, const Rgba
             set_matrix(s.cr, user);
             emit(s.cr, device, to_user);
             set_rgba(s.cr, fill_override != nullptr ? *fill_override : g.fill, g.alpha);
-            cairo_fill_preserve(s.cr);
+            if (unbounded(cairo_get_operator(s.cr))) {
+                cairo_save(s.cr);
+                cairo_clip(s.cr);
+                cairo_paint(s.cr);
+                cairo_restore(s.cr);
+            } else {
+                cairo_fill_preserve(s.cr);
+            }
         }
     }
     if (paint == kStroke || paint == kFillStroke || paint == kEoFillStroke) {
         set_matrix(s.cr, user);
         emit(s.cr, device, to_user);
-        set_rgba(s.cr, g.stroke, g.alpha);
-        cairo_stroke(s.cr);
+        if (unbounded(cairo_get_operator(s.cr))) {
+            stroke_within(s.cr, s.surface, g.stroke, g.alpha);
+        } else {
+            set_rgba(s.cr, g.stroke, g.alpha);
+            cairo_stroke(s.cr);
+        }
     }
     cairo_restore(s.cr);
     writeback(s);
