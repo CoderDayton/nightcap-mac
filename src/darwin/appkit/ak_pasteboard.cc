@@ -60,6 +60,8 @@ struct Board {
     std::vector<Item> items;
     bool owner = false;
     std::string host_text;  // the host clipboard as last seen or written
+    // What the last clear removed from the host. Clipboard managers put it back; that is not a new copy.
+    std::string cleared_text;
     PromiseKeeper keeper = nullptr;
     void* keeper_context = nullptr;
     bool resolve_queued = false;
@@ -110,6 +112,7 @@ Id data_for(std::string_view type, const std::string& text) {
 void adopt_host_text(Board& board, std::string text) {
     board.clear();
     board.owner = false;
+    board.cleared_text.clear();
     board.host_text = std::move(text);
     if (board.host_text.empty()) return;
     Item item{reinterpret_cast<void*>(std::uintptr_t{1}), {}};
@@ -160,7 +163,8 @@ std::uint32_t pasteboard_synchronize(Id self) {
     const std::lock_guard lock(board.mutex);
     if (board.clipboard) {
         std::string text = appkit_backend().clipboard();
-        if (text != board.host_text) {
+        const bool put_back = board.owner && !text.empty() && text == board.cleared_text;
+        if (text != board.host_text && !put_back) {
             adopt_host_text(board, std::move(text));
             return kModified;
         }
@@ -174,7 +178,10 @@ std::int32_t pasteboard_clear(Id self) {
     const std::lock_guard lock(board.mutex);
     board.clear();
     board.owner = true;
-    if (board.clipboard) write_host_text(board, "");
+    if (board.clipboard) {
+        if (std::string text = appkit_backend().clipboard(); !text.empty()) board.cleared_text = std::move(text);
+        write_host_text(board, "");
+    }
     return kNoErr;
 }
 
@@ -303,6 +310,7 @@ std::int32_t pasteboard_put_flavor(Id self, void* id, Id type, Id data, std::uin
     flavor->data = data != nullptr ? objc::retain(data) : nullptr;
     if (!board.clipboard || !is_text(name)) return kNoErr;
     if (data != nullptr) {
+        board.cleared_text.clear();
         write_host_text(board, text_of(name, data));
     } else if (!board.resolve_queued) {
         // Qt records its promise after this call returns; resolve once it has.

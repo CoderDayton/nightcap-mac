@@ -980,6 +980,40 @@ F host(const loader::HostLibrary& library, const char* name) {
     return address ? reinterpret_cast<F>(*address) : nullptr;
 }
 
+// Klipper refills an emptied clipboard from its history, which must not drop what the client just copied.
+TEST_F(DarwinAppKit, ACopyWithoutTextSurvivesAClipboardManager) {
+    const loader::HostLibrary services = make_applicationservices();
+    const auto text = [](const char* utf8) {
+        return objc::send<objc::Id>(reinterpret_cast<objc::Id>(objc::class_named("NSString")),
+                                    objc::sel_register("stringWithUTF8String:"), utf8);
+    };
+    const auto synchronize = host<std::uint32_t (*)(void*)>(services, "_PasteboardSynchronize");
+    const auto count = [&](void* board) {
+        unsigned long items = 0;
+        EXPECT_EQ(host<std::int32_t (*)(void*, unsigned long*)>(services, "_PasteboardGetItemCount")(board, &items), 0);
+        return items;
+    };
+    void* board = nullptr;
+    ASSERT_EQ(host<std::int32_t (*)(void*, void**)>(services, "_PasteboardCreate")(
+                  text("com.apple.pasteboard.clipboard"), &board),
+              0);
+    backend()->set_clipboard("earlier");
+    ASSERT_EQ(host<std::int32_t (*)(void*)>(services, "_PasteboardClear")(board), 0);
+    EXPECT_EQ(backend()->clipboard(), "");
+    objc::Id bytes = objc::send<objc::Id>(text("part"), objc::sel_register("dataUsingEncoding:"), std::uint64_t{4});
+    ASSERT_EQ(host<std::int32_t (*)(void*, void*, void*, void*, std::uint32_t)>(services, "_PasteboardPutItemFlavor")(
+                  board, &board, text("com.example.model"), bytes, 0),
+              0);
+
+    backend()->set_clipboard("earlier");
+    EXPECT_EQ(synchronize(board), 2U) << "still the client's";
+    EXPECT_EQ(count(board), 1U);
+
+    backend()->set_clipboard("new");
+    EXPECT_EQ(synchronize(board), 1U) << "a new copy elsewhere replaces it";
+    host<std::int32_t (*)(void*)>(services, "_PasteboardClear")(board);
+}
+
 TEST_F(DarwinAppKit, PrintInfoHandsOutPrintCoreObjects) {
     const loader::HostLibrary services = make_applicationservices();
     const auto session_error = host<std::int32_t (*)(void*)>(services, "_PMSessionError");
