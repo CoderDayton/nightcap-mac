@@ -133,6 +133,8 @@ Id window_for_backend(int backend_id);
 int layer_backend_window(Id layer);
 // Where that view shows in its window's content area, in points from the top-left; false while it doesn't show.
 bool layer_place(Id layer, Rect& out);
+// Each ancestor's index among its siblings, top first: views sort after those they draw over.
+std::vector<std::size_t> layer_depth(Id layer);
 // Draws the windows marked for display since the last pass: drawRect: on each view that draws itself, then the
 // window's canvas goes on screen. One relaxed load when none is marked.
 void display_dirty_windows();

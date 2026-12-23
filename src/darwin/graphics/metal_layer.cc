@@ -65,6 +65,9 @@ LayerState& g_mirror = *new LayerState;
 std::map<int, std::unique_ptr<graphics::WaylandSubsurfaces>>& g_split =
     *new std::map<int, std::unique_ptr<graphics::WaylandSubsurfaces>>;
 
+// Set with the first split window, so view changes elsewhere cost nothing here.
+std::atomic<bool> g_any_split{false};
+
 // Set when the process starts to exit. The Vulkan libraries were loaded
 // after Nightcap's statics were made, so their exit handlers run first and
 // nothing may call into them from then on.
@@ -101,6 +104,26 @@ void place(graphics::WaylandSubsurfaces& surfaces, graphics::WaylandSubsurfaces:
                    static_cast<int>(std::lround(at.size.width)), static_cast<int>(std::lround(at.size.height)));
 }
 
+// Each surface of a split window at its view's place, stacked as the views are. A hidden view's surface goes under
+// the window's own rather than being destroyed, so it has its last frame when shown again without a redraw.
+void arrange(int window, graphics::WaylandSubsurfaces& surfaces) {
+    std::vector<std::pair<std::vector<std::size_t>, graphics::WaylandSubsurfaces::Child*>> shown;
+    for (const auto& [self, held] : g_layers) {
+        ak::Rect at;
+        if (held.window != window || held.child == nullptr || ak::layer_backend_window(self) != window ||
+            !ak::layer_place(self, at) || shown_area(self) <= 0) {
+            continue;
+        }
+        place(surfaces, *held.child, at);
+        shown.emplace_back(ak::layer_depth(self), held.child);
+    }
+    std::ranges::sort(shown, {}, [](const auto& entry) -> const auto& { return entry.first; });
+    std::vector<graphics::WaylandSubsurfaces::Child*> over;
+    for (const auto& entry : shown) over.push_back(entry.second);
+    surfaces.Stack(over);
+    surfaces.Refresh();
+}
+
 // In a split window: a surface of its own at its view's place, or offscreen while the view doesn't show.
 LayerState* realize_child(Id self, Id device, int window, graphics::WaylandSubsurfaces& surfaces, SDL_Window* sdl) {
     const auto keep = [&](LayerState held) { return &g_layers.emplace(self, std::move(held)).first->second; };
@@ -121,7 +144,9 @@ LayerState* realize_child(Id self, Id device, int window, graphics::WaylandSubsu
         return keep({nullptr, window, nullptr, nullptr, true});
     }
     ensure_exit_handler();
-    return keep({std::move(*layer), window, nullptr, child});
+    LayerState* held = keep({std::move(*layer), window, nullptr, child});
+    arrange(window, surfaces);
+    return held;
 }
 
 void drop_child(Id self, LayerState& held) {
@@ -153,6 +178,7 @@ LayerState* realize(Id self, Id device) {
                 it = g_layers.erase(it);
             }
             auto& held = *g_split.emplace(window, std::move(surfaces)).first->second;
+            g_any_split.store(true, std::memory_order_relaxed);
             return realize_child(self, device, window, held, sdl);
         }
         // Elsewhere one swapchain per surface (a second tearing-control object is a fatal Wayland protocol
@@ -209,6 +235,11 @@ std::shared_ptr<metal::Texture> offscreen_target(Id self, Id device, LayerState&
 LayerState* follow_view(Id self, Id device, LayerState* held) {
     const auto split = g_split.find(held->window);
     if (split == g_split.end() || held->stuck) return held;
+    // Its view moved to another window.
+    if (const int window = ak::layer_backend_window(self); window != 0 && window != held->window) {
+        drop_child(self, *held);
+        return realize(self, device);
+    }
     ak::Rect at;
     const bool shows = ak::layer_place(self, at) && shown_area(self) > 0;
     if (shows != (held->child != nullptr)) {
@@ -395,6 +426,7 @@ bool present_window_pixels(int window, const std::uint32_t* pixels, int width, i
             graphics::WaylandSubsurfaces::Open(static_cast<SDL_Window*>(appkit_backend().vulkan_window(window)));
         if (!surfaces) return false;
         split = g_split.emplace(window, std::move(surfaces)).first;
+        g_any_split.store(true, std::memory_order_relaxed);
     }
     return split->second->Paint(pixels, width, height, stride);
 }
@@ -457,6 +489,25 @@ void expose_window(int window) {
         }
     }
     split->second->Refresh(true);
+}
+
+std::vector<Id> layers_over_window() {
+    const std::lock_guard guard(g_lock);
+    std::vector<Id> shown;
+    for (const auto& [window, surfaces] : g_split) {
+        for (const graphics::WaylandSubsurfaces::Child* child : surfaces->Over()) {
+            for (const auto& [self, held] : g_layers) {
+                if (held.child == child) shown.push_back(self);
+            }
+        }
+    }
+    return shown;
+}
+
+void sync_layers() {
+    if (g_exiting.load() || !g_any_split.load(std::memory_order_relaxed)) return;
+    const std::lock_guard guard(g_lock);
+    for (const auto& [window, surfaces] : g_split) arrange(window, *surfaces);
 }
 
 void settle_frames() {

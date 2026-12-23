@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 struct SDL_Window;
 
@@ -36,6 +37,11 @@ public:
     void Remove(Child* child);
     // In points from the window's top-left. The position shows from the next `Refresh`.
     void Place(Child& child, int x, int y, int width, int height);
+    // The children shown over the window's own surface, bottom first.
+    std::vector<const Child*> Over() const;
+    // Shows `over`, bottom first, above the window's surface and puts every other child under it, where it keeps its
+    // buffer. Applies from the next `Refresh`.
+    void Stack(const std::vector<Child*>& over);
     // Commits the window's surface when a placement changed or the window was resized, or always with `wanted`.
     // SDL holds back an interactive resize until that surface's frame callback, so it must commit when asked.
     void Refresh(bool wanted = false);

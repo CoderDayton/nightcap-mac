@@ -239,6 +239,10 @@ void resize_subviews(Id self, Size old) {
     }
 }
 
+// A view moved, hid, or came or went since the Metal layers' surfaces last followed.
+std::atomic<bool> g_views_changed{false};
+void views_changed() { g_views_changed.store(true, std::memory_order_relaxed); }
+
 void view_set_frame(Id self, Sel, Rect frame) {
     State& s = S(self);
     const Size old = s.frame.size;
@@ -247,6 +251,7 @@ void view_set_frame(Id self, Sel, Rect frame) {
     const bool resized = old.width != frame.size.width || old.height != frame.size.height;
     if (resized) resize_subviews(self, old);
     if (s.window != nullptr && s.window != self) {
+        views_changed();
         gl_view_changed(self);
         if (resized) msg<void>(self, "updateTrackingAreas");
     }
@@ -274,6 +279,7 @@ void attach_window(Id view, Id window) {
     const bool changed = S(view).window != window;
     if (changed) msg<void>(view, "willChangeValueForKey:", constant_string("window"));
     S(view).window = window;
+    views_changed();
     if (changed) msg<void>(view, "didChangeValueForKey:", constant_string("window"));
     for (Id sub : S(view).subviews) attach_window(sub, window);
     if (responds(view, "viewDidMoveToWindow")) msg<void>(view, "viewDidMoveToWindow");
@@ -304,6 +310,7 @@ void view_add_subview(Id self, Sel, Id sub) {
 }
 
 void view_add_subview_positioned(Id self, Sel, Id sub, std::int64_t position, Id relative) {
+    if (sub == nullptr || sub == self) return;
     view_add_subview(self, nullptr, sub);
     auto& list = S(self).subviews;
     list.pop_back();
@@ -406,6 +413,10 @@ Id view_hit_test_message(Id self, Sel, Point p) {
 }
 
 bool view_hidden(Id view) { return number_prop(view, "hidden") != 0; }
+void view_set_hidden(Id self, Sel, signed char hidden) {
+    set_number_prop(self, "hidden", hidden != 0 ? 1 : 0);
+    views_changed();
+}
 signed char view_hidden_or_ancestor(Id self, Sel) {
     for (Id view = self; view != nullptr; view = S(view).superview) {
         if (view_hidden(view)) return 1;
@@ -736,7 +747,21 @@ int layer_backend_window(Id layer) {
 }
 bool layer_place(Id layer, Rect& out) { return view_place(S(layer).layer_host, out); }
 
+std::vector<std::size_t> layer_depth(Id layer) {
+    std::vector<std::size_t> depth;
+    for (Id view = S(layer).layer_host; view != nullptr && S(view).superview != nullptr; view = S(view).superview) {
+        const std::vector<Id>& siblings = S(S(view).superview).subviews;
+        depth.push_back(static_cast<std::size_t>(std::ranges::find(siblings, view) - siblings.begin()));
+    }
+    std::ranges::reverse(depth);
+    return depth;
+}
+
 void display_dirty_windows() {
+    if (g_views_changed.load(std::memory_order_relaxed)) {
+        g_views_changed.store(false, std::memory_order_relaxed);
+        mtl::sync_layers();
+    }
     if (!g_any_dirty.load(std::memory_order_relaxed)) return;
     g_any_dirty.store(false, std::memory_order_relaxed);
     const std::set<Id> windows = std::exchange(g_dirty_windows, {});
@@ -1376,6 +1401,7 @@ void define_core() {
         .method("removeTrackingArea:", view_remove_tracking_area)
         .method("trackingAreas", view_tracking_areas)
         .method("hitTest:", view_hit_test_message)
+        .method("setHidden:", view_set_hidden)  // Ahead of define_props, whose plain setter then gives way.
         .method("isHiddenOrHasHiddenAncestor", view_hidden_or_ancestor)
         .method("lockFocusIfCanDraw", view_lock_focus_if_can_draw)
         .method("unlockFocus", view_unlock_focus)

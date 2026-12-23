@@ -125,6 +125,8 @@ struct WaylandSubsurfaces::Child {
     Proxy* subsurface = nullptr;
     Proxy* viewport = nullptr;
     int x = 0, y = 0, width = 0, height = 0;
+    // Stacked below the window's own surface, so it does not show.
+    bool under = false;
 };
 
 struct WaylandSubsurfaces::Impl {
@@ -351,6 +353,36 @@ void WaylandSubsurfaces::Place(Child& child, int x, int y, int width, int height
     child.y = y;
     child.width = width;
     child.height = height;
+}
+
+std::vector<const WaylandSubsurfaces::Child*> WaylandSubsurfaces::Over() const {
+    std::vector<const Child*> over;
+    for (const Child* child : impl_->children) {
+        if (!child->under) over.push_back(child);
+    }
+    return over;
+}
+
+void WaylandSubsurfaces::Stack(const std::vector<Child*>& over) {
+    if (std::ranges::equal(over, Over())) return;
+    Impl& s = *impl_;
+    const Wayland& w = s.w;
+    std::vector<Child*> stacked;
+    for (Child* child : s.children) {
+        if (std::ranges::contains(over, child)) continue;
+        child->under = true;
+        w.marshal(child->subsurface, 3, nullptr, w.version(child->subsurface), 0, s.parent);  // place_below
+        stacked.push_back(child);
+    }
+    Proxy* below = s.parent;
+    for (Child* child : over) {
+        child->under = false;
+        w.marshal(child->subsurface, 2, nullptr, w.version(child->subsurface), 0, below);  // place_above
+        below = child->surface;
+        stacked.push_back(child);
+    }
+    s.children = std::move(stacked);
+    s.moved = true;
 }
 
 void WaylandSubsurfaces::Refresh(bool wanted) {

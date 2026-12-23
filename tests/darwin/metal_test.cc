@@ -159,6 +159,29 @@ TEST_F(DarwinMetal, TargetsMadeBeforeTheFirstFrameFollowTheRenderScale) {
 }
 #endif
 
+TEST_F(DarwinMetal, SplitLayersStackAsTheirViewsAndLeaveWithThem) {
+    LoadWithGpu();
+    if (IsSkipped()) return;
+    ASSERT_EQ(call("_probe_layer_setup"), 1);
+    ASSERT_EQ(call("_probe_panel_setup"), 1);
+    if (mtl::layers_over_window().empty()) GTEST_SKIP() << "needs a Wayland window";
+    const auto layer = [&](const char* name) { return static_cast<fnd::Id>(probe<void* (*)()>(linker_, name)()); };
+    const fnd::Id content = layer("_probe_content_layer");
+    const fnd::Id panel = layer("_probe_panel_layer");
+    const auto hide = probe<void (*)(int)>(linker_, "_probe_panel_hide");
+    const auto remove = probe<void (*)()>(linker_, "_probe_panel_remove");
+    ASSERT_TRUE(hide != nullptr && remove != nullptr);
+    using Layers = std::vector<fnd::Id>;
+
+    EXPECT_EQ(mtl::layers_over_window(), (Layers{content, panel})) << "a subview's layer is over its parent's";
+    hide(1);
+    EXPECT_EQ(mtl::layers_over_window(), (Layers{content})) << "a hidden view that draws no more";
+    hide(0);
+    EXPECT_EQ(mtl::layers_over_window(), (Layers{content, panel}));
+    remove();
+    EXPECT_EQ(mtl::layers_over_window(), (Layers{content}));
+}
+
 TEST_F(DarwinMetal, TimedPresentsWaitForTheirTimeAndReportWhenTheyWereShown) {
     LoadWithGpu();
     if (IsSkipped()) return;
