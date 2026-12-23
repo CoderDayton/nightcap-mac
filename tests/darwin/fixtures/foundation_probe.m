@@ -1188,6 +1188,100 @@ int probe_cf_socket_data(void) {
     return result;
 }
 
+typedef struct {
+    CFIndex version;
+    void* info;
+    const void *retain, *release, *copy_description, *equal, *hash, *schedule, *cancel;
+    void (*perform)(void*);
+} CFSourceContext;
+
+extern CFTypeRef CFRunLoopSourceCreate(const void*, CFIndex, CFSourceContext*);
+extern void CFRunLoopSourceSignal(CFTypeRef);
+extern void CFRunLoopRemoveSource(const void*, CFTypeRef, const void*);
+
+static void count_perform(void* info) { ++*(int*)info; }
+
+// 1 an empty private mode finishes at once, 2 and runs none of the common work;
+// 4 a private source is handled, 8 only in its mode; 16 the common work still runs later.
+int probe_cf_private_mode(void) {
+    int common = 0, private = 0;
+    __block int fired = 0;
+    CFTypeRef mode = CFStringCreateWithCString(0, "ProbePrivate", 0x0600);
+    const void* loop = CFRunLoopGetCurrent();
+    CFSourceContext common_context = {0, &common, 0, 0, 0, 0, 0, 0, 0, count_perform};
+    CFSourceContext private_context = {0, &private, 0, 0, 0, 0, 0, 0, 0, count_perform};
+    CFTypeRef common_source = CFRunLoopSourceCreate(0, 0, &common_context);
+    CFTypeRef private_source = CFRunLoopSourceCreate(0, 0, &private_context);
+    CFTypeRef timer = CFRunLoopTimerCreateWithHandler(0, CFAbsoluteTimeGetCurrent() - 1, 0, 0, 0, ^(CFTypeRef t) {
+        (void)t;
+        fired = 1;
+    });
+    CFRunLoopAddSource(loop, common_source, kCFRunLoopCommonModes);
+    CFRunLoopAddTimer(loop, timer, kCFRunLoopCommonModes);
+    CFRunLoopSourceSignal(common_source);
+
+    int result = CFRunLoopRunInMode(mode, 0, 1) == 1 ? 1 : 0;
+    CFRunLoopAddSource(loop, private_source, mode);
+    CFRunLoopSourceSignal(private_source);
+    if (CFRunLoopRunInMode(mode, 0, 1) == 4 && private == 1) result |= 4;
+    if (common == 0 && fired == 0) result |= 2;
+    CFRunLoopSourceSignal(private_source);
+    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0, 0);
+    if (private == 1) result |= 8;
+    if (common == 1 && fired == 1) result |= 16;
+
+    CFRunLoopRemoveSource(loop, private_source, mode);
+    CFRunLoopRemoveSource(loop, common_source, kCFRunLoopCommonModes);
+    CFRelease(timer);
+    CFRelease(private_source);
+    CFRelease(common_source);
+    CFRelease(mode);
+    return result;
+}
+
+// 1 a run in a private mode waits for its timer and fires it, 2 then finishes with none left;
+// 4 the default mode never fires it.
+int probe_cf_private_timer(void) {
+    __block int fired = 0;
+    CFTypeRef mode = CFStringCreateWithCString(0, "ProbePrivateTimer", 0x0600);
+    const void* loop = CFRunLoopGetCurrent();
+    CFTypeRef timer = CFRunLoopTimerCreateWithHandler(0, CFAbsoluteTimeGetCurrent() + 0.02, 0, 0, 0, ^(CFTypeRef t) {
+        (void)t;
+        ++fired;
+    });
+    CFRunLoopAddTimer(loop, timer, mode);
+    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, 0);
+    int result = fired == 0 ? 4 : 0;
+    const int ran = CFRunLoopRunInMode(mode, 1.0, 0);
+    if (fired == 1) result |= 1;
+    if (ran == 1) result |= 2;
+    CFRelease(timer);
+    CFRelease(mode);
+    return result;
+}
+
+// 1 when a socket scheduled in two modes still delivers in one after leaving the other.
+int probe_cf_socket_two_modes(void) {
+    int fds[2];
+    if (socketpair(1, 1, 0, fds) != 0) return -1;
+    int got = 0;
+    CFContext context = {0, &got, 0, 0, 0};
+    CFTypeRef mode = CFStringCreateWithCString(0, "ProbePrivateSocket", 0x0600);
+    CFTypeRef socket = CFSocketCreateWithNative(0, fds[0], 3, socket_data, &context);
+    CFTypeRef source = CFSocketCreateRunLoopSource(0, socket, 0);
+    CFRunLoopAddSource(CFRunLoopGetCurrent(), source, kCFRunLoopDefaultMode);
+    CFRunLoopAddSource(CFRunLoopGetCurrent(), source, mode);
+    CFRunLoopRemoveSource(CFRunLoopGetCurrent(), source, mode);
+    write(fds[1], "hi", 2);
+    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 1.0, 1);
+    CFSocketInvalidate(socket);
+    CFRelease(source);
+    CFRelease(socket);
+    CFRelease(mode);
+    close(fds[1]);
+    return got;
+}
+
 @protocol AttributedProbe
 - (NSUInteger)length;
 - (id)attributesAtIndex:(NSUInteger)index effectiveRange:(NSRange*)range;

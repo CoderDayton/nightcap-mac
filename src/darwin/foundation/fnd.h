@@ -266,16 +266,17 @@ Id user_defaults_keys();
 Id runloop_current();
 Id runloop_main();
 Id runloop_source_create(std::int64_t order, const void* context);
-void runloop_add_source(Id loop, Id source);
+void runloop_add_source(Id loop, Id source, Id mode = nullptr);
+void runloop_add_common_mode(Id loop, Id mode);
 void runloop_signal_source(Id source);
 void runloop_wake(Id loop);
 void runloop_stop(Id loop);
-int runloop_run(Id loop, double seconds, bool return_after_source);
+int runloop_run(Id loop, double seconds, bool return_after_source, Id mode = nullptr);
 double runloop_next_wait(Id loop);
 // True when the loop was woken before the timeout.
 bool runloop_wait(Id loop, double seconds);
 void set_wake_hook(void (*hook)());  // called after any loop is woken, from any thread
-void runloop_remove_source(Id loop, Id source);
+void runloop_remove_source(Id loop, Id source, Id mode = nullptr);
 void runloop_source_invalidate(Id source);
 bool runloop_source_is_valid(Id source);
 Id runloop_observer_create(std::uint64_t activities, bool repeats, std::int64_t order, void* callout,
@@ -286,7 +287,7 @@ void runloop_observer_invalidate(Id observer);
 bool runloop_is_waiting(Id loop);
 // An NSTimer; a block that takes the timer, and no repeat when interval <= 0.
 Id runloop_timer_create(double fire_in, double interval, const void* block);
-void runloop_add_timer(Id loop, Id timer);
+void runloop_add_timer(Id loop, Id timer, Id mode = nullptr);
 void runloop_timer_set_next(Id timer, double fire_in);
 
 }

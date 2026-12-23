@@ -366,6 +366,12 @@ TEST_F(DarwinFoundation, CoreFoundationCollectionsBridge) { EXPECT_EQ(call("_pro
 
 TEST_F(DarwinFoundation, RunLoopTimesOutWhenIdle) { EXPECT_EQ(call("_probe_cf_run_loop"), 3); }
 
+TEST_F(DarwinFoundation, PrivateModeRunsOnlyItsOwnSources) { EXPECT_EQ(call("_probe_cf_private_mode"), 31); }
+
+TEST_F(DarwinFoundation, PrivateModeRunsItsOwnTimers) { EXPECT_EQ(call("_probe_cf_private_timer"), 7); }
+
+TEST_F(DarwinFoundation, SocketLeavingOneModeStaysInTheOther) { EXPECT_EQ(call("_probe_cf_socket_two_modes"), 1); }
+
 #ifdef NIGHTCAP_DARWIN_ROOT
 class DarwinFoundationExceptions : public ::testing::Test {
 protected:

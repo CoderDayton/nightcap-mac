@@ -961,17 +961,17 @@ Id cf_allocator_create(void*, const AllocatorContext* context) {
 
 Id cf_run_loop_current() { return runloop_current(); }
 Id cf_run_loop_main() { return runloop_main(); }
-std::int32_t cf_run_loop_run(Id, double seconds, bool return_after_source) {
-    return runloop_run(runloop_current(), seconds, return_after_source);
+std::int32_t cf_run_loop_run(Id mode, double seconds, bool return_after_source) {
+    return runloop_run(runloop_current(), seconds, return_after_source, mode);
 }
 void cf_run_loop_stop(Id loop) { runloop_stop(loop); }
 void cf_run_loop_wake(Id loop) { runloop_wake(loop); }
 Id cf_run_loop_source_create(void*, CFIndex order, const void* context) {
     return runloop_source_create(order, context);
 }
-void cf_run_loop_add_source(Id loop, Id source, Id) { runloop_add_source(loop, source); }
+void cf_run_loop_add_source(Id loop, Id source, Id mode) { runloop_add_source(loop, source, mode); }
 void cf_run_loop_source_signal(Id source) { runloop_signal_source(source); }
-void cf_run_loop_remove_source(Id loop, Id source, Id) { runloop_remove_source(loop, source); }
+void cf_run_loop_remove_source(Id loop, Id source, Id mode) { runloop_remove_source(loop, source, mode); }
 void cf_run_loop_source_invalidate(Id source) { runloop_source_invalidate(source); }
 bool cf_run_loop_is_waiting(Id loop) { return runloop_is_waiting(loop); }
 
@@ -1027,9 +1027,8 @@ Id cf_run_loop_timer_create(void*, double fire_date, double interval, std::uint6
     return timer;
 }
 double cf_run_loop_timer_interval(Id timer) { return msg<double>(timer, "timeInterval"); }
-// Our run loops don't keep per-mode lists, so every mode already acts as common.
-void cf_run_loop_add_common_mode(Id, Id) {}
-void cf_run_loop_add_timer(Id loop, Id timer, Id) { runloop_add_timer(loop, timer); }
+void cf_run_loop_add_common_mode(Id loop, Id mode) { runloop_add_common_mode(loop, mode); }
+void cf_run_loop_add_timer(Id loop, Id timer, Id mode) { runloop_add_timer(loop, timer, mode); }
 void cf_run_loop_timer_invalidate(Id timer) { msg<void>(timer, "invalidate"); }
 void cf_run_loop_timer_set_next(Id timer, double fire_date) {
     runloop_timer_set_next(timer, fire_date - cf_absolute_now());

@@ -11,9 +11,11 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -61,8 +63,9 @@ struct SocketState {
     std::uint64_t flags = kDefaultFlags;
     Id source = nullptr;  // retained
     Id loop = nullptr;
-    bool watched = false;     // in the epoll set, holding the watcher's reference
-    std::uint32_t armed = 0;  // events the oneshot watch is waiting for
+    std::vector<std::string> modes;  // the loop's modes the source is scheduled in
+    bool watched = false;            // in the epoll set, holding the watcher's reference
+    std::uint32_t armed = 0;         // events the oneshot watch is waiting for
     std::atomic<bool> valid{true};
     std::atomic<std::uint32_t> pending{0};
 };
@@ -362,19 +365,28 @@ void perform(void* info) {
 const void* source_retain(const void* info) { return objc::retain(static_cast<Id>(const_cast<void*>(info))); }
 void source_release(const void* info) { objc::release(static_cast<Id>(const_cast<void*>(info))); }
 
-void source_schedule(void* info, Id loop, Id) {
+void source_schedule(void* info, Id loop, Id mode) {
     Id socket = static_cast<Id>(info);
     SocketState& s = socket_of(socket);
+    std::string name = utf8_of(mode);
     const std::lock_guard lock(s.mutex);
+    if (s.loop != loop) s.modes.clear();
     s.loop = loop;
+    if (std::find(s.modes.begin(), s.modes.end(), name) == s.modes.end()) s.modes.push_back(std::move(name));
     rearm(socket, s);
 }
 
-void source_cancel(void* info, Id loop, Id) {
+void source_cancel(void* info, Id loop, Id mode) {
     Id socket = static_cast<Id>(info);
     SocketState& s = socket_of(socket);
+    const std::string name = utf8_of(mode);
     const std::lock_guard lock(s.mutex);
     if (s.loop != loop) return;
+    // A mode made common since it was scheduled is cancelled under the common name.
+    auto left = std::find(s.modes.begin(), s.modes.end(), name);
+    if (left == s.modes.end()) left = s.modes.begin();
+    if (left != s.modes.end()) s.modes.erase(left);
+    if (!s.modes.empty()) return;
     s.loop = nullptr;
     if (s.watched) {
         const std::uint64_t enabled = std::exchange(s.enabled, 0);

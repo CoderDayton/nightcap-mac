@@ -1,9 +1,10 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Run loops, sources and timers. Every mode behaves as the common mode: a
-// loop services all its sources and timers whatever mode it runs in. The main
-// loop also drains the main dispatch queue on each turn, as on macOS.
+// Run loops, sources and timers. The system's modes all behave as the common
+// mode, whose turns also drain the main dispatch queue on the main loop. A run
+// in any other mode is private: it services only the sources and timers added
+// for that mode, as on macOS. Observers ignore modes.
 
 #include <poll.h>
 #include <sys/eventfd.h>
@@ -15,7 +16,9 @@
 #include <condition_variable>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "fnd_string.h"
@@ -170,7 +173,10 @@ struct LoopState {
     std::atomic<std::uint32_t> hooks{0};
     std::mutex lock;
     std::vector<Id> sources;
+    std::vector<std::pair<std::string, Id>> private_sources;  // by mode
+    std::vector<std::string> added_common_modes;
     std::vector<Id> timers;
+    std::vector<std::pair<std::string, Id>> private_timers;  // by mode
     std::vector<Id> observers;
     // Released only at the start of a turn: a turn in progress may still call them.
     std::vector<Id> retired;
@@ -219,7 +225,9 @@ Id current_loop() {
 void loop_dealloc(Id self, Sel) {
     if (auto* l = state<LoopState>(self)) {
         for (Id s : l->sources) objc::release(s);
+        for (const auto& [mode, s] : l->private_sources) objc::release(s);
         for (Id t : l->timers) objc::release(t);
+        for (const auto& [mode, t] : l->private_timers) objc::release(t);
         for (Id o : l->observers) objc::release(o);
         for (Id s : l->retired) objc::release(s);
         if (l->wake >= 0) close(l->wake);
@@ -289,22 +297,26 @@ void notify(LoopState& l, std::uint64_t activity) {
     for (Id o : dropped) objc::release(o);
 }
 
-}  // namespace
-
-void runloop_add_source(Id loop, Id source) {
-    LoopState& l = loop_of(loop);
-    {
-        const std::lock_guard guard(l.lock);
-        l.sources.push_back(objc::retain(source));
+// The mode's name when it is private, else empty. Takes the loop's lock.
+std::string private_mode(LoopState& l, Id mode) {
+    if (mode == nullptr) return {};
+    std::string name = utf8_of(mode);
+    for (const char* common :
+         {"kCFRunLoopDefaultMode", "kCFRunLoopCommonModes", "NSEventTrackingRunLoopMode", "NSModalPanelRunLoopMode"}) {
+        if (name == common) return {};
     }
-    SourceState& s = source_of(source);
-    s.loop = loop;
-    if (s.context.schedule != nullptr)
-        s.context.schedule(s.context.info, loop, constant_string("kCFRunLoopDefaultMode"));
-    wake_fd(l.wake);
+    const std::lock_guard guard(l.lock);
+    const auto& added = l.added_common_modes;
+    if (std::find(added.begin(), added.end(), name) != added.end()) return {};
+    return name;
 }
 
-void runloop_remove_source(Id loop, Id source) {
+void source_removed(Id loop, Id source, Id mode) {
+    SourceState& s = source_of(source);
+    if (s.context.cancel != nullptr) s.context.cancel(s.context.info, loop, mode);
+}
+
+void remove_common_source(Id loop, Id source) {
     LoopState& l = loop_of(loop);
     {
         const std::lock_guard guard(l.lock);
@@ -313,15 +325,85 @@ void runloop_remove_source(Id loop, Id source) {
         l.sources.erase(it);
         l.retired.push_back(source);
     }
+    source_removed(loop, source, constant_string("kCFRunLoopDefaultMode"));
+}
+
+}  // namespace
+
+void runloop_add_common_mode(Id loop, Id mode) {
+    LoopState& l = loop_of(loop);
+    std::string name = private_mode(l, mode);
+    if (name.empty()) return;
+    const std::lock_guard guard(l.lock);
+    std::erase_if(l.private_sources, [&](const auto& entry) {
+        if (entry.first != name) return false;
+        l.sources.push_back(entry.second);
+        return true;
+    });
+    std::vector<Id> already;
+    std::erase_if(l.private_timers, [&](const auto& entry) {
+        if (entry.first != name) return false;
+        const bool listed = std::find(l.timers.begin(), l.timers.end(), entry.second) != l.timers.end();
+        (listed ? already : l.timers).push_back(entry.second);
+        return true;
+    });
+    for (Id timer : already) objc::release(timer);  // the common list holds its own reference
+    l.added_common_modes.push_back(std::move(name));
+}
+
+void runloop_add_source(Id loop, Id source, Id mode) {
+    LoopState& l = loop_of(loop);
+    std::string name = private_mode(l, mode);
+    const bool common = name.empty();
+    {
+        const std::lock_guard guard(l.lock);
+        objc::retain(source);
+        if (common)
+            l.sources.push_back(source);
+        else
+            l.private_sources.emplace_back(std::move(name), source);
+    }
     SourceState& s = source_of(source);
-    if (s.loop == loop) s.loop = nullptr;
-    if (s.context.cancel != nullptr) s.context.cancel(s.context.info, loop, constant_string("kCFRunLoopDefaultMode"));
+    s.loop = loop;
+    if (s.context.schedule != nullptr)
+        s.context.schedule(s.context.info, loop, common ? constant_string("kCFRunLoopDefaultMode") : mode);
+    wake_fd(l.wake);
+}
+
+void runloop_remove_source(Id loop, Id source, Id mode) {
+    LoopState& l = loop_of(loop);
+    const std::string name = private_mode(l, mode);
+    if (name.empty()) return remove_common_source(loop, source);
+    {
+        const std::lock_guard guard(l.lock);
+        const auto it = std::find(l.private_sources.begin(), l.private_sources.end(), std::pair{name, source});
+        if (it == l.private_sources.end()) return;
+        l.private_sources.erase(it);
+    }
+    source_removed(loop, source, mode);
+    objc::release(source);
 }
 
 void runloop_source_invalidate(Id source) {
     SourceState& s = source_of(source);
     s.valid = false;
-    if (Id loop = s.loop) runloop_remove_source(loop, source);
+    const Id loop = std::exchange(s.loop, nullptr);
+    if (loop == nullptr) return;
+    LoopState& l = loop_of(loop);
+    std::vector<std::string> modes;
+    {
+        const std::lock_guard guard(l.lock);
+        std::erase_if(l.private_sources, [&](const auto& entry) {
+            if (entry.second != source) return false;
+            modes.push_back(entry.first);
+            return true;
+        });
+    }
+    remove_common_source(loop, source);
+    for (const std::string& mode : modes) {
+        source_removed(loop, source, string_utf8(mode));
+        objc::release(source);
+    }
 }
 
 bool runloop_source_is_valid(Id source) { return source_of(source).valid; }
@@ -379,12 +461,20 @@ Id runloop_timer_create(double fire_in, double interval, const void* block) {
     return timer;
 }
 
-void runloop_add_timer(Id loop, Id timer) {
+void runloop_add_timer(Id loop, Id timer, Id mode) {
     LoopState& l = loop_of(loop);
+    std::pair entry{private_mode(l, mode), timer};
     {
         const std::lock_guard guard(l.lock);
-        if (std::find(l.timers.begin(), l.timers.end(), timer) != l.timers.end()) return;
-        l.timers.push_back(objc::retain(timer));
+        if (entry.first.empty()) {
+            if (std::find(l.timers.begin(), l.timers.end(), timer) != l.timers.end()) return;
+            l.timers.push_back(objc::retain(timer));
+        } else {
+            auto& timers = l.private_timers;
+            if (std::find(timers.begin(), timers.end(), entry) != timers.end()) return;
+            objc::retain(timer);
+            timers.push_back(std::move(entry));
+        }
     }
     timer_of(timer).wake = l.wake;
     wake_fd(l.wake);
@@ -557,12 +647,73 @@ int run_turns(LoopState& l, double deadline, bool return_after_source) {
     }
 }
 
+// Code polls its own mode from deep inside a frame, so nothing of the common mode may run here.
+int run_private(LoopState& l, const std::string& mode, double deadline, bool return_after_source) {
+    const bool outer_stop = l.stop.exchange(false);
+    bool drained = false;
+    const auto leave = [&](int result) {
+        l.stop = outer_stop;
+        // The wake may have been meant for the common mode.
+        if (drained) wake_fd(l.wake);
+        return result;
+    };
+    for (;;) {
+        std::vector<Id> sources, timers, dropped;
+        {
+            const std::lock_guard guard(l.lock);
+            for (const auto& [name, source] : l.private_sources) {
+                if (name == mode) sources.push_back(objc::retain(source));
+            }
+            std::erase_if(l.private_timers, [&](const auto& entry) {
+                if (entry.first != mode) return false;
+                const bool valid = timer_of(entry.second).valid;
+                if (valid) objc::retain(entry.second);
+                (valid ? timers : dropped).push_back(entry.second);
+                return !valid;
+            });
+        }
+        for (Id timer : dropped) objc::release(timer);
+        if (sources.empty() && timers.empty()) return leave(1);
+        void* pool = objc::pool_push();
+        bool handled = false;
+        const double now = now_seconds();
+        double next = deadline;
+        for (Id timer : timers) {
+            if (timer_of(timer).valid && timer_of(timer).fire_at <= now) fire_timer(timer);
+        }
+        for (Id source : sources) {
+            SourceState& s = source_of(source);
+            if (s.valid && s.signaled.exchange(false) && s.context.perform != nullptr) {
+                s.context.perform(s.context.info);
+                handled = true;
+            }
+            objc::release(source);
+        }
+        for (Id timer : timers) {
+            // One that just ended is dropped by the next turn, which may find the mode empty.
+            next = std::min(next, timer_of(timer).valid ? timer_of(timer).fire_at : now);
+            objc::release(timer);
+        }
+        objc::pool_pop(pool);
+        if (handled && return_after_source) return leave(4);
+        if (l.stop) return leave(2);
+        if (now_seconds() >= deadline) return leave(3);
+        const double wait = std::max(next - now_seconds(), 0.0);
+        pollfd fd{l.wake, POLLIN, 0};
+        poll(&fd, 1, wait <= 0 ? 0 : static_cast<int>(std::min(wait * 1000 + 1, 2e9)));
+        std::uint64_t count;
+        if (read(l.wake, &count, sizeof count) > 0) drained = true;
+    }
+}
+
 }  // namespace
 
 // Returns kCFRunLoopRunFinished 1, Stopped 2, TimedOut 3 or HandledSource 4.
-int runloop_run(Id loop, double seconds, bool return_after_source) {
+int runloop_run(Id loop, double seconds, bool return_after_source, Id mode) {
     LoopState& l = loop_of(loop);
     const double deadline = now_seconds() + seconds;
+    if (const std::string name = private_mode(l, mode); !name.empty())
+        return run_private(l, name, deadline, return_after_source);
     l.stop = false;
     struct Nest {
         int& depth;
@@ -581,11 +732,11 @@ namespace {
 Id loop_current(Class, Sel) { return current_loop(); }
 Id loop_main(Class, Sel) { return main_loop(); }
 Id loop_self(Id self, Sel) { return self; }
-void loop_add_timer(Id self, Sel, Id timer, Id) { runloop_add_timer(self, timer); }
+void loop_add_timer(Id self, Sel, Id timer, Id mode) { runloop_add_timer(self, timer, mode); }
 void loop_add_port(Id, Sel, Id, Id) {}
 double seconds_until(Id date) { return date == nullptr ? 1e9 : msg<double>(date, "timeIntervalSinceNow"); }
-bool loop_run_mode(Id self, Sel, Id, Id date) {
-    return runloop_run(self, std::max(0.0, seconds_until(date)), true) == 4;
+bool loop_run_mode(Id self, Sel, Id mode, Id date) {
+    return runloop_run(self, std::max(0.0, seconds_until(date)), true, mode) == 4;
 }
 void loop_run_until(Id self, Sel, Id date) { runloop_run(self, std::max(0.0, seconds_until(date)), false); }
 void loop_run(Id self, Sel) { runloop_run(self, 1e9, false); }
