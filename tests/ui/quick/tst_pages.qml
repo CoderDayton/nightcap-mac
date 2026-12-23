@@ -802,6 +802,17 @@ TestCase {
         verify(!servers.visible)
     }
 
+    // --settings opens a settings page on the Studio side too.
+    function test_settings_start_on_a_studio_page() {
+        const side = window.side
+        harness.backend.side = "studio"
+        const fresh = createTemporaryObject(mainComponent, testCase, {startPage: "settings"})
+        harness.settle()
+        harness.backend.side = side
+        compare(fresh.view, "")
+        compare(harness.backend.pages.value(fresh.page, "pageId"), "appearance")
+    }
+
     function test_servers_has_a_join_field() {
         window.show("servers")
         harness.settle()

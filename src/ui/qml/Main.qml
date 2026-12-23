@@ -100,7 +100,19 @@ QQC2.ApplicationWindow {
         window.returnCard = ""
         Qt.callLater(window.revealCard, card)
     }
+    // --settings opens the first page, which the Studio side may not have.
+    function startOnStudioPage() {
+        const pages = window.backend.pages
+        for (let page = 0; page < pages.count; ++page) {
+            if (window.studioPages.includes(pages.value(page, "pageId"))) {
+                window.page = page
+                return
+            }
+        }
+    }
     onReadyChanged: {
+        if (window.ready && window.view === "" && window.side === "studio")
+            window.startOnStudioPage()
         window.fitSide()
         window.returnToCard()
     }
