@@ -49,7 +49,7 @@ Flickable {
                 Layout.fillWidth: true
                 glyph: "servers"
                 title: qsTr("Servers")
-                subtitle: qsTr("Where you played, and whether those servers still run")
+                subtitle: qsTr("Where you played, and a way back in")
             }
             QQC2.BusyIndicator {
                 Layout.preferredWidth: 18
@@ -61,7 +61,7 @@ Flickable {
                 objectName: "serversHelp"
                 quiet: true
                 glyph: "info"
-                tip: qsTr("Rejoin asks Roblox for the same server, or a new one if it has closed, the way you joined it before. Paste a roblox.com link to join any game. Open and Closed come from Roblox's public server list; private servers and very busy places show no state. A server's city shows when Server location is on.")
+                tip: qsTr("Rejoin gets you back into the same server, the way you joined it before. A public server is checked first, with your sign-in, and if it has shut down you join another one. Paste a roblox.com link to join any game. A server's city shows when Server location is on.")
                 Accessible.name: qsTr("About Servers")
             }
             PushButton {
@@ -160,8 +160,6 @@ Flickable {
 
                 required property int index
                 required name
-                required status
-                required players
                 required played
                 required publicServer
                 required rejoinable
@@ -174,7 +172,7 @@ Flickable {
                 Layout.fillWidth: true
                 removable: true
                 busy: !page.backend.launch.available || page.backend.launch.starting || page.backend.updates.downloading
-                    || page.backend.updates.notInstalled
+                    || page.backend.updates.notInstalled || page.servers.joining
                 onRejoined: page.servers.rejoin(entry.index)
                 onRemoved: page.servers.remove(entry.index)
             }

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // The servers you played on, newest first, in <state>/servers.json (0600). The
-// game adds one once it starts playing; the launcher fills in names and drops
-// closed ones. Both write under a lock and replace the file whole.
+// game adds one once it starts playing; the launcher fills in names. Both write
+// under a lock and replace the file whole.
 
 #pragma once
 
@@ -59,16 +59,6 @@ std::optional<std::string> JoinLink(std::string_view typed);
 // The code of a private server's share link, roblox.com/share?code=<code>&type=Server. It names no place, so
 // it joins only through ResolveServerShare.
 std::optional<std::string> ServerShareCode(std::string_view typed);
-
-struct SignedInReply {
-    long status = 0;
-    std::string body;
-    // The x-csrf-token Roblox sends with a 403, for the one retry it allows.
-    std::string csrf_token;
-};
-// A JSON POST sent with the Roblox sign-in; `csrf_token` is empty on the first try.
-using PostSignedIn = std::function<Result<SignedInReply>(
-    const std::string& url, const std::string& body, const std::string& csrf_token, const std::atomic<bool>& cancel)>;
 
 // As roblox.com's share page does it: the code gives a universe and link code, the universe its root place.
 Result<std::string> ResolveServerShare(std::string_view code, const PostSignedIn& post, const FetchText& fetch,

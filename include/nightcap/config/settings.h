@@ -74,7 +74,6 @@ struct LauncherSettings {
     bool reopen_after_game = false;
     int server_history = 20;
     bool check_servers = true;
-    bool remove_closed_servers = false;
     bool play_time = true;
     bool system_title_bar = false;
     int corner_radius = 7;

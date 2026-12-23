@@ -46,14 +46,7 @@ struct ServersController::Loaded {
     std::map<std::int64_t, std::int64_t> pictured;
 };
 
-struct ServersController::Checked {
-    std::map<std::int64_t, session::discord::Place> places;
-    std::map<std::string, session::ServerStatus> states;
-};
-
 namespace {
-
-using session::ServerState;
 
 std::int64_t Now() { return QDateTime::currentSecsSinceEpoch(); }
 
@@ -156,12 +149,14 @@ session::FetchText MakeFetch(std::shared_ptr<network::HttpClient> http) {
 #endif
 
 #ifdef NIGHTCAP_HAS_ONLINE_LOOKUPS
-// The sign-in is read for each request and wiped after it; only Roblox's API host ever gets it.
+// The sign-in is read for each request and wiped after it; only Roblox's API host and join service get it.
 session::PostSignedIn MakeSignedInPost(network::HttpOptions options, std::filesystem::path sign_in_file) {
     auto http = std::make_shared<network::HttpClient>(std::move(options));
     return [http, sign_in_file](const std::string& url, const std::string& body, const std::string& csrf_token,
                                 const std::atomic<bool>& cancel) -> Result<session::SignedInReply> {
-        if (!url.starts_with("https://apis.roblox.com/")) return fail("the sign-in goes only to apis.roblox.com");
+        if (url != session::kJoinServerUrl && !url.starts_with("https://apis.roblox.com/")) {
+            return fail("the sign-in goes only to apis.roblox.com and the join service");
+        }
         auth::CredentialStore store({sign_in_file, auth::use_keyring(std::getenv("NIGHTCAP_KEYRING")), nullptr});
         Result<std::optional<std::string>> stored = store.load();
         if (!stored) return fail(stored.error().message);
@@ -194,15 +189,6 @@ session::PostSignedIn MakeSignedInPost(network::HttpOptions options, std::filesy
 }
 #endif
 
-QString StateName(ServerState state) {
-    switch (state) {
-    case ServerState::kOpen: return QStringLiteral("open");
-    case ServerState::kClosed: return QStringLiteral("closed");
-    case ServerState::kUnknown: break;
-    }
-    return {};
-}
-
 }
 
 ServersController::ServersController(std::filesystem::path history_file, std::filesystem::path config_file,
@@ -212,15 +198,15 @@ ServersController::ServersController(std::filesystem::path history_file, std::fi
       config_file_(std::move(config_file)),
       launch_(launch),
       online_(online),
-      list_(new RecordList({"placeId", "jobId", "name", "publicServer", "played", "status", "players", "rejoinable",
-                            "thumbnail", "thumbnailLoading", "region", "playTime"},
+      list_(new RecordList({"placeId", "jobId", "name", "publicServer", "played", "rejoinable", "thumbnail",
+                            "thumbnailLoading", "region", "playTime"},
                            this)),
-      recent_(new RecordList({"placeId", "jobId", "name", "publicServer", "played", "status", "players", "rejoinable",
-                              "thumbnail", "thumbnailLoading", "region", "playTime", "row"},
+      recent_(new RecordList({"placeId", "jobId", "name", "publicServer", "played", "rejoinable", "thumbnail",
+                              "thumbnailLoading", "region", "playTime", "row"},
                              this)) {}
 
 ServersController::~ServersController() {
-    // A check can wait on several pages per place; only the history writes need to finish.
+    // A check can wait on a lookup per place; only the history writes need to finish.
     StopCheck();
     worker_.Drain();
 }
@@ -248,7 +234,6 @@ void ServersController::load() {
         [this](Loaded loaded) {
             keep_ = static_cast<std::size_t>(loaded.launcher.server_history);
             check_ = loaded.launcher.check_servers;
-            remove_closed_ = loaded.launcher.remove_closed_servers;
             count_play_ = loaded.launcher.play_time && keep_ > 0;
             play_ = std::move(loaded.play);
             loaded_once_ = true;
@@ -272,7 +257,17 @@ void ServersController::load() {
                 lookup_ = [http](std::int64_t place, const std::atomic<bool>& cancel) {
                     return session::discord::LookupPlace(*http, place, cancel);
                 };
-                if (!sign_in_file_.empty()) share_post_ = MakeSignedInPost(options, sign_in_file_);
+                if (!sign_in_file_.empty()) {
+                    share_post_ = MakeSignedInPost(options, sign_in_file_);
+                    join_post_ = [options, file = sign_in_file_](std::int64_t place) {
+                        // The join service answers the client's user agent, from the game's own page.
+                        network::HttpOptions join = options;
+                        join.user_agent = "Roblox/WinInet";
+                        join.headers.push_back("Origin: https://roblox.com");
+                        join.headers.push_back("Referer: https://www.roblox.com/games/" + std::to_string(place) + "/");
+                        return MakeSignedInPost(std::move(join), file);
+                    };
+                }
             }
 #endif
             // The game keeps the limit it started with, so a lower one is applied to the file here.
@@ -314,18 +309,13 @@ void ServersController::refresh() {
     const auto now = std::chrono::steady_clock::now();
     if (checked_once_ && now - last_check_ < interval_) return;
     std::set<std::int64_t> unnamed;
-    std::map<std::int64_t, std::set<std::string>> public_jobs;
     for (const session::PastServer& server : servers_) {
         if (server.place_name.empty()) unnamed.insert(server.place_id);
-        // Turning checks off stops the open/closed check only; names are still looked up.
-        if (check_ && server.public_server && !server.job_id.empty()) {
-            public_jobs[server.place_id].insert(server.job_id);
-        }
     }
-    if ((!fetch_ || public_jobs.empty()) && (!lookup_ || unnamed.empty())) return;
+    if (!lookup_ || unnamed.empty()) return;
     // The icon URL of an unnamed place comes with its name.
     std::set<std::int64_t> waiting;
-    if (lookup_ && icon_fetch_[0] && !thumbnails_.empty()) {
+    if (icon_fetch_[0] && !thumbnails_.empty()) {
         for (const std::int64_t place : unnamed) {
             if (!pictured_.contains(place) && loading_.insert(place).second) waiting.insert(place);
         }
@@ -337,44 +327,27 @@ void ServersController::refresh() {
     emit changed();
     check_id_ = worker_.Run(
         this,
-        [unnamed, public_jobs, fetch = fetch_, lookup = lookup_](std::stop_token stop) {
+        [unnamed, lookup = lookup_](std::stop_token stop) {
             std::atomic<bool> cancel{false};
             const std::stop_callback on_stop(stop, [&cancel] { cancel = true; });
-            Checked checked;
-            if (lookup) {
-                for (const std::int64_t place : unnamed) {
-                    if (cancel) break;
-                    session::discord::Place found = lookup(place, cancel);
-                    if (!found.name.empty()) checked.places[place] = std::move(found);
-                }
+            std::map<std::int64_t, session::discord::Place> places;
+            for (const std::int64_t place : unnamed) {
+                if (cancel) break;
+                session::discord::Place found = lookup(place, cancel);
+                if (!found.name.empty()) places[place] = std::move(found);
             }
-            if (fetch) {
-                for (const auto& [place, jobs] : public_jobs) {
-                    if (cancel) break;
-                    checked.states.merge(session::CheckServers(place, jobs, fetch, cancel));
-                }
-            }
-            return checked;
+            return places;
         },
-        [this, waiting](Checked checked) {
+        [this, waiting](std::map<std::int64_t, session::discord::Place> places) {
             checking_ = false;
-            for (auto& [job, status] : checked.states) states_[job] = status;
             for (const std::int64_t place : waiting) loading_.erase(place);
             std::map<std::int64_t, std::string> named;
-            for (const auto& [place, found] : checked.places) {
+            for (const auto& [place, found] : places) {
                 if (WantsIcon(place, found.icon_url)) named.emplace(place, found.icon_url);
             }
             FetchIcons(named);
-            std::set<std::string> closed;
-            if (remove_closed_) {
-                for (const auto& [job, status] : checked.states) {
-                    if (status.state == ServerState::kClosed) closed.insert(job);
-                }
-            }
-            if (!checked.places.empty() || !closed.empty()) {
-                Change([places = std::move(checked.places), closed](session::ServerList& list) {
-                    std::erase_if(list,
-                                  [&](const session::PastServer& server) { return closed.contains(server.job_id); });
+            if (!places.empty()) {
+                Change([places = std::move(places)](session::ServerList& list) {
                     for (session::PastServer& server : list) {
                         const auto found = places.find(server.place_id);
                         if (found == places.end() || !server.place_name.empty()) continue;
@@ -440,13 +413,6 @@ void ServersController::Show(session::ServerList servers) {
     QList<QVariantList> rows;
     QList<QVariantList> recent;
     for (const session::PastServer& server : servers_) {
-        const auto status = states_.find(server.job_id);
-        const bool known = server.public_server && status != states_.end();
-        const QString state = known ? StateName(status->second.state) : QString();
-        const QString players =
-            known && status->second.state == ServerState::kOpen && status->second.max_players > 0
-                ? QStringLiteral("%1/%2").arg(status->second.playing).arg(status->second.max_players)
-                : QString();
         const QString name =
             server.place_name.empty() ? tr("Place %1").arg(server.place_id) : ToQString(server.place_name);
         const bool rejoinable = session::CanRejoin(server);
@@ -462,9 +428,9 @@ void ServersController::Show(session::ServerList servers) {
         const QString play_time = count_play_ && time != play_.end() ? PlayedFor(time->second.seconds) : QString();
         rows.append(
             {QString::number(server.place_id), ToQString(server.job_id), name, server.public_server,
-             Ago(server.last_played, now), state, players, rejoinable, thumbnail, loading_.contains(server.place_id),
+             Ago(server.last_played, now), rejoinable, thumbnail, loading_.contains(server.place_id),
              ToQString(server.region), play_time});
-        if (rejoinable && state != QLatin1String("closed") && recent.size() < kRecent) {
+        if (rejoinable && recent.size() < kRecent) {
             recent.append(rows.back() + QVariantList{rows.size() - 1});
         }
     }
@@ -475,10 +441,40 @@ void ServersController::Show(session::ServerList servers) {
 
 void ServersController::rejoin(int row) {
     if (row < 0 || row >= static_cast<int>(servers_.size())) return;
-    session::PastServer server = servers_[static_cast<std::size_t>(row)];
-    const auto status = states_.find(server.job_id);
-    // A closed server can't be reached; Roblox puts you in another one of the place.
-    if (status != states_.end() && status->second.state == ServerState::kClosed) server.job_id.clear();
+    const session::PastServer server = servers_[static_cast<std::size_t>(row)];
+    // Only a public server is reached by its job id; a code opens its private server whichever one runs.
+    const bool by_job =
+        server.public_server && !server.job_id.empty() && server.link_code.empty() && server.access_code.empty();
+    if (!by_job || !check_ || !join_post_) {
+        Open(server);
+        return;
+    }
+    if (joining_) return;
+    joining_ = true;
+    error_.clear();
+    emit changed();
+    share_.Run(
+        this,
+        [server = server, post = join_post_(server.place_id)](std::stop_token stop) mutable {
+            std::atomic<bool> cancel{false};
+            const std::stop_callback on_stop(stop, [&cancel] { cancel = true; });
+            // Without a job id Roblox picks another server of the place.
+            if (!session::ServerIsUp(server.place_id, server.job_id, post, cancel)) server.job_id.clear();
+            return server;
+        },
+        [this](session::PastServer checked) {
+            joining_ = false;
+            if (can_join_ && !can_join_()) {
+                error_ = tr("The game can't start right now, so the server wasn't joined");
+            } else {
+                Open(checked);
+            }
+            emit changed();
+        },
+        OnQuit::kCancel);
+}
+
+void ServersController::Open(const session::PastServer& server) {
     launch_->open(ToQString(session::RejoinLink(server)));
 }
 
@@ -548,7 +544,7 @@ void ServersController::remove(int row) {
     });
 }
 
-// Edits share the worker with the check, which can wait on 5 pages per place.
+// Edits share the worker with the check, which can wait on a lookup per place.
 void ServersController::StopCheck() {
     if (checking_) worker_.Cancel(check_id_);
 }

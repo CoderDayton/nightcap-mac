@@ -55,11 +55,9 @@ protected:
     }
     std::unique_ptr<ServersController> Controller() {
         auto servers = std::make_unique<ServersController>(history_, config_, launch_.get());
-        // Place 7 lists one server on its only page; place 9 is private and never asked about.
         servers->set_fetch([this](const std::string& url, const std::atomic<bool>&) -> Result<std::string> {
             urls_.push_back(url);
-            return std::string(R"({"nextPageCursor":null,"data":[{"id":")") + kOpen +
-                   R"(","playing":3,"maxPlayers":10}]})";
+            return fail("nothing to fetch here");
         });
         servers->set_lookup([](std::int64_t place, const std::atomic<bool>&) {
             return session::discord::Place{
@@ -67,7 +65,15 @@ protected:
         });
         return servers;
     }
-    QString Status(ServersController& servers, int row) { return servers.list()->value(row, "status").toString(); }
+    // The join service has kOpen and no other server.
+    session::PostSignedIn JoinService() {
+        return [this](const std::string&, const std::string& body, const std::string&,
+                      const std::atomic<bool>&) -> Result<session::SignedInReply> {
+            asked_.push_back(body);
+            const bool up = body.find(kOpen) != std::string::npos;
+            return session::SignedInReply{200, up ? R"({"status":2})" : R"({"status":5})", ""};
+        };
+    }
     static QString Icon(RecordList& list, int row) {
         return QUrl(list.value(row, "thumbnail").toString()).toLocalFile();
     }
@@ -83,6 +89,7 @@ protected:
     fs::path config_;
     std::unique_ptr<LaunchController> launch_;
     std::vector<std::string> urls_;
+    std::vector<std::string> asked_;
 };
 
 TEST_F(ServersControllerTest, NothingIsAskedWhileNoServerPageShows) {
@@ -95,23 +102,16 @@ TEST_F(ServersControllerTest, NothingIsAskedWhileNoServerPageShows) {
     EXPECT_EQ(servers->list()->value(0, "name").toString(), "Place 9");
 }
 
-TEST_F(ServersControllerTest, WatchingFillsNamesAndStatesAndKeepsTheNames) {
+TEST_F(ServersControllerTest, WatchingFillsAndKeepsTheNamesAndAsksAboutNoServer) {
     Seed();
     auto servers = Controller();
+    servers->set_join_post(JoinService());
     servers->setWatching(true);
     servers->load();
-    ASSERT_TRUE(QTest::qWaitFor([&] { return !Status(*servers, 1).isEmpty(); }, 5000));
     ASSERT_TRUE(QTest::qWaitFor([&] { return servers->list()->value(0, "name").toString() == "Place 9 name"; }, 5000));
-    EXPECT_EQ(Status(*servers, 0), "") << "private servers get no state";
-    EXPECT_EQ(Status(*servers, 1), "open");
-    EXPECT_EQ(servers->list()->value(1, "players").toString(), "3/10");
-    EXPECT_EQ(Status(*servers, 2), "closed");
-    EXPECT_EQ(urls_.size(), 1u) << "one page answers for both servers of place 7";
-    EXPECT_EQ(session::ReadServerHistory(history_)[0].place_name, "Place 9 name");
-
-    servers->refresh();
     QTest::qWait(50);
-    EXPECT_EQ(urls_.size(), 1u) << "at most one check a minute";
+    EXPECT_EQ(session::ReadServerHistory(history_)[0].place_name, "Place 9 name");
+    EXPECT_TRUE(asked_.empty()) << "a server is asked about only when rejoined";
 }
 
 TEST_F(ServersControllerTest, HomeListsOnlyServersItCanJoin) {
@@ -123,10 +123,6 @@ TEST_F(ServersControllerTest, HomeListsOnlyServersItCanJoin) {
     ASSERT_EQ(servers->recent()->count(), 2);
     EXPECT_EQ(servers->recent()->value(0, "jobId").toString(), kOpen);
     EXPECT_EQ(servers->recent()->value(0, "row").toInt(), 1);
-    servers->setWatching(true);
-    ASSERT_TRUE(QTest::qWaitFor([&] { return Status(*servers, 2) == "closed"; }, 5000));
-    ASSERT_EQ(servers->recent()->count(), 1) << "a closed server is left off";
-    EXPECT_EQ(servers->recent()->value(0, "jobId").toString(), kOpen);
 }
 
 TEST_F(ServersControllerTest, PlaceIconsAreFetchedOnceShrunkAndSharedByBothLists) {
@@ -152,7 +148,7 @@ TEST_F(ServersControllerTest, PlaceIconsAreFetchedOnceShrunkAndSharedByBothLists
             ++icon_fetches;
             return png.toStdString();
         }
-        return std::string(R"({"nextPageCursor":null,"data":[{"id":")") + kOpen + R"(","playing":3,"maxPlayers":10}]})";
+        return fail("not an icon");
     });
     servers->set_lookup([](std::int64_t place, const std::atomic<bool>&) {
         return session::discord::Place{
@@ -186,7 +182,6 @@ TEST_F(ServersControllerTest, PlaceIconsAreFetchedOnceShrunkAndSharedByBothLists
 }
 
 TEST_F(ServersControllerTest, AStaleIconIsFetchedAgainUnderANewUrlAndAFreshOneCostsNoCheck) {
-    std::ofstream(config_) << "launcher:\n  check_servers: false\n";
     ASSERT_TRUE(session::UpdateServerHistory(history_, [](session::ServerList& list) {
         AddServer(list,
                   {.place_id = 7,
@@ -233,12 +228,11 @@ TEST_F(ServersControllerTest, AStaleIconIsFetchedAgainUnderANewUrlAndAFreshOneCo
     again->load();
     ASSERT_TRUE(QTest::qWaitFor([&] { return again->list()->count() == 1; }, 5000));
     QTest::qWait(50);
-    EXPECT_FALSE(checked) << "named, fresh and checks off: nothing to ask";
+    EXPECT_FALSE(checked) << "named and fresh: nothing to ask";
     EXPECT_EQ(icon_fetches, 1);
 }
 
 TEST_F(ServersControllerTest, EachIconShowsWhenItArrivesWhileASlowOneStillLoads) {
-    std::ofstream(config_) << "launcher:\n  check_servers: false\n";
     ASSERT_TRUE(session::UpdateServerHistory(history_, [](session::ServerList& list) {
         AddServer(list,
                   {.place_id = 7,
@@ -281,16 +275,6 @@ TEST_F(ServersControllerTest, EachIconShowsWhenItArrivesWhileASlowOneStillLoads)
     EXPECT_FALSE(servers->list()->value(1, "thumbnailLoading").toBool());
 }
 
-TEST_F(ServersControllerTest, ClosedServersGoWhenTheSettingAsks) {
-    Seed("launcher:\n  remove_closed_servers: true\n");
-    auto servers = Controller();
-    servers->setWatching(true);
-    servers->load();
-    ASSERT_TRUE(QTest::qWaitFor([&] { return servers->list()->count() == 2; }, 5000));
-    EXPECT_EQ(servers->list()->value(1, "jobId").toString(), kOpen);
-    EXPECT_EQ(session::ReadServerHistory(history_).size(), 2u);
-}
-
 TEST_F(ServersControllerTest, ALowerLimitTrimsTheFile) {
     Seed("launcher:\n  server_history: 5\n");
     ASSERT_TRUE(session::UpdateServerHistory(history_, [](session::ServerList& list) {
@@ -307,12 +291,11 @@ TEST_F(ServersControllerTest, ClearDoesNotWaitForARunningCheck) {
     Seed();
     auto servers = Controller();
     std::atomic<bool> asked{false};
-    servers->set_fetch([&asked](const std::string&, const std::atomic<bool>& cancel) -> Result<std::string> {
+    servers->set_lookup([&asked](std::int64_t, const std::atomic<bool>& cancel) {
         asked = true;
         for (int i = 0; i < 1000 && !cancel; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        return fail("cancelled");
+        return session::discord::Place{};
     });
-    servers->set_lookup({});
     servers->setWatching(true);
     servers->load();
     ASSERT_TRUE(QTest::qWaitFor([&] { return asked.load(); }, 5000));
@@ -324,27 +307,31 @@ TEST_F(ServersControllerTest, ClearDoesNotWaitForARunningCheck) {
     EXPECT_TRUE(session::ReadServerHistory(history_).empty());
 }
 
-TEST_F(ServersControllerTest, ChecksStayOffWhenTheSettingSaysSoButNamesStillCome) {
+TEST_F(ServersControllerTest, RejoinAsksNothingWhenTheSettingIsOff) {
     Seed("launcher:\n  check_servers: false\n");
     auto servers = Controller();
-    servers->setWatching(true);
+    servers->set_join_post(JoinService());
     servers->load();
-    ASSERT_TRUE(QTest::qWaitFor([&] { return servers->list()->value(0, "name").toString() == "Place 9 name"; }, 5000));
-    QTest::qWait(50);
-    EXPECT_TRUE(urls_.empty());
-    EXPECT_EQ(Status(*servers, 1), "");
+    ASSERT_TRUE(QTest::qWaitFor([&] { return servers->list()->count() == 3; }, 5000));
+    servers->rejoin(2);
+    ASSERT_TRUE(QTest::qWaitFor([&] { return fs::exists(root_ / "args"); }, 5000));
+    EXPECT_EQ(Args(), std::string("roblox://experiences/start?placeId=7&gameInstanceId=") + kGone + "\n");
+    EXPECT_TRUE(asked_.empty());
 }
 
-TEST_F(ServersControllerTest, RejoinOpensTheServerAndAClosedOneOpensThePlace) {
+TEST_F(ServersControllerTest, RejoinOpensTheServerAndAShutDownOneOpensThePlace) {
     Seed();
     auto servers = Controller();
     launch_->set_settle(std::chrono::milliseconds(1));
-    servers->setWatching(true);
+    servers->set_join_post(JoinService());
     servers->load();
-    ASSERT_TRUE(QTest::qWaitFor([&] { return Status(*servers, 2) == "closed"; }, 5000));
+    ASSERT_TRUE(QTest::qWaitFor([&] { return servers->list()->count() == 3; }, 5000));
 
     servers->rejoin(1);
+    EXPECT_TRUE(servers->joining());
+    servers->rejoin(1);
     ASSERT_TRUE(QTest::qWaitFor([&] { return fs::exists(root_ / "args"); }, 5000));
+    EXPECT_EQ(asked_.size(), 1u) << "a second click while asking does nothing";
     EXPECT_EQ(Args(), std::string("roblox://experiences/start?placeId=7&gameInstanceId=") + kOpen + "\n");
     ASSERT_TRUE(QTest::qWaitFor([&] { return !launch_->starting(); }, 5000));
 
@@ -352,6 +339,23 @@ TEST_F(ServersControllerTest, RejoinOpensTheServerAndAClosedOneOpensThePlace) {
     servers->rejoin(2);
     ASSERT_TRUE(QTest::qWaitFor([&] { return fs::exists(root_ / "args"); }, 5000));
     EXPECT_EQ(Args(), "roblox://experiences/start?placeId=7\n");
+    EXPECT_FALSE(servers->joining());
+}
+
+TEST_F(ServersControllerTest, RejoinStartsNothingIfTheGameCannotStartOnceAsked) {
+    Seed();
+    auto servers = Controller();
+    servers->set_join_post(JoinService());
+    bool can_start = true;
+    servers->set_can_join([&] { return can_start; });
+    servers->load();
+    ASSERT_TRUE(QTest::qWaitFor([&] { return servers->list()->count() == 3; }, 5000));
+    servers->rejoin(1);
+    can_start = false;
+    ASSERT_TRUE(QTest::qWaitFor([&] { return !servers->joining(); }, 5000));
+    QTest::qWait(50);
+    EXPECT_FALSE(fs::exists(root_ / "args"));
+    EXPECT_FALSE(servers->error().isEmpty());
 }
 
 TEST_F(ServersControllerTest, AShareLinkJoinsTheServerItResolvesTo) {

@@ -146,19 +146,9 @@ constexpr Row kImageRows[] = {
     {.keys = At(kImageKeys, 0)}, {.keys = At(kImageKeys, 1)}, {.keys = At(kImageKeys, 2)}, {.keys = At(kImageKeys, 3)}};
 
 constexpr std::string_view kLauncherKeys[] = {
-    "launcher.open_game_directly",
-    "launcher.after_play",
-    "launcher.server_history",
-    "launcher.check_servers",
-    "launcher.remove_closed_servers",
-    "launcher.play_time",
-    "launcher.system_title_bar",
-    "launcher.corner_radius",
-    "launcher.window_opacity",
-    "launcher.desktop_colors",
-    "launcher.text_size",
-    "launcher.reopen_after_game",
-    "launcher.accent",
+    "launcher.open_game_directly", "launcher.after_play",       "launcher.server_history",    "launcher.check_servers",
+    "launcher.play_time",          "launcher.system_title_bar", "launcher.corner_radius",     "launcher.window_opacity",
+    "launcher.desktop_colors",     "launcher.text_size",        "launcher.reopen_after_game", "launcher.accent",
     "launcher.blur_desktop",
 };
 constexpr std::string_view kBackgroundKeys[] = {
@@ -170,20 +160,16 @@ constexpr Row kLauncherRows[] = {
      .hint = "The app menu entry starts the game",
      .section = "Starting"},
     {.keys = At(kLauncherKeys, 1), .label = "After Play", .section = "Starting"},
-    {.keys = At(kLauncherKeys, 11),
+    {.keys = At(kLauncherKeys, 10),
      .label = "Reopen when the game closes",
      .hint = "Crashes included",
      .section = "Starting"},
     {.keys = At(kLauncherKeys, 2), .label = "Servers kept", .unit = "servers", .section = "Server list"},
     {.keys = At(kLauncherKeys, 3),
      .label = "Check servers",
-     .hint = "Asks Roblox if they're still running",
+     .hint = "Asks Roblox before rejoining one",
      .section = "Server list"},
     {.keys = At(kLauncherKeys, 4),
-     .label = "Remove closed",
-     .hint = "Once a check finds one closed",
-     .section = "Server list"},
-    {.keys = At(kLauncherKeys, 5),
      .label = "Count play time",
      .hint = "Time in each game, on Servers",
      .section = "Server list"}};
@@ -191,8 +177,8 @@ constexpr std::string_view kLaunchKeys[] = {"launch.wrapper", "launch.environmen
 constexpr Row kLaunchRows[] = {
     {.keys = At(kLaunchKeys, 0), .label = "Wrapper"}, {.keys = At(kLaunchKeys, 1), .label = "Variables"}};
 constexpr Row kLauncherThemeRows[] = {
-    {.keys = At(kLauncherKeys, 9), .label = "Desktop colors", .hint = "Your desktop's light or dark mode and accent"},
-    {.keys = At(kLauncherKeys, 12), .label = "Accent"}};
+    {.keys = At(kLauncherKeys, 8), .label = "Desktop colors", .hint = "Your desktop's light or dark mode and accent"},
+    {.keys = At(kLauncherKeys, 11), .label = "Accent"}};
 constexpr Row kBackgroundRows[] = {
     {.keys = At(kBackgroundKeys, 0), .label = "Show"},
     {.keys = At(kBackgroundKeys, 5), .label = "Scene"},
@@ -202,14 +188,14 @@ constexpr Row kBackgroundRows[] = {
     {.keys = At(kBackgroundKeys, 4), .label = "Blur", .unit = "px", .zero_label = "Off"},
     {.keys = At(kBackgroundKeys, 6), .label = "Rendering", .hint = "A scene reopens the launcher to switch"}};
 constexpr Row kSurfaceRows[] = {
-    {.keys = At(kLauncherKeys, 6),
+    {.keys = At(kLauncherKeys, 5),
      .label = "System title bar",
      .hint = "Your desktop's, in place of Nightcap's",
      .section = "Window"},
-    {.keys = At(kLauncherKeys, 7), .label = "Corners", .unit = "px", .zero_label = "Square", .section = "Window"},
-    {.keys = At(kLauncherKeys, 8), .label = "Opacity", .unit = "%", .section = "Window"},
-    {.keys = At(kLauncherKeys, 13), .label = "Glass", .hint = "Blurs the desktop behind", .section = "Window"}};
-constexpr Row kTextSizeRows[] = {{.keys = At(kLauncherKeys, 10), .label = "Text size", .unit = "%"}};
+    {.keys = At(kLauncherKeys, 6), .label = "Corners", .unit = "px", .zero_label = "Square", .section = "Window"},
+    {.keys = At(kLauncherKeys, 7), .label = "Opacity", .unit = "%", .section = "Window"},
+    {.keys = At(kLauncherKeys, 12), .label = "Glass", .hint = "Blurs the desktop behind", .section = "Window"}};
+constexpr Row kTextSizeRows[] = {{.keys = At(kLauncherKeys, 9), .label = "Text size", .unit = "%"}};
 constexpr std::string_view kUpdateKeys[] = {"updates.automatic", "updates.nightcap_automatic"};
 constexpr Row kUpdateRows[] = {
     {.keys = At(kUpdateKeys, 0), .label = "Update Roblox", .hint = "When the launcher opens; off waits for Download"},
