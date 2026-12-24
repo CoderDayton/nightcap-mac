@@ -103,10 +103,12 @@ TEST_F(EditorTest, OverlayPositionNeedsAStatShownAndOffsetNeedsTheLocation) {
     Open("version: 1\n");
     EXPECT_FALSE(editor().IsActive("overlay.position"));
     EXPECT_FALSE(editor().IsActive("overlay.location_offset"));
+    EXPECT_FALSE(editor().IsActive("overlay.location_flag"));
     Put("overlay.ping", true);
     EXPECT_TRUE(editor().IsActive("overlay.position"));
     Put("overlay.location", true);
     EXPECT_TRUE(editor().IsActive("overlay.location_offset"));
+    EXPECT_TRUE(editor().IsActive("overlay.location_flag"));
     EXPECT_FALSE(editor().Set("overlay.position", std::string("top_left")).has_value());
 }
 

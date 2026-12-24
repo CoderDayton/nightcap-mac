@@ -34,6 +34,13 @@ struct HudReading {
 
 std::optional<std::filesystem::path> MatchFont(const std::string& pattern);
 
+// "Ashburn, US" as "Ashburn" and the emoji of the US flag. A place that ends in no country code has no flag.
+struct FlaggedPlace {
+    std::string name;
+    std::string flag;
+};
+FlaggedPlace SplitCountryFlag(const std::string& place);
+
 class Raster {
 public:
     explicit Raster(std::filesystem::path font_folder, std::optional<std::filesystem::path> font_file = std::nullopt);
@@ -42,7 +49,8 @@ public:
     Raster& operator=(const Raster&) = delete;
 
     bool Ready(float scale);
-    std::optional<Image> Popup(const std::string& place, float scale, float text_room);
+    // With `flag`, the country's flag stands in for its code where Roblox's emoji font has one.
+    std::optional<Image> Popup(const std::string& place, float scale, float text_room, bool flag = false);
     std::optional<Image> Hud(const HudReading& reading, float scale);
 
 private:
@@ -53,6 +61,7 @@ private:
     };
 
     std::optional<Mask> Render(const std::string& text);
+    std::optional<Image> Flag(const std::string& emoji, float scale);
     const Mask* Glyph(char c);
     Mask Number(int value, const Mask& unit);
     const Image& Background(std::uint32_t width, std::uint32_t height, float scale);
@@ -65,6 +74,7 @@ private:
     bool logged_ = false;
     TTF_Font* font_ = nullptr;
     float font_scale_ = 0.0F;
+    TTF_Font* emoji_font_ = nullptr;
     float failed_scale_ = 0.0F;
     std::map<char, Mask> glyphs_;
     Mask fps_unit_;

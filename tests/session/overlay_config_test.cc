@@ -43,10 +43,11 @@ TEST_F(OverlayConfigTest, ReloadAppliesOnlyTheOverlaySettingsTheFileChanged) {
     EXPECT_FALSE(reloader.Reload(*changed, &error));
     EXPECT_TRUE(error.empty());
 
-    Write("version: 1\noverlay:\n  fps: true\n  location_offset: 40\n  future_widget: on\n");
+    Write("version: 1\noverlay:\n  fps: true\n  location_offset: 40\n  location_flag: true\n  future_widget: on\n");
     const auto offset = reloader.Reload(*changed, &error);
     ASSERT_TRUE(offset) << error;
     EXPECT_EQ(offset->location_offset, 40);
+    EXPECT_TRUE(offset->location_flag);
     EXPECT_TRUE(offset->fps);
 }
 
@@ -118,7 +119,8 @@ TEST_F(OverlayConfigTest, DescribesTheSettingsForTheLog) {
     settings.fps = true;
     settings.position = config::OverlayPosition::kTopRight;
     EXPECT_EQ(DescribeOverlay(settings),
-              "  [server-info] location off, fps on, ping off, stats at top_right, location offset 12, every 500 ms");
+              "  [server-info] location off, flag off, fps on, ping off, stats at top_right, location offset 12, every "
+              "500 ms");
     EXPECT_TRUE(AnyOverlay(settings));
     EXPECT_FALSE(AnyOverlay({}));
 }

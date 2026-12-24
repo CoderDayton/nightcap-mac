@@ -269,14 +269,17 @@ TEST(ConfigLoadTest, TheOverlayIsOffByDefaultAtTheBottomLeft) {
     EXPECT_FALSE(defaults.fps);
     EXPECT_EQ(defaults.position, OverlayPosition::kBottomLeft);
     EXPECT_EQ(defaults.location_offset, 12);
+    EXPECT_FALSE(defaults.location_flag);
 
-    const LoadResult set =
-        Text("overlay:\n  location: true\n  fps: true\n  position: top_right\n  location_offset: 40\n");
+    const LoadResult set = Text(
+        "overlay:\n  location: true\n  fps: true\n  position: top_right\n  location_offset: 40\n"
+        "  location_flag: true\n");
     ASSERT_TRUE(Clean(set)) << Why(set);
     EXPECT_TRUE(set.settings.overlay.location);
     EXPECT_TRUE(set.settings.overlay.fps);
     EXPECT_EQ(set.settings.overlay.position, OverlayPosition::kTopRight);
     EXPECT_EQ(set.settings.overlay.location_offset, 40);
+    EXPECT_TRUE(set.settings.overlay.location_flag);
 
     for (const std::string offset : {"201", "-1", "ten"}) {
         const LoadResult bad = Text("overlay:\n  location_offset: " + offset + "\n");

@@ -75,9 +75,10 @@ constexpr Row kAudioRows[] = {
 constexpr std::string_view kFontKeys[] = {"font"};
 constexpr Row kFontRows[] = {{.keys = At(kFontKeys, 0)}};
 
-constexpr std::string_view kLocationKeys[] = {"overlay.location_offset"};
+constexpr std::string_view kLocationKeys[] = {"overlay.location_flag", "overlay.location_offset"};
 constexpr Row kLocationRows[] = {
-    {.keys = At(kLocationKeys, 0), .hint = "12 lines it up with the top bar", .unit = "px"}};
+    {.keys = At(kLocationKeys, 0), .hint = "Instead of the country code"},
+    {.keys = At(kLocationKeys, 1), .hint = "12 lines it up with the top bar", .unit = "px"}};
 
 constexpr std::string_view kStatsKeys[] = {
     "overlay.fps", "overlay.ping", "overlay.position", "overlay.update_interval_ms", "performance.mangohud"};
