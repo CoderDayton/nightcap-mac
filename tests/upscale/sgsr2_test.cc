@@ -383,7 +383,7 @@ protected:
         Sgsr2Test::SetUp();
         if (IsSkipped() || HasFatalFailure()) return;
         constexpr VkImageUsageFlags kSampled = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-        for (const int offset : {1, 0, -4, -8, -12, -16, kStripe, kStripe + 1, kEdge, kEdge + 1}) {
+        for (const int offset : {1, 0, -4, -8, -12, -16, kDark, kStripe, kStripe + 1, kEdge, kEdge + 1}) {
             colors_[offset] = Make(kRender, VK_FORMAT_A2B10G10R10_UNORM_PACK32, kSampled, VK_IMAGE_ASPECT_COLOR_BIT);
         }
         for (Image& image : depths_) image = Make(kRender, VK_FORMAT_D32_SFLOAT, kSampled, VK_IMAGE_ASPECT_DEPTH_BIT);
@@ -470,6 +470,8 @@ protected:
         return v | v << 10 | v << 20 | 3U << 30;
     }
 
+    // The ramp out of sight: dark all over.
+    static constexpr int kDark = -64;
     // Pictures kStripe + k: dark, with one white column at x = 30 + 3k.
     static constexpr int kStripe = 200;
     // One edge, dark to white at x = 31.5, as a jitter of a quarter pixel
@@ -588,6 +590,19 @@ TEST_F(Sgsr2RampTest, TaaDropsWhatAnimatedAwayUnderAStillCamera) {
     const std::vector<int> animated = Upscale({{-16, 1}, {-16, 1}, {-16, 1}, {-16, 1}, {0, 1}});
     ASSERT_EQ(alone.size(), 24U);
     EXPECT_LT(Difference(animated, alone), 1.0) << "the old picture trailed";
+}
+
+// Column 31 is in an 8x8 group where nothing moved, but resolves a little of
+// the white beside it. Once the white is gone that must not stay as an outline.
+TEST_F(Sgsr2RampTest, TaaLeavesNoOutlineOfWhatMovedAway) {
+    kind_ = UpscalerKind::kTaa;
+    const Frame white{kEdge, 1, 0.0F, 0.1F};
+    const Frame dark{kDark, 1, 0.0F, 0.1F};
+    const std::vector<int> before = Upscale({white, white, white});
+    const std::vector<int> after = Upscale({white, white, white, dark, dark});
+    ASSERT_EQ(after.size(), 24U);
+    EXPECT_GT(before[11], 5) << "the test's edge should have reached column 31";
+    EXPECT_LE(after[11], 1) << "the edge left an outline";
 }
 
 // The jitter moves a hard edge by a whole pixel under a still camera. That is
