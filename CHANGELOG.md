@@ -15,12 +15,13 @@ This file lists Nightcap Mac's releases.
 - **Off-center cursor in first person:** on Wayland, moving the mouse while closing the Esc menu could lock the cursor
   beside the center, further off at low frame rates. It now locks in the center.
 - **Blurry, trailing characters with TAA:** with the camera still, a moving character was blended with its old poses.
-  Those are now dropped.
+  Those are now dropped, and hands and arms no longer leave faint outlines on the ground.
 - **Sharp moving characters:** SGSR 2, FSR 3.1 and TAA now follow the real movement of the characters around
   you, near or far, and of moving parts such as a knife on your back, so they no longer blur or ghost while they move.
   `NIGHTCAP_CHARACTER_MOTION=0` turns it off.
 - **Flickering edges with SGSR 2 and FSR 3.1:** hard edges and fine detail lost their history when nothing had changed.
   They now stay steady and sharper while standing still.
+- **Cleaner sharpening:** the bright and dark halos along hard edges are much fainter, most noticeably at high sharpness.
 - **Country flag in the server location popup:** a new Country flag setting shows the flag instead of the country code.
 
 ### Launcher
