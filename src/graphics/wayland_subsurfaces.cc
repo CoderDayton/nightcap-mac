@@ -13,6 +13,7 @@
 #include <cstring>
 #include <memory>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "nightcap/graphics/surface_commits.h"
@@ -89,8 +90,10 @@ struct WaylandSubsurfaces::Child {
     Proxy* subsurface = nullptr;
     Proxy* viewport = nullptr;
     int x = 0, y = 0, width = 0, height = 0;
-    // Stacked below the window's own surface, so it does not show.
+    // Out of sight: a single pixel below the window's own surface.
     bool under = false;
+    // Hidden or shown since its surface was last committed.
+    bool switched = false;
     // Only for a child shown with `PaintChild`.
     Fills fills;
     int painted_width = 0, painted_height = 0;
@@ -140,6 +143,15 @@ struct WaylandSubsurfaces::Impl {
         Destroy(child->surface, 0);
         for (const auto& fill : child->fills) DropFill(*fill);
         delete child;
+    }
+
+    // A hidden child at its full size would stick out of a window made smaller, or show through a clear one.
+    void Fit(const Child& child) const {
+        const bool hidden = child.under && child.viewport != nullptr;
+        w.marshal(child.subsurface, 1, nullptr, w.version(child.subsurface), 0, hidden ? 0 : child.x,
+                  hidden ? 0 : child.y);
+        if (child.viewport == nullptr) return;
+        w.marshal(child.viewport, 2, nullptr, 1, 0, hidden ? 1 : child.width, hidden ? 1 : child.height);
     }
 
     void DropFill(const Fill& fill) const {
@@ -227,6 +239,11 @@ struct WaylandSubsurfaces::Impl {
 
     // Without a `fill`, only what is pending on the surface.
     void Commit(Fill* fill, const Damage* damage = nullptr) {
+        for (Child* child : children) {
+            if (std::exchange(child->switched, false)) {
+                w.marshal(child->surface, 6, nullptr, w.version(child->surface), 0);
+            }
+        }
         if (fill != nullptr) Attach(parent, *fill, damage);
         // SDL calls the whole surface opaque whenever it is resized, and when it stops being faded.
         if ((fill != nullptr ? fill->format : format) == kArgb8888) {
@@ -329,6 +346,10 @@ void WaylandSubsurfaces::Place(Child& child, int x, int y, int width, int height
     height = std::max(height, 1);
     if (child.x == x && child.y == y && child.width == width && child.height == height) return;
     const Wayland& w = impl_->w;
+    if (child.under) {
+        child.x = x, child.y = y, child.width = width, child.height = height;
+        return;
+    }
     if (child.x != x || child.y != y) {
         w.marshal(child.subsurface, 1, nullptr, w.version(child.subsurface), 0, x, y);
         impl_->moved = true;
@@ -358,13 +379,19 @@ void WaylandSubsurfaces::Stack(const std::vector<Child*>& over) {
     std::vector<Child*> stacked;
     for (Child* child : s.children) {
         if (std::ranges::contains(over, child)) continue;
-        child->under = true;
+        if (!std::exchange(child->under, true)) {
+            child->switched = true;
+            s.Fit(*child);
+        }
         w.marshal(child->subsurface, 3, nullptr, w.version(child->subsurface), 0, s.parent);  // place_below
         stacked.push_back(child);
     }
     Proxy* below = s.parent;
     for (Child* child : over) {
-        child->under = false;
+        if (std::exchange(child->under, false)) {
+            child->switched = true;
+            s.Fit(*child);
+        }
         w.marshal(child->subsurface, 2, nullptr, w.version(child->subsurface), 0, below);  // place_above
         below = child->surface;
         stacked.push_back(child);

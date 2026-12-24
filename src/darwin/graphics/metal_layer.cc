@@ -114,8 +114,8 @@ void place(graphics::WaylandSubsurfaces& surfaces, graphics::WaylandSubsurfaces:
                    static_cast<int>(std::lround(at.size.width)), static_cast<int>(std::lround(at.size.height)));
 }
 
-// Each surface of a split window at its view's place, stacked as the views are. A hidden view's surface goes under
-// the window's own rather than being destroyed, so it has its last frame when shown again without a redraw.
+// Each surface of a split window at its view's place, stacked as the views are. A hidden view's surface is put out of
+// sight rather than being destroyed, so it has its last frame when shown again without a redraw.
 void arrange(int window, graphics::WaylandSubsurfaces& surfaces) {
     std::vector<std::pair<std::vector<std::size_t>, graphics::WaylandSubsurfaces::Child*>> shown;
     for (const auto& [self, held] : g_layers) {

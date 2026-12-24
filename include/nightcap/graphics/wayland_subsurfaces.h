@@ -42,8 +42,8 @@ public:
     void Place(Child& child, int x, int y, int width, int height);
     // The children shown over the window's own surface, bottom first.
     std::vector<const Child*> Over() const;
-    // Shows `over`, bottom first, above the window's surface and puts every other child under it, where it keeps its
-    // buffer. Applies from the next `Refresh`.
+    // Shows `over`, bottom first, above the window's surface and takes every other child off the screen. Those keep
+    // their buffers, so they show again without a new present. Applies from the next `Refresh`.
     void Stack(const std::vector<Child*>& over);
     // Commits the window's surface when a placement changed or the window was resized, or always with `wanted`.
     // SDL holds back an interactive resize until that surface's frame callback, so it must commit when asked.
