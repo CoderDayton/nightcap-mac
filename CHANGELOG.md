@@ -16,8 +16,9 @@ This file lists Nightcap Mac's releases.
   beside the center, further off at low frame rates. It now locks in the center.
 - **Blurry, trailing characters with TAA:** with the camera still, a moving character was blended with its old poses.
   Those are now dropped.
-- **Sharp moving characters:** SGSR 2, FSR 3.1 and TAA now follow the real movement of your character and the ones
-  around you, near or far, so they no longer blur or ghost while they move. `NIGHTCAP_CHARACTER_MOTION=0` turns it off.
+- **Sharp moving characters:** SGSR 2, FSR 3.1 and TAA now follow the real movement of the characters around
+  you, near or far, and of moving parts such as a knife on your back, so they no longer blur or ghost while they move.
+  `NIGHTCAP_CHARACTER_MOTION=0` turns it off.
 - **Flickering edges with SGSR 2 and FSR 3.1:** hard edges and fine detail lost their history when nothing had changed.
   They now stay steady and sharper while standing still.
 - **Country flag in the server location popup:** a new Country flag setting shows the flag instead of the country code.

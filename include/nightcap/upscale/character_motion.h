@@ -54,7 +54,12 @@ public:
     static constexpr std::uint32_t kCameraRows = 8;
     static constexpr std::uint32_t kMostDraws = 96;
     static constexpr std::uint32_t kMostTables = 32;
-    static constexpr std::uint32_t kRows = kCameraRows + kMostDraws * kPoseRows + kMostTables * kTableRows;
+    // Rigid parts have rows of their own after the characters': one table, then
+    // each part's place now and before.
+    static constexpr std::uint32_t kMostParts = 128;
+    static constexpr std::uint32_t kPartRows = 6;
+    static constexpr std::uint32_t kPartsAt = kCameraRows + kMostDraws * kPoseRows + kMostTables * kTableRows;
+    static constexpr std::uint32_t kRows = kPartsAt + kTableRows + kMostParts * kPartRows;
 
     // Every frame's rows, and where this frame's kRows start. The first
     // kCameraRows of those are Record's. The frame before's are still there, so a

@@ -681,6 +681,23 @@ Result<void> CommandBuffer::DrawIndexed(Primitive primitive, std::uint32_t count
             state_->scene.characters.push_back(std::move(*character));
         }
     }
+    if (state_->scene.jitter && state_->render.pipeline->part() && primitive == Primitive::kTriangle &&
+        state_->render.depth_stencil != nullptr && state_->render.depth_stencil->depth_write &&
+        SceneCharacterMotion()) {
+        const RenderState& render = state_->render;
+        PartDraw part;
+        part.indices = indices;
+        part.indices_offset = offset;
+        part.index_count = count;
+        part.base_vertex = base_vertex;
+        part.wide = wide;
+        part.cull = static_cast<std::uint8_t>(std::min<std::uint64_t>(render.cull, 2));
+        part.winding = render.winding == 0 ? 0 : 1;
+        part.depth = state_->scene.depth.get();
+        state_->device->upscaler().part_uploads().Collect(
+            *render.pipeline->part(), (*state_->bindings)[static_cast<std::size_t>(air::Stage::kVertex)], base_instance,
+            instances, part, state_->scene.parts);
+    }
     if (replaced != nullptr) SetTexture(air::Stage::kFragment, 0, replaced);
     return {};
 }
@@ -720,6 +737,12 @@ Result<void> CommandBuffer::Dispatch(std::shared_ptr<ComputePipeline> pipeline,
                              image.width, image.height, asked.width, asked.height);
             }
         }
+    }
+
+    if (pipeline->uploads_parts() && state.bindings != nullptr && SceneCharacterMotion() &&
+        (SceneUpscaling() || SceneAntiAliasing())) {
+        state.device->upscaler().part_uploads().Note((*state.bindings)[static_cast<std::size_t>(air::Stage::kKernel)],
+                                                     std::uint64_t{groups[0]} * threads_per_group[0]);
     }
 
     const VkCommandBuffer commands = state.submission.recording.commands;

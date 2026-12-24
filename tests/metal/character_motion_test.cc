@@ -353,6 +353,61 @@ protected:
         EXPECT_EQ(followed, covered);
     }
 
+    // Null for anything but a rigid part's shader, which reads its place from
+    // the client's global list of instances.
+    std::shared_ptr<RenderPipeline> PartPipelineOf(std::span<const std::byte> bytes) {
+        const auto library = Library::Create(device_, bytes);
+        const std::shared_ptr<Function> function = library ? (*library)->Find("main0") : nullptr;
+        if (function == nullptr || function->stage() != air::Stage::kVertex) return nullptr;
+        const auto compiled = function->Compile();
+        EXPECT_TRUE(compiled);
+        if (!compiled) return nullptr;
+        RenderPipelineDescriptor descriptor;
+        descriptor.vertex = function;
+        descriptor.colors[0].pixel_format = kRGBA8Unorm;
+        descriptor.depth_format = kDepth32Float;
+        descriptor.layouts[kMeshSlot].stride = sizeof(Vertex);
+        descriptor.layouts[kOtherSlot] = {4, 2};
+        bool instanced = false;
+        for (const air::Argument& argument : (*compiled)->entry.arguments) {
+            if (argument.name == "IN_BoneIndices" || argument.buffer_size == CharacterVertices::kBonesBytes) {
+                return nullptr;
+            }
+            if (argument.kind != air::Argument::Kind::kVertexInput) continue;
+            constexpr std::uint64_t kUChar4 = 3, kFloat4 = 31, kUInt = 36;
+            if (argument.name == "instanceID") {
+                instanced = true;
+                descriptor.attributes[argument.index] = {kUInt, 0, kOtherSlot};
+                continue;
+            }
+            const bool whole = argument.type_name.starts_with("uint");
+            descriptor.attributes[argument.index] = {
+                whole ? kUChar4 : kFloat4, whole ? static_cast<std::uint32_t>(offsetof(Vertex, other)) : 0U, kMeshSlot};
+        }
+        if (!instanced) return nullptr;
+        auto made = RenderPipeline::Create(device_, descriptor);
+        EXPECT_TRUE(made) << (made ? "" : made.error().message);
+        return made ? std::shared_ptr<RenderPipeline>(std::move(*made)) : nullptr;
+    }
+
+    // The client's kernel that puts parts that moved into its list of instances.
+    std::shared_ptr<ComputePipeline> PartUpload() {
+        for (const auto& bytes : air::PackMetallibs()) {
+            const auto library = Library::Create(device_, bytes);
+            const std::shared_ptr<Function> function = library ? (*library)->Find("main0") : nullptr;
+            if (function == nullptr || function->stage() != air::Stage::kKernel) continue;
+            const auto compiled = function->Compile();
+            if (!compiled) continue;
+            for (const air::Argument& argument : (*compiled)->entry.arguments) {
+                if (argument.type_name != "fullData") continue;
+                auto made = ComputePipeline::Create(device_, function);
+                EXPECT_TRUE(made) << (made ? "" : made.error().message);
+                return made ? std::shared_ptr<ComputePipeline>(std::move(*made)) : nullptr;
+            }
+        }
+        return nullptr;
+    }
+
     VkCommandPool pool_ = VK_NULL_HANDLE;
     std::shared_ptr<Buffer> mesh_, indices_, zeros_, globals_, table_, pose_, readback_;
 };
@@ -489,9 +544,316 @@ TEST_F(CharacterMotionTest, FollowsWhileTaaSmooths) {
     PlayFrames(kScreen, true);
 }
 
+// A knife on a back is a rigid part. The client gives a part that moves another
+// place in its list each frame, and draws parts with one mesh together.
+TEST_F(CharacterMotionTest, FollowsRigidParts) {
+    const std::shared_ptr<ComputePipeline> upload = PartUpload();
+    if (upload == nullptr) GTEST_SKIP() << "configure with -DNIGHTCAP_SHADER_PACK=<shaders_metal_osx.pack>";
+    constexpr std::uint32_t kParts = 3, kStill = 2, kPlaces = 24, kFirst = 2;
+    constexpr float kScale = 0.2F;
+    struct Item {
+        std::uint32_t place = 0;
+        std::array<std::uint32_t, 3> unused{};
+        std::array<Row, 3> rows{};
+        std::array<float, 4> scale{};
+        std::array<float, 12> rest{};
+    };
+    static_assert(sizeof(Item) == 128);
+    const auto rows_of = [](std::uint32_t part, int frame) -> std::array<Row, 3> {
+        const float t = static_cast<float>(frame % 20 < 10 ? frame % 20 : 20 - frame % 20) * 0.1F;
+        if (part == kStill) return {{{1, 0, 0, 0}, {0, 1, 0, 3}, {0, 0, 1, 0}}};
+        if (part == 1) return {{{1, 0, 0, 1.5F}, {0, 1, 0, 1.0F - t}, {0, 0, 1, 0}}};
+        const float c = std::cos(t), s = std::sin(t);
+        return {{{c, -s, 0, -2.5F + t}, {s, c, 0, -1}, {0, 0, 1, 0}}};
+    };
+    const auto matrix_of = [&](std::uint32_t part, int frame) {
+        Matrix out{};
+        const std::array<Row, 3> rows = rows_of(part, frame);
+        for (std::size_t i = 0; i < 12; ++i) out[i] = rows[i / 4][i % 4] * (i % 4 < 3 ? kScale : 1.0F);
+        out[15] = 1.0F;
+        return out;
+    };
+    std::shared_ptr<RenderPipeline> screen;
+    for (const auto& bytes : air::PackMetallibs()) {
+        if ((screen = PipelineOf(bytes, false)) != nullptr) break;
+    }
+    ASSERT_NE(screen, nullptr);
+    SetSceneAntiAliasing(upscale::UpscalerKind::kTaa);
+    SetSceneCharacterMotion(true);
+    const auto places = Shared(std::uint64_t{kPlaces} * 112), items = Shared(64 * sizeof(Item)), ids = Shared(64);
+    const auto color = Target(kRGBA8Unorm, kScreen), depth = Target(kDepth32Float, kScreen);
+    const auto window = Target(kRGBA8Unorm, kScreen);
+    const std::shared_ptr<Texture> drawable = Texture::WrapSwapchainImage(
+        window->image(), window->view(), VK_NULL_HANDLE, kRGBA8Unorm, {kScreen, kScreen}, nullptr, 0);
+    const upscale::Camera camera = CameraAt(0, 0, 10);
+    SetCamera(camera);
+    auto nearest = std::make_shared<DepthStencil>();
+    nearest->depth_compare = 6;
+    nearest->depth_write = true;
+    // The same mesh at the size the parts are drawn, for parts of size 1.
+    const auto full_size = Shared(mesh_->length());
+    std::memcpy(full_size->contents(), mesh_->contents(), mesh_->length());
+    for (std::uint32_t i = 0; i < kTriangles * 3; ++i) {
+        for (std::size_t axis = 0; axis < 3; ++axis) {
+            static_cast<Vertex*>(full_size->contents())[i].position[axis] *= kScale;
+        }
+    }
+    int frame = 0, shaders = 0, shadows = 0, sizeless = 0, number = 0, usual = 0;
+    for (const auto& bytes : air::PackMetallibs()) {
+        ++number;
+        const std::shared_ptr<RenderPipeline> scene = PartPipelineOf(bytes);
+        if (scene == nullptr) continue;
+        ++shaders;
+        for (const bool scaled : {true, false}) {
+            const float size = scaled ? kScale : 1.0F;
+            const int frames = frame == 0 ? 8 : 3;
+            for (int i = 0; i < frames; ++i) {
+                ++frame;
+                const auto place = [&](std::uint32_t part) {
+                    return part == kStill ? kPlaces - 1 : (static_cast<std::uint32_t>(frame) * 2 + part) % 8;
+                };
+                auto* const item = static_cast<Item*>(items->contents());
+                // The end of the last threadgroup repeats a part.
+                for (std::uint32_t item_index = 0; item_index < 64; ++item_index) {
+                    const std::uint32_t part = std::min(item_index, i == 0 ? kStill : 1U);
+                    item[item_index] = {place(part), {}, rows_of(part, frame), {size, size, size, 1}, {}};
+                }
+                // As the client may: past the buffer's start, and past the draw's first instance.
+                for (std::uint32_t part = 0; part < kParts; ++part) {
+                    static_cast<std::uint32_t*>(ids->contents())[1 + kFirst + part] = place(part);
+                }
+                auto buffer = NewBuffer();
+                buffer->SetBuffer(air::Stage::kKernel, 0, places, 0);
+                buffer->SetBuffer(air::Stage::kKernel, 1, items, 0);
+                ASSERT_TRUE(buffer->Dispatch(upload, {1, 1, 1}, {64, 1, 1}));
+                ASSERT_TRUE(buffer->BeginRenderPass(ScenePass(color, depth)));
+                buffer->SetViewport({0, 0, kScreen, kScreen, 0, 1});
+                for (std::uint32_t slot = 0; slot < kMeshSlot; ++slot) {
+                    buffer->SetBuffer(air::Stage::kVertex, slot, zeros_, 0);
+                }
+                buffer->SetBuffer(air::Stage::kVertex, 0, globals_, 0);
+                buffer->SetBuffer(air::Stage::kVertex, 9, places, 0);
+                buffer->SetBuffer(air::Stage::kVertex, kMeshSlot, scaled ? mesh_ : full_size, 0);
+                buffer->SetBuffer(air::Stage::kVertex, kOtherSlot, ids, 4);
+                buffer->SetDepthStencil(std::shared_ptr<const DepthStencil>(nearest));
+                buffer->SetRenderPipeline(scene);
+                ASSERT_TRUE(
+                    buffer->DrawIndexed(Primitive::kTriangle, kTriangles * 3, false, indices_, 0, kParts, 0, kFirst));
+                buffer->EndRenderPass();
+                ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(drawable, {0, 0, 0, 1})));
+                buffer->SetTexture(air::Stage::kFragment, 0, color);
+                DrawCharacter(*buffer, screen);
+                buffer->EndRenderPass();
+                Run(*buffer);
+            }
+            const upscale::CharacterMotion* const motion = device_->upscaler().character_motion();
+            ASSERT_NE(motion, nullptr) << "no part was followed";
+            Submit([&](VkCommandBuffer commands) {
+                CopyOut(commands, motion->image(), *depth, depth->submitted_layout(), kScreen);
+                Move(commands, motion->image(), VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+                Move(commands, depth->image(), VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                     depth->submitted_layout());
+            });
+            const auto* const moved = static_cast<const std::uint16_t*>(readback_->contents());
+            const auto* const depths = reinterpret_cast<const float*>(moved + std::size_t{kScreen} * kScreen * 4);
+            // Shadow map shaders write a fixed 0.5.
+            if (*std::max_element(depths, depths + std::size_t{kScreen} * kScreen) > 0.03F) {
+                shadows += scaled ? 1 : 0;
+                continue;
+            }
+            const std::optional<Matrix> unproject = upscale::Inverse(camera.view_projection);
+            ASSERT_TRUE(unproject);
+            std::array<int, kParts> covered{}, followed{};
+            float worst = 0.0F;
+            for (std::uint32_t y = 0; y < kScreen; ++y) {
+                for (std::uint32_t x = 0; x < kScreen; ++x) {
+                    const std::size_t pixel = std::size_t{y} * kScreen + x;
+                    if (depths[pixel] <= 0.0F) continue;
+                    const float u = (static_cast<float>(x) + 0.5F) / kScreen,
+                                v = (static_cast<float>(y) + 0.5F) / kScreen;
+                    Point world = Times(*unproject, {u * 2 - 1, 1 - v * 2, depths[pixel], 1});
+                    for (std::size_t i = 0; i < 4; ++i) world[i] /= i == 3 ? 1.0F : world[3];
+                    world[3] = 1.0F;
+                    const std::uint32_t part = world[1] > 2.0F ? kStill : world[0] > 0.5F ? 1 : 0;
+                    ++covered[part];
+                    if (Half(moved[pixel * 4 + 2]) <= 0.0F) continue;
+                    ++followed[part];
+                    const Matrix back = upscale::Multiply(
+                        camera.view_projection,
+                        upscale::Multiply(matrix_of(part, frame - 1), *upscale::Inverse(matrix_of(part, frame))));
+                    const Point clip = Times(back, world);
+                    const float dx = (clip[0] / clip[3] * 0.5F + 0.5F - u - Half(moved[pixel * 4])) * kScreen;
+                    const float dy = (0.5F - clip[1] / clip[3] * 0.5F - v - Half(moved[pixel * 4 + 1])) * kScreen;
+                    worst = std::max(worst, std::hypot(dx, dy));
+                }
+            }
+            if (usual == 0) usual = covered[0];
+            // Draws parts at size 1, whatever theirs is.
+            if (scaled && covered[0] > usual * 4) {
+                ++sizeless;
+                continue;
+            }
+            EXPECT_GT(covered[kStill], 100);
+            EXPECT_EQ(followed[kStill], 0) << "a part that stands still needs no motion, shader " << number;
+            for (const std::uint32_t part : {0U, 1U}) {
+                EXPECT_GT(covered[part], 100);
+                EXPECT_EQ(followed[part], covered[part]) << "part " << part << ", shader " << number;
+            }
+            // The jitter shifts what a pixel holds by up to half of one.
+            EXPECT_LT(worst, 0.1F) << "shader " << number;
+        }
+    }
+    SetSceneCharacterMotion(false);
+    std::printf("part shaders: %d, %d of them for shadow maps, %d for parts of size 1\n", shaders, shadows, sizeless);
+    EXPECT_GT(shaders, shadows + sizeless);
+}
+
 TEST_F(CharacterMotionTest, DoesNothingWhenOff) {
     SetSceneUpscaling(true, upscale::UpscalerKind::kSgsr2);
     PlayFrames(kSize, false);
+}
+
+// A recorded session moved 100 of 14,000 parts a frame, drawn by 150 instanced draws.
+TEST_F(CharacterMotionTest, CostOfMovedParts) {
+    if (std::getenv("NIGHTCAP_ENCODE_BENCH") == nullptr) GTEST_SKIP() << "set NIGHTCAP_ENCODE_BENCH=1 to benchmark";
+    constexpr std::uint32_t kPlaces = 14'000, kDraws = 150, kInstances = 32, kAround = 20, kTall = 20;
+    constexpr std::uint32_t kIndices = kAround * kTall * 6;
+    constexpr VkExtent2D kRender{2304, 912};
+    constexpr std::size_t kItem = ComputePipeline::kPartUploadBytes;
+    const auto items = Shared(PartUploads::kMost * kItem), ids = Shared(std::uint64_t{kDraws} * kInstances * 4);
+    mesh_ = Shared((kAround + 1) * (kTall + 1) * sizeof(Vertex));
+    for (std::uint32_t i = 0; i < (kAround + 1) * (kTall + 1); ++i) {
+        const float turn = static_cast<float>(i % (kAround + 1)) * 6.2831853F / kAround;
+        const float height = static_cast<float>(i / (kAround + 1)) * 3.1415927F / kTall;
+        Vertex vertex;
+        vertex.position = {std::cos(turn) * std::sin(height), std::cos(height), std::sin(turn) * std::sin(height), 1};
+        std::memcpy(static_cast<Vertex*>(mesh_->contents()) + i, &vertex, sizeof vertex);
+    }
+    // A copy for each draw, as the client's meshes are.
+    indices_ = Shared(std::uint64_t{kDraws} * kIndices * 2);
+    auto* index = static_cast<std::uint16_t*>(indices_->contents());
+    for (std::uint32_t quad = 0; quad < kDraws * kAround * kTall; ++quad) {
+        const std::uint32_t in = quad % (kAround * kTall);
+        const std::uint32_t a = in / kAround * (kAround + 1) + in % kAround, b = a + kAround + 1;
+        for (const std::uint32_t corner : {a, b, a + 1, a + 1, b, b + 1}) *index++ = static_cast<std::uint16_t>(corner);
+    }
+    TextureDescriptor descriptor;
+    descriptor.width = kRender.width;
+    descriptor.height = kRender.height;
+    descriptor.usage = kTextureUsageShaderRead | kTextureUsageRenderTarget;
+    descriptor.pixel_format = kRGBA8Unorm;
+    const std::shared_ptr<Texture> color(std::move(*Texture::Create(device_, descriptor)));
+    descriptor.pixel_format = kDepth32Float;
+    const std::shared_ptr<Texture> depth(std::move(*Texture::Create(device_, descriptor)));
+    upscale::Camera camera = CameraAt(0, 1, 0);
+    camera.view_projection[0] *= static_cast<float>(kRender.height) / kRender.width;
+    PartVertices vertices;
+    vertices.position = {kMeshSlot, 0, sizeof(Vertex), VK_FORMAT_R32G32B32A32_SFLOAT};
+    vertices.slots = {kOtherSlot, 0, 4, VK_FORMAT_R32_UINT};
+    StageBindings kernel, vertex;
+    kernel.WriteBuffer(ComputePipeline::kPartUploadSlot) = {items, 0};
+    vertex.WriteBuffer(kMeshSlot) = {mesh_, 0};
+    const VkDevice device = device_->vulkan().device();
+    VkQueryPoolCreateInfo queries{};
+    queries.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
+    queries.queryType = VK_QUERY_TYPE_TIMESTAMP;
+    queries.queryCount = 2;
+    VkQueryPool pool = VK_NULL_HANDLE;
+    ASSERT_EQ(vkCreateQueryPool(device, &queries, nullptr, &pool), VK_SUCCESS);
+    VkPhysicalDeviceProperties properties{};
+    vkGetPhysicalDeviceProperties(device_->vulkan().physical_device(), &properties);
+    auto motion = CharacterMotion::Create(device_->vulkan(), device_->queue_lock());
+    ASSERT_TRUE(motion) << motion.error().message;
+    using Clock = std::chrono::steady_clock;
+    const auto micros = [](Clock::duration time) { return std::chrono::duration<double, std::micro>(time).count(); };
+    const auto median = [](std::vector<double>& values) {
+        std::ranges::nth_element(values, values.begin() + static_cast<std::ptrdiff_t>(values.size() / 2));
+        return values[values.size() / 2];
+    };
+    for (const std::uint32_t moving : {0U, 100U, 1000U}) {
+        PartUploads uploads;
+        PartTracker tracker;
+        std::vector<double> note, collect, follow, gpu;
+        std::size_t picked = 0;
+        for (int frame = 0; frame < 120; ++frame) {
+            const auto place = [&](std::uint32_t part) {
+                return part < moving ? kPlaces - 1 - (part + static_cast<std::uint32_t>(frame % 2) * moving) : part;
+            };
+            for (std::uint32_t part = 0; part < moving; ++part) {
+                auto* const item = static_cast<std::byte*>(items->contents()) + part * kItem;
+                const std::uint32_t slot = place(part);
+                const float x = static_cast<float>(part % 40) - 20.0F + static_cast<float>(frame) * 0.02F;
+                const std::array<Row, 3> rows{
+                    {{1, 0, 0, x},
+                     {0, 1, 0, static_cast<float>(part / 40 % 5) * 2.0F - 4.0F},
+                     {0, 0, 1, -20.0F - static_cast<float>(part / 200) * 4.0F}}};
+                const std::array<float, 4> scale{0.2F, 0.2F, 0.2F, 1};
+                std::memcpy(item, &slot, sizeof slot);
+                std::memcpy(item + 16, rows.data(), sizeof rows);
+                std::memcpy(item + 64, scale.data(), sizeof scale);
+            }
+            for (std::uint32_t i = 0; i < kDraws * kInstances; ++i) {
+                static_cast<std::uint32_t*>(ids->contents())[i % kDraws * kInstances + i / kDraws] = place(i);
+            }
+            auto buffer = NewBuffer();
+            ASSERT_TRUE(buffer->BeginRenderPass(ScenePass(color, depth)));
+            buffer->EndRenderPass();
+            Run(*buffer);
+            // The characters need this each frame too.
+            const CharacterMotion::Rows rows = (*motion)->Begin();
+            const Clock::time_point begin = Clock::now();
+            uploads.Note(kernel, moving);
+            const Clock::time_point noted = Clock::now();
+            std::vector<PartDraw> parts;
+            for (std::uint32_t i = 0; i < kDraws; ++i) {
+                vertex.WriteBuffer(kOtherSlot) = {ids, std::uint64_t{i} * kInstances * 4};
+                PartDraw draw;
+                draw.indices = indices_;
+                // Half of them draw one mesh, as plain blocks do.
+                draw.indices_offset = i % 2 == 0 ? 0 : std::uint64_t{i} * kIndices * 2;
+                draw.index_count = kIndices;
+                draw.depth = depth.get();
+                uploads.Collect(vertices, vertex, 0, kInstances, draw, parts);
+            }
+            const Clock::time_point collected = Clock::now();
+            picked = tracker.Follow(parts, depth.get(), camera, camera, kRender).size();
+            std::vector<upscale::CharacterMesh> meshes;
+            tracker.AddMeshes(rows, meshes);
+            const Clock::time_point followed = Clock::now();
+            uploads.Clear();
+            if (frame < 20) continue;
+            note.push_back(micros(noted - begin));
+            collect.push_back(micros(collected - noted));
+            follow.push_back(micros(followed - collected));
+            if (picked == 0) continue;
+            Submit([&](VkCommandBuffer commands) {
+                Move(commands, depth->image(), VK_IMAGE_ASPECT_DEPTH_BIT, depth->submitted_layout(),
+                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+                vkCmdResetQueryPool(commands, pool, 0, 2);
+                vkCmdWriteTimestamp2(commands, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, pool, 0);
+                upscale::SceneInputs inputs;
+                inputs.depth = depth->view();
+                inputs.depth_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+                inputs.depth_samples = 1;
+                inputs.depth_image = depth->image();
+                inputs.depth_format = depth->format().format;
+                inputs.render = kRender;
+                EXPECT_TRUE(
+                    (*motion)->Record(commands, meshes, camera.view_projection, camera.view_projection, inputs));
+                vkCmdWriteTimestamp2(commands, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, pool, 1);
+                Move(commands, depth->image(), VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                     depth->submitted_layout());
+            });
+            std::array<std::uint64_t, 2> ticks{};
+            vkGetQueryPoolResults(device, pool, 0, 2, sizeof ticks, ticks.data(), 8,
+                                  VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
+            gpu.push_back(static_cast<double>(ticks[1] - ticks[0]) * properties.limits.timestampPeriod / 1000.0);
+        }
+        std::printf("%4u moved, %3zu followed: upload %.1f us, draws %.1f us, follow %.1f us CPU; %.1f us GPU\n",
+                    moving, picked, median(note), median(collect), median(follow), gpu.empty() ? 0.0 : median(gpu));
+    }
+    vkDestroyQueryPool(device, pool, nullptr);
 }
 
 // The crowd a recorded session had: 180 draws of 4,100 triangles at 2304x912.
