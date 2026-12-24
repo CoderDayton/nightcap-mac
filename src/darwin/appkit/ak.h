@@ -105,6 +105,7 @@ struct State : Obj {
     bool key = false;
     bool miniaturized = false;
     bool zoomed = false;
+    bool told_zoomed = false;  // the window system's maximize, as last told to the client
     bool fullscreen = false;
     bool shadow = false;
 };

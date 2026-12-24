@@ -472,6 +472,31 @@ TEST_F(DarwinAppKit, StudioReportsWindowSystemMaximize) {
     use_host_displays(false);
     EXPECT_EQ(zoomed, 1);
 }
+// Qt saves the size a window has when it hears of a maximize as the size to restore.
+TEST_F(DarwinAppKit, StudioHearsOfAMaximizeAtTheOldSize) {
+    const int window = call("_probe_open_zoom_window");
+    call("_probe_watch_zoom_window");
+    use_host_displays(true);
+    backend()->set_maximized(window, true);
+    appkit::RawEvent resized;
+    resized.kind = appkit::EventKind::kWindowResized;
+    resized.window = window;
+    resized.dx = 1920, resized.dy = 1052;
+    backend()->inject(resized);
+    call("_probe_pump");
+    use_host_displays(false);
+    EXPECT_EQ(call("_probe_width_at_maximize"), 200);
+}
+TEST_F(DarwinAppKit, StudioWindowsCoveringTheScreenRestoreSmaller) {
+    use_host_displays(true);
+    const int window = call("_probe_zoom_covering_window");
+    use_host_displays(false);
+    int x = 0, y = 0, width = 0, height = 0;
+    backend()->get_frame(window, x, y, width, height);
+    EXPECT_TRUE(backend()->maximized(window));
+    EXPECT_EQ(width, 1440);
+    EXPECT_LT(height, 850);
+}
 class DarwinAppKitPopups : public DarwinAppKit {
 protected:
     void SetUp() override {

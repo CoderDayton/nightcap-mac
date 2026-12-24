@@ -1623,10 +1623,29 @@ signed char window_is_zoomed(Id self, Sel) {
     const State& s = S(self);
     return s.backend_id != 0 && host_displays() ? appkit_backend().maximized(s.backend_id) : s.zoomed;
 }
+// A window that covers its display would go back to that size when restored, which looks like nothing happened.
+std::optional<Rect> smaller_if_covering(const Rect& frame) {
+    constexpr double kCovers = 0.9, kKeep = 0.75;
+    const double left = frame.origin.x, top = screen_height() - (frame.origin.y + frame.size.height);
+    const double x = left + frame.size.width / 2, y = top + frame.size.height / 2;
+    const auto displays = screen_displays();
+    const auto on = std::ranges::find_if(displays, [&](const appkit::Display& d) {
+        return x >= d.x && x < d.x + d.width && y >= d.y && y < d.y + d.height;
+    });
+    if (on == displays.end() || frame.size.width < on->width * kCovers || frame.size.height < on->height * kCovers)
+        return std::nullopt;
+    const double width = std::round(on->width * kKeep), height = std::round(on->height * kKeep);
+    return rect_of(std::round(x - width / 2), std::round(screen_height() - y - height / 2), width, height);
+}
 void window_zoom(Id self, Sel, Id) {
     State& s = S(self);
     s.zoomed = window_is_zoomed(self, nullptr) == 0;
-    if (s.backend_id != 0 && host_displays()) appkit_backend().set_maximized(s.backend_id, s.zoomed);
+    if (s.backend_id == 0 || !host_displays()) return;
+    if (s.zoomed) {
+        if (const std::optional<Rect> smaller = smaller_if_covering(s.frame))
+            window_set_frame_display(self, nullptr, *smaller, 1);
+    }
+    appkit_backend().set_maximized(s.backend_id, s.zoomed);
 }
 void window_toggle_fullscreen(Id self, Sel, Id) {
     State& s = S(self);
@@ -1793,6 +1812,12 @@ void window_deliver(Id window, const appkit::RawEvent& event) {
     State& s = S(window);
     switch (event.kind) {
     case EventKind::kWindowResized: {
+        // Qt takes the size a window has when it hears of a maximize as the one to restore, so it hears of that first.
+        if (const bool zoomed = host_displays() && window_is_zoomed(window, nullptr) != 0;
+            std::exchange(s.told_zoomed, zoomed) != zoomed) {
+            post("NSWindowDidResizeNotification", window);
+            tell_delegate(window, "windowDidResize:", nullptr);
+        }
         const double h = event.dy + title_bar_height(s.style_mask);
         s.frame.origin.y += s.frame.size.height - h;
         s.frame.size = Size{event.dx, h};

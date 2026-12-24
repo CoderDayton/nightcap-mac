@@ -906,6 +906,32 @@ int probe_open_zoom_window(void) {
 }
 int probe_zoom_window_is_zoomed(void) { return [g_zoom_window isZoomed] ? 1 : 0; }
 
+@interface NSWindow (Zoom)
+- (void)zoom:(id)sender;
+@end
+static int g_width_at_maximize;
+@interface ZoomWatcher : NSObject
+@end
+@implementation ZoomWatcher
+- (void)windowDidResize:(id)notification {
+    if (g_width_at_maximize == 0 && [g_zoom_window isZoomed])
+        g_width_at_maximize = (int)[g_zoom_window frame].size.width;
+}
+@end
+void probe_watch_zoom_window(void) {
+    g_width_at_maximize = 0;
+    [g_zoom_window setDelegate:[ZoomWatcher new]];
+}
+int probe_width_at_maximize(void) { return g_width_at_maximize; }
+int probe_zoom_covering_window(void) {
+    g_zoom_window = [[NSWindow alloc] initWithContentRect:(NSRect){{0, 0}, {1920, 1000}}
+                                                styleMask:1 | 8
+                                                  backing:2
+                                                    defer:NO];
+    [g_zoom_window zoom:0];
+    return (int)[g_zoom_window windowNumber];
+}
+
 @interface NSWindow (Popups)
 - (void)setLevel:(NSInteger)level;
 - (void)setIgnoresMouseEvents:(BOOL)ignores;
