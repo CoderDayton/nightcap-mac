@@ -4,6 +4,7 @@
 #include "window/mouse_grab.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <utility>
 
@@ -273,11 +274,31 @@ bool MouseGrab::PointerEntered() { return Step(GrabEvent{GrabCause::kPointerEnte
 
 void MouseGrab::Pin() {
     const std::optional<WindowPoint> at = policy_.RestsAt();
-    if (!at || device_.Hold(*at)) return;
+    const bool held = !at || device_.Hold(*at);
+    if (!device_.Landing()) {
+        astray_.reset();
+        away_ = false;
+    }
+    if (held) return;
     GrabPlan lost;
     lost.order = MouseOrder{};
     lost.ms = clock_.now_ms();
     if (policy_.Settle(lost, false).grab_ended) std::fputs("  [input] SDL relative pointer capture released\n", stderr);
+}
+
+WindowPoint MouseGrab::LandingMotion(WindowPoint at, WindowPoint delta) {
+    if (!device_.Landing()) return delta;
+    const std::optional<WindowPoint> centre = policy_.RestsAt();
+    const std::optional<WindowPoint> old = astray_ ? astray_ : policy_.shown().anchor;
+    if (!centre || !old) return delta;
+    const auto length = [](WindowPoint by) { return std::hypot(by.x, by.y); };
+    const WindowPoint from_centre{at.x - centre->x, at.y - centre->y};
+    const WindowPoint from_old{at.x - old->x, at.y - old->y};
+    const bool was_away = std::exchange(away_, length(from_old) < length(from_centre));
+    if (away_) astray_ = at;
+    if (!away_ && !was_away) return delta;
+    const WindowPoint moved = away_ ? from_old : from_centre;
+    return length(moved) < length(delta) ? moved : delta;
 }
 
 bool MouseGrab::Shutdown() {
