@@ -16,6 +16,7 @@
 
 #include "graphics/metal.h"
 #include "ak.h"
+#include "ak_qt.h"
 #include "nightcap/darwin/coregraphics.h"
 #include "nightcap/darwin/dispatch.h"
 #include "nightcap/graphics/present_mode_policy.h"
@@ -1205,7 +1206,11 @@ void update_title_bar(Id self) {
 void window_set_background(Id self, Sel cmd, Id color) {
     const auto before = solid_color(object_prop(self, "backgroundColor"));
     set_o(self, cmd, color);
-    if (host_displays() && solid_color(color) != before) redraw_from_scratch(self);
+    if (host_displays() && solid_color(color) != before) {
+        redraw_from_scratch(self);
+        // Studio's last step of a theme switch.
+        refresh_qt_widget_colors();
+    }
     update_title_bar(self);
 }
 // Qt turns this off as a window shows. Studio observes the key and turns it back on.
