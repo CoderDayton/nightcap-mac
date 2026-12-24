@@ -699,12 +699,13 @@ TEST_F(CharacterMotionTest, PicksOnlyCharactersWorthDrawing) {
     EXPECT_EQ(picked(1.0F, 12), 1U) << "moved";
     EXPECT_EQ(picked(1.0001F, 12), 0U) << "moved less than shows";
     EXPECT_EQ(picked(30.0F, 12), 0U) << "respawned";
-    EXPECT_EQ(picked(29.0F, 300), 0U) << "too far to see";
-    EXPECT_EQ(picked(28.0F, 12), 0U) << "was not followed while far";
-    EXPECT_EQ(picked(27.0F, -20), 0U) << "behind the camera";
-    EXPECT_EQ(picked(26.0F, 12), 0U);
+    EXPECT_EQ(picked(29.0F, 140), 1U) << "across the map, under 30 pixels tall";
+    EXPECT_EQ(picked(28.0F, 500), 0U) << "too far to see";
+    EXPECT_EQ(picked(27.0F, 12), 0U) << "was not followed while far";
+    EXPECT_EQ(picked(26.0F, -20), 0U) << "behind the camera";
+    EXPECT_EQ(picked(25.0F, 12), 0U);
     // Only the last bone moves: a wave of the hand.
-    const Bones pose = PoseAt(26.0F);
+    const Bones pose = PoseAt(25.0F);
     std::memcpy(pose_->contents(), pose.data(), sizeof pose);
     static_cast<float*>(pose_->contents())[71 * 12 + 3] += 0.05F;
     const upscale::Camera camera = CameraAt(0, 0, 12);
