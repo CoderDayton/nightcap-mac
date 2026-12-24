@@ -703,8 +703,10 @@ enum { kPacedFrames = 61 };
 static volatile double g_paced[kPacedFrames];
 static volatile int g_paced_seen;
 
-// Average microseconds between frames presented back to back at a 1/60 s minimum, or negative on failure.
+// Average microseconds between frames presented back to back at a 1/60 s minimum, or negative on failure. Counted from
+// when the first was handed over: if it is shown late, the ones after it may make up that time.
 int probe_layer_paced(void) {
+    double start = 0;
     for (int i = 0; i < kPacedFrames; i++) {
         void* pool = objc_autoreleasePoolPush();
         pump_events();
@@ -718,11 +720,12 @@ int probe_layer_paced(void) {
         }];
         [commands presentDrawable:drawable afterMinimumDuration:1.0 / 60.0];
         [commands commit];
+        if (i == 0) start = CACurrentMediaTime();
         objc_autoreleasePoolPop(pool);
     }
     for (int i = 0; i < 400 && g_paced_seen < kPacedFrames; i++) usleep(5000);
     if (g_paced_seen != kPacedFrames) return -1;
-    return (int)((g_paced[kPacedFrames - 1] - g_paced[0]) * 1e6 / (kPacedFrames - 1));
+    return (int)((g_paced[kPacedFrames - 1] - start) * 1e6 / (kPacedFrames - 1));
 }
 
 static id<MTLTexture> g_override_texture;

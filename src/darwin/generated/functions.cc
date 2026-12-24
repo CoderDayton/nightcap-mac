@@ -347,11 +347,6 @@ unsigned int f_getegid() {
   return forward<unsigned int>(result);
 }
 
-char * f_getenv(const char * a0) {
-  auto result = (::getenv)(a0);
-  return forward<char *>(result);
-}
-
 unsigned int f_geteuid() {
   errno = 0;
   auto result = (::geteuid)();
@@ -1270,7 +1265,6 @@ void register_functions(loader::HostLibrary& library) {
   define(library, "_gai_strerror", &f_gai_strerror);
   define(library, "_getcwd", &f_getcwd);
   define(library, "_getegid", &f_getegid);
-  define(library, "_getenv", &f_getenv);
   define(library, "_geteuid", &f_geteuid);
   define(library, "_getgid", &f_getgid);
   define(library, "_getgrgid_r", &f_getgrgid_r);

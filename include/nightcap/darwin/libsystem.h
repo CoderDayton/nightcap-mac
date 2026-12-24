@@ -47,6 +47,11 @@ void overlay_directory(const std::filesystem::path& guest_dir, const std::filesy
 void overlay_file(const std::filesystem::path& guest_file, const std::filesystem::path& host_file);
 bool overlay_replaces(const std::filesystem::path& guest_file);
 
+// The folder Mach-O code gets as TMPDIR, which macOS always sets, and from NSTemporaryDirectory(). Without one, TMPDIR
+// is the host's. Set before Mach-O code runs.
+void set_temporary_directory(const std::filesystem::path& directory);
+const std::string& temporary_directory();
+
 using DatagramObserver = void (*)(bool outgoing, const sockaddr* peer, socklen_t peer_length, ssize_t bytes);
 void set_datagram_observer(DatagramObserver observer);
 
