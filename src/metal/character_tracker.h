@@ -50,12 +50,13 @@ struct CharacterDraw {
 std::optional<CharacterDraw> NoteCharacter(const CharacterVertices& vertices, std::uint32_t fetched,
                                            const StageBindings& vertex);
 
-// Picks the characters worth exact motion: large on screen, and moved since the
-// last upscaled frame. The camera's motion is already right for the rest.
+// Picks the characters worth exact motion: the largest on screen that moved since
+// the last upscaled frame. The camera's motion is already right for the rest.
 class CharacterTracker {
 public:
-    // In render pixels a stud: a character about 40 pixels tall.
-    static constexpr float kSmallest = 8.0F;
+    // In render pixels a stud: a character about 10 pixels tall. Smaller ones
+    // look no better with their motion.
+    static constexpr float kSmallest = 2.0F;
     static constexpr std::uint32_t kMostTriangles = 250'000;
     // A longer step in one frame is a respawn or a teleport.
     static constexpr float kJump = 3.0F;

@@ -271,6 +271,8 @@ void SceneUpscaler::PassEnded(PassScene& pass) {
             screen_area_ = pass.area;
             frame_scene_.reset();
             characters_.clear();
+            parts_.clear();
+            part_uploads_.Clear();
             last_opaque_copies_ = std::exchange(opaque_copies_, 0);
         }
         if (!pass.upscaled && takeover_.FrameShown(pass.largest_target)) GiveUp();
@@ -327,6 +329,7 @@ void SceneUpscaler::PassEnded(PassScene& pass) {
         }
         scene_depth_ = pass.depth;
         std::ranges::move(pass.characters, std::back_inserter(characters_));
+        std::ranges::move(pass.parts, std::back_inserter(parts_));
     } else {
         cameraless_ = pass.drawn;
         camera_miss_ = pass.camera_miss;
@@ -637,11 +640,18 @@ void SceneUpscaler::Follow(VkCommandBuffer commands, const upscale::Camera& now,
                            upscale::SceneInputs& inputs) {
     std::optional<upscale::Camera> last = history_.last();
     inputs.camera = history_.Next(now);
-    if (!SceneCharacterMotion() || character_motion_failed_ || characters_.empty()) {
+    if (inputs.camera.reset) last.reset();
+    if (!SceneCharacterMotion() || character_motion_failed_) {
         tracker_.Forget();
+        part_tracker_.Forget();
         return;
     }
-    if (inputs.camera.reset) last.reset();
+    const std::span<const PartDraw* const> parts = part_tracker_.Follow(parts_, depth, now, last, inputs.render);
+    if (characters_.empty() && parts.empty()) {
+        tracker_.Forget();
+        parts_.clear();
+        return;
+    }
     Result<void> done;
     if (character_motion_ == nullptr) {
         Result<std::unique_ptr<upscale::CharacterMotion>> made =
@@ -653,21 +663,30 @@ void SceneUpscaler::Follow(VkCommandBuffer commands, const upscale::Camera& now,
         }
     }
     if (done) {
+        const upscale::CharacterMotion::Rows rows = character_motion_->Begin();
         const std::span<const CharacterTracker::Chosen> chosen =
-            tracker_.Follow(characters_, depth, now, last, inputs.render, character_motion_->Begin());
+            tracker_.Follow(characters_, depth, now, last, inputs.render, rows);
         for (const CharacterTracker::Chosen& each : chosen) {
             for (const CharacterDraw::Place& stream : each.draw->streams) {
                 if (stream.buffer != nullptr) hold(stream.buffer);
             }
             hold(each.draw->indices.buffer);
         }
-        if (!chosen.empty()) {
-            done = character_motion_->Record(commands, tracker_.Meshes(), now.view_projection, last->view_projection,
-                                             inputs);
+        for (const PartDraw* const part : parts) {
+            hold(part->positions);
+            hold(part->indices);
+        }
+        const std::span<const upscale::CharacterMesh> characters = tracker_.Meshes();
+        moved_meshes_.assign(characters.begin(), characters.end());
+        part_tracker_.AddMeshes(rows, moved_meshes_);
+        if (!moved_meshes_.empty()) {
+            done =
+                character_motion_->Record(commands, moved_meshes_, now.view_projection, last->view_projection, inputs);
         }
         tracker_.Advance();
     }
     characters_.clear();
+    parts_.clear();
     if (!done) {
         character_motion_failed_ = true;
         std::fprintf(stderr, "[upscale] character motion is off: %s\n", done.error().message.c_str());

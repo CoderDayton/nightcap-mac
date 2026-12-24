@@ -173,6 +173,15 @@ struct CharacterVertices {
     bool table = false;
 };
 
+// A rigid part's vertex shader: each instance has a slot in the client's list of
+// where parts are.
+struct PartVertices {
+    static constexpr std::uint32_t kListSlot = 9;
+    static constexpr std::uint32_t kListBytes = 112;
+    CharacterVertices::Stream position;
+    CharacterVertices::Stream slots;
+};
+
 enum class Primitive : std::uint64_t { kPoint = 0, kLine = 1, kLineStrip = 2, kTriangle = 3, kTriangleStrip = 4 };
 
 // What Vulkan 1.3 fixes when a pipeline is made and Metal sets while
@@ -205,6 +214,8 @@ public:
     std::optional<std::uint32_t> ao_steps_slot() const { return ao_steps_slot_; }
     // None for anything but a character.
     const std::optional<CharacterVertices>& character() const { return character_; }
+    // None for anything but rigid parts.
+    const std::optional<PartVertices>& part() const { return part_; }
     Result<VkPipeline> Get(const RenderVariant& variant);
     bool Made(const RenderVariant& variant);
 
@@ -228,6 +239,7 @@ private:
     std::optional<std::uint32_t> bloom_params_slot_;
     std::optional<std::uint32_t> ao_steps_slot_;
     std::optional<CharacterVertices> character_;
+    std::optional<PartVertices> part_;
     std::array<VkFormat, kColorTargets> color_formats_{};
     VkFormat depth_format_ = VK_FORMAT_UNDEFINED;
     VkFormat stencil_format_ = VK_FORMAT_UNDEFINED;
@@ -239,6 +251,9 @@ private:
 
 class ComputePipeline final {
 public:
+    static constexpr std::uint32_t kPartUploadSlot = 1;
+    static constexpr std::uint32_t kPartUploadBytes = 128;
+
     static Result<std::unique_ptr<ComputePipeline>> Create(std::shared_ptr<Device> device,
                                                            std::shared_ptr<Function> function);
     ~ComputePipeline();
@@ -250,6 +265,8 @@ public:
     Result<VkPipeline> Get(const std::array<std::uint32_t, 3>& threads_per_group);
     // The AO upsampler's constants and output slots, whose sizes follow the render scale.
     std::optional<std::array<std::uint32_t, 2>> ao_slots() const { return ao_slots_; }
+    // The client's kernel that writes moved parts into its list, one an invocation.
+    bool uploads_parts() const { return uploads_parts_; }
 
 private:
     ComputePipeline() = default;
@@ -258,6 +275,7 @@ private:
     ShaderLayout layout_;
     VkShaderModule module_ = VK_NULL_HANDLE;
     std::optional<std::array<std::uint32_t, 2>> ao_slots_;
+    bool uploads_parts_ = false;
     std::mutex lock_;
     std::map<std::array<std::uint32_t, 3>, VkPipeline> made_;
 };
