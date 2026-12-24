@@ -250,6 +250,56 @@ TEST_F(MouseGrabTest, ReleaseMotionIsTakenOnceByTheFirstLaterMovingEvent) {
     EXPECT_FALSE(rig.grab.TakeReleaseMotion(3000, true));
 }
 
+TEST_F(MouseGrabTest, ACentreLockDuringARightDragSendsOnlyTheHandsMotion) {
+    StartPan();
+    rig.client.lock = MouseLock{true, false, 0};
+    rig.mouse.landing = true;
+    rig.grab.Tick();
+    ASSERT_TRUE(rig.centered());
+    // The drag was held at 120,80 and the centre is 400,300.
+    EXPECT_EQ(rig.grab.LandingMotion({400, 300}, {0, 0}), (WindowPoint{0, 0}));
+    EXPECT_EQ(rig.grab.LandingMotion({118, 87}, {-282, -213}), (WindowPoint{-2, 7}));
+    rig.grab.Pin();
+    EXPECT_EQ(rig.grab.LandingMotion({113, 90}, {-287, -210}), (WindowPoint{-5, 3}));
+    EXPECT_EQ(rig.grab.LandingMotion({400, 300}, {287, 210}), (WindowPoint{0, 0})) << "the warp is not the hand";
+    EXPECT_EQ(rig.grab.LandingMotion({404, 299}, {4, -1}), (WindowPoint{4, -1})) << "the warp has landed";
+    EXPECT_EQ(rig.grab.LandingMotion({400, 300}, {0, 0}), (WindowPoint{0, 0}));
+    EXPECT_EQ(rig.grab.LandingMotion({404, 299}, {4, -1}), (WindowPoint{4, -1})) << "the same way again is new motion";
+}
+
+TEST_F(MouseGrabTest, ACentreLockFromAFreeCursorSendsOnlyTheHandsMotion) {
+    Focus();
+    rig.client.lock.center = true;
+    rig.mouse.landing = true;
+    rig.grab.Tick();
+    ASSERT_TRUE(rig.centered());
+    // The pointer was at 300,200 when the lock began.
+    EXPECT_EQ(rig.grab.LandingMotion({302, 200}, {-98, -100}), (WindowPoint{2, 0}));
+    EXPECT_EQ(rig.grab.LandingMotion({400, 300}, {98, 100}), (WindowPoint{0, 0}));
+}
+
+TEST_F(MouseGrabTest, AWarpThatLandsAfterOrdinaryMotionIsNotSentEither) {
+    StartPan();
+    rig.client.lock = MouseLock{true, false, 0};
+    rig.mouse.landing = true;
+    rig.grab.Tick();
+    EXPECT_EQ(rig.grab.LandingMotion({116, 80}, {-2, 0}), (WindowPoint{-2, 0}));
+    EXPECT_EQ(rig.grab.LandingMotion({400, 300}, {284, 220}), (WindowPoint{0, 0}));
+}
+
+TEST_F(MouseGrabTest, EachCentreLockMeasuresFromItsOwnStart) {
+    StartPan();
+    rig.client.lock = MouseLock{true, false, 0};
+    rig.mouse.landing = true;
+    rig.grab.Tick();
+    EXPECT_EQ(rig.grab.LandingMotion({140, 80}, {-260, -220}), (WindowPoint{20, 0}));
+    rig.mouse.landing = false;
+    rig.grab.Pin();
+    EXPECT_EQ(rig.grab.LandingMotion({121, 80}, {-279, -220}), (WindowPoint{-279, -220})) << "no landing, no change";
+    rig.mouse.landing = true;
+    EXPECT_EQ(rig.grab.LandingMotion({121, 80}, {-279, -220}), (WindowPoint{1, 0}));
+}
+
 TEST_F(MouseGrabTest, CentringRaisesOneRecenter) {
     Focus();
     EXPECT_FALSE(rig.grab.TakeRecenter());
