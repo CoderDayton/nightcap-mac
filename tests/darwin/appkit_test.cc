@@ -593,6 +593,13 @@ TEST_F(DarwinAppKitPopups, ATitleBarThatLosesItsColorGoesBackToTheDesktops) {
     EXPECT_EQ(after(1), 0xffffffu);
     EXPECT_EQ(after(2), std::nullopt) << "no color";
 }
+TEST_F(DarwinAppKitPopups, StudioKeepsItsTitleBarsColorWhenQtDropsIt) {
+    const int window = probe<int (*)(int)>(linker_, "_probe_open_colored_dialog")(1);
+    EXPECT_EQ(call("_probe_guard_dialog"), 2) << "told of Qt's change and of its own";
+    EXPECT_EQ(backend()->looks(window).title_bar, 0x3366ffu);
+    use_host_displays(false);
+    EXPECT_EQ(call("_probe_guard_dialog"), 0) << "the Player's windows stay as they were";
+}
 TEST_F(DarwinAppKitPopups, WhatStudioLeavesClearShowsTheWindowsColor) {
     constexpr std::uint32_t kBlue = 0xff3366ffu, kWhite = 0xffffffffu, kRed = 0xffff0000u;
     const auto blend = probe<int (*)(std::uint32_t, int)>(linker_, "_probe_blend_looks");

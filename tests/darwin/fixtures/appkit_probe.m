@@ -2098,6 +2098,23 @@ int probe_change_dialog(int how) {
     if (how == 3) [g_looks setBackgroundColor:[NSColor colorWithSRGBRed:0.2 green:0.4 blue:1 alpha:0.5]];
     return 0;
 }
+// Studio's RBXTitleBarGuard: Qt turns the clear title bar off when the window shows, and this turns it back on.
+static int g_guard_told;
+@interface TitleBarGuard : NSObject
+@end
+@implementation TitleBarGuard
+- (void)observeValueForKeyPath:(id)path ofObject:(id)object change:(id)change context:(void*)context {
+    if (g_guard_told++ < 8) [object setTitlebarAppearsTransparent:YES];
+}
+@end
+int probe_guard_dialog(void) {
+    TitleBarGuard* guard = [TitleBarGuard new];
+    g_guard_told = 0;
+    [g_looks addObserver:guard forKeyPath:@"titlebarAppearsTransparent" options:0 context:0];
+    [g_looks setTitlebarAppearsTransparent:NO];
+    [g_looks removeObserver:guard forKeyPath:@"titlebarAppearsTransparent"];
+    return g_guard_told;
+}
 int probe_open_shadowed_menu(int opaque) {
     [g_looks close];
     g_looks = make_popup((NSRect){{70, 250}, {100, 80}}, 101);

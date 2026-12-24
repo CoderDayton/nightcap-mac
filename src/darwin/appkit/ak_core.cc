@@ -1208,8 +1208,13 @@ void window_set_background(Id self, Sel cmd, Id color) {
     if (host_displays() && solid_color(color) != before) redraw_from_scratch(self);
     update_title_bar(self);
 }
+// Qt turns this off as a window shows. Studio observes the key and turns it back on.
 void window_set_clear_title_bar(Id self, Sel cmd, signed char clear) {
+    const bool tell = host_displays() && (number_prop(self, "titlebarAppearsTransparent") != 0) != (clear != 0);
+    const Id key = tell ? constant_string("titlebarAppearsTransparent") : nullptr;
+    if (tell) msg<void>(self, "willChangeValueForKey:", key);
     set_b(self, cmd, clear);
+    if (tell) msg<void>(self, "didChangeValueForKey:", key);
     update_title_bar(self);
 }
 void window_set_alpha(Id self, Sel cmd, double alpha) {
