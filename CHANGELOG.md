@@ -21,6 +21,7 @@ This file lists Nightcap Mac's releases.
   `NIGHTCAP_CHARACTER_MOTION=0` turns it off.
 - **Flickering edges with SGSR 2 and FSR 3.1:** hard edges and fine detail lost their history when nothing had changed.
   They now stay steady and sharper while standing still.
+- **Cleaner sharpening:** the bright and dark halos along hard edges are much fainter, most noticeably at high sharpness.
 - **Country flag in the server location popup:** a new Country flag setting shows the flag instead of the country code.
 
 ### Launcher

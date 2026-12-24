@@ -242,6 +242,8 @@ TEST_F(Sgsr2Test, SharpensOnlyTheUsedCornerOfAPicture) {
     const std::vector<std::uint8_t> sharp = draw_at(1.0F);
     EXPECT_NEAR(at(sharp, 10, 10)[0], kDark, 1) << "flat areas stay as they are";
     EXPECT_LT(at(sharp, 47, 24)[0], kDark - 3) << "the dark side of the edge darkens";
+    EXPECT_GE(at(sharp, 47, 24)[0], kDark - 5) << "a halo beside the edge";
+    EXPECT_LE(at(sharp, 48, 24)[0], kLight + 5) << "a halo beside the edge";
     EXPECT_GT(at(sharp, 48, 24)[0], kLight + 3) << "the light side brightens";
     for (const std::uint32_t y : {0U, 47U}) {
         const std::uint8_t* corner = at(sharp, 95, y);
