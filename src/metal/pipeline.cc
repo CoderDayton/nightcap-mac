@@ -406,6 +406,40 @@ static std::optional<CharacterVertices> FindCharacter(const air::EntryPoint& ver
     return out;
 }
 
+static std::optional<PartVertices> FindPart(const air::EntryPoint& vertex, const RenderPipelineDescriptor& descriptor) {
+    PartVertices out;
+    bool list = false, position = false, slots = false;
+    for (const air::Argument& argument : vertex.arguments) {
+        if (argument.kind == air::Argument::Kind::kBuffer) {
+            if (argument.buffer_size == CharacterVertices::kBonesBytes) return std::nullopt;
+            list |= argument.index == PartVertices::kListSlot && argument.buffer_size == PartVertices::kListBytes;
+        }
+        if (argument.kind != air::Argument::Kind::kVertexInput) continue;
+        if (argument.name == "IN_BoneIndices") return std::nullopt;
+        const bool is_position = argument.name == "IN_Position";
+        if (!is_position && argument.name != "instanceID") continue;
+        const VertexAttribute& attribute = descriptor.attributes[argument.index];
+        const VertexLayout& layout = descriptor.layouts[attribute.buffer_index];
+        const VkFormat format = kVertexFormats[attribute.format];
+        const CharacterVertices::Stream stream{attribute.buffer_index, attribute.offset, layout.stride, format};
+        if (is_position) {
+            position = layout.step_function == 1;
+            out.position = stream;
+        } else {
+            slots = layout.step_function == 2 && format == VK_FORMAT_R32_UINT;
+            out.slots = stream;
+        }
+    }
+    return list && position && slots ? std::optional(out) : std::nullopt;
+}
+
+static bool UploadsParts(const air::EntryPoint& kernel) {
+    return std::ranges::any_of(kernel.arguments, [](const air::Argument& argument) {
+        return argument.kind == air::Argument::Kind::kBuffer && argument.index == ComputePipeline::kPartUploadSlot &&
+               argument.buffer_size == ComputePipeline::kPartUploadBytes && argument.type_name == "fullData";
+    });
+}
+
 Result<std::unique_ptr<RenderPipeline>> RenderPipeline::Create(std::shared_ptr<Device> device,
                                                                const RenderPipelineDescriptor& descriptor) {
     if (descriptor.vertex == nullptr || descriptor.vertex->stage() != air::Stage::kVertex) {
@@ -444,6 +478,7 @@ Result<std::unique_ptr<RenderPipeline>> RenderPipeline::Create(std::shared_ptr<D
         out->vertex_buffers_ |= 1U << descriptor.attributes[argument.index].buffer_index;
     }
     out->character_ = FindCharacter(vertex->entry, descriptor);
+    out->part_ = FindPart(vertex->entry, descriptor);
     for (std::size_t i = 0; i < kColorTargets; ++i) {
         const ColorTarget& color = descriptor.colors[i];
         NIGHTCAP_TRY(format, AttachmentFormat(color.pixel_format, VK_IMAGE_ASPECT_COLOR_BIT));
@@ -643,6 +678,7 @@ Result<std::unique_ptr<ComputePipeline>> ComputePipeline::Create(std::shared_ptr
     if (const std::optional<AoSlots> ao = AoUpsampleSlots(*function, compiled->entry)) {
         out->ao_slots_ = std::array<std::uint32_t, 2>{ao->constants, ao->output};
     }
+    out->uploads_parts_ = UploadsParts(compiled->entry);
     out->function_ = std::move(function);
     NIGHTCAP_TRY_VOID(BuildLayout(out->layout_, std::move(device), {&compiled->entry}));
     return out;

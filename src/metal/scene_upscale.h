@@ -21,6 +21,7 @@
 #include "nightcap/metal/resources.h"
 #include "nightcap/metal/upscale.h"
 #include "nightcap/upscale/camera.h"
+#include "part_tracker.h"
 
 namespace nightcap::upscale {
 struct SceneInputs;
@@ -124,6 +125,7 @@ struct PassScene {
     std::uint32_t see_through_at = kNoDraw;
     std::uint32_t solid_after = 0;
     std::vector<CharacterDraw> characters;
+    std::vector<PartDraw> parts;
 };
 
 class SceneUpscaler final {
@@ -143,7 +145,7 @@ public:
     SceneUpscaler(const SceneUpscaler&) = delete;
     SceneUpscaler& operator=(const SceneUpscaler&) = delete;
 
-    // Takes the pass's characters.
+    // Takes the pass's characters and parts.
     void PassEnded(PassScene& pass);
     std::optional<VkExtent2D> Drawn(const Texture& texture);
     std::optional<Scene> SceneOf(VkExtent2D extent);
@@ -188,10 +190,12 @@ public:
     Result<std::shared_ptr<Texture>> Smoothed(const std::shared_ptr<Device>& device, const TextureDescriptor& scene,
                                               VkExtent2D size);
     // With the lock held. Moves the camera on to `now`, and draws the motion of
-    // the characters worth it into `inputs`; `hold` gets each buffer it read.
+    // the characters and parts worth it into `inputs`; `hold` gets each buffer it read.
     void Follow(VkCommandBuffer commands, const upscale::Camera& now, const Texture* depth,
                 const std::function<void(const std::shared_ptr<Buffer>&)>& hold, upscale::SceneInputs& inputs);
     std::mutex& lock() { return lock_; }
+    // Has a lock of its own.
+    PartUploads& part_uploads() { return part_uploads_; }
 
 private:
     struct DrawnPart {
@@ -254,6 +258,10 @@ private:
     upscale::CameraHistory history_;
     std::vector<CharacterDraw> characters_;
     CharacterTracker tracker_;
+    PartUploads part_uploads_;
+    std::vector<PartDraw> parts_;
+    PartTracker part_tracker_;
+    std::vector<upscale::CharacterMesh> moved_meshes_;
     std::unique_ptr<upscale::CharacterMotion> character_motion_;
     bool character_motion_failed_ = false;
     std::unique_ptr<upscale::Upscaler> upscaler_;
