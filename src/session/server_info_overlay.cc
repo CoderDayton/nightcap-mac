@@ -123,6 +123,7 @@ private:
 
 struct Shown {
     std::string place;
+    bool flag = false;
     float scale = 0;
     float room = 0;
     hud::HudReading reading;
@@ -139,8 +140,8 @@ struct ServerInfoOverlay::State {
     void Watch();
     void Apply(const config::OverlaySettings& next, bool log);
     void OnPlace(const GeoResult& result);
-    bool Render(hud::Raster& raster, const StatsView& view, Shown& shown, float scale, float room, bool want_popup,
-                bool want_hud);
+    bool Render(hud::Raster& raster, const StatsView& view, Shown& shown, float scale, float room, bool flag,
+                bool want_popup, bool want_hud);
 
     OverlayOptions options;
     std::mutex control;
@@ -194,7 +195,7 @@ bool SameFrame(const graphics::OverlayFrame* a, const graphics::OverlayFrame* b)
 }
 
 bool ServerInfoOverlay::State::Render(hud::Raster& raster, const StatsView& view, Shown& shown, float scale, float room,
-                                      bool want_popup, bool want_hud) {
+                                      bool flag, bool want_popup, bool want_hud) {
     if (scale != shown.scale) {
         popup_bitmap.reset();
         hud_bitmap.reset();
@@ -202,12 +203,13 @@ bool ServerInfoOverlay::State::Render(hud::Raster& raster, const StatsView& view
         shown.scale = scale;
     }
     if (want_popup && !view.place.empty() &&
-        (view.place != shown.place || room != shown.room || popup_bitmap == nullptr)) {
-        std::optional<hud::Image> image = raster.Popup(view.place, scale, room);
+        (view.place != shown.place || flag != shown.flag || room != shown.room || popup_bitmap == nullptr)) {
+        std::optional<hud::Image> image = raster.Popup(view.place, scale, room, flag);
         if (!image) return false;
         popup_size = {image->width, image->height};
         popup_bitmap = ToBitmap(std::move(*image), ++bitmap_ids);
         shown.place = view.place;
+        shown.flag = flag;
         shown.room = room;
     }
     if (want_hud && hud_bitmap == nullptr) {
@@ -282,7 +284,7 @@ void ServerInfoOverlay::State::Run() {
         if (hud_changed) hud_bitmap.reset();
         const float room = hud::PopupTextRoom(width, scale);
         const bool drawing = popup_opacity > 0.0 || hud_opacity > 0.0;
-        if (!Render(raster, view, shown, scale, room, popup_opacity > 0.0, hud_opacity > 0.0)) {
+        if (!Render(raster, view, shown, scale, room, current.location_flag, popup_opacity > 0.0, hud_opacity > 0.0)) {
             popup_opacity = 0.0;
             hud_opacity = 0.0;
             fading = false;

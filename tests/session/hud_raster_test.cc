@@ -85,6 +85,53 @@ TEST_F(HudRasterTest, CapsThePopupTextToTheRoomGiven) {
     EXPECT_LT(narrow->width, wide->width);
 }
 
+TEST(CountryFlag, IsSplitFromAPlaceThatEndsInACode) {
+    const FlaggedPlace ashburn = SplitCountryFlag("Ashburn, US");
+    EXPECT_EQ(ashburn.name, "Ashburn");
+    EXPECT_EQ(ashburn.flag, "\xF0\x9F\x87\xBA\xF0\x9F\x87\xB8");
+    EXPECT_EQ(SplitCountryFlag("Washington, D.C., US").name, "Washington, D.C.");
+    const FlaggedPlace country = SplitCountryFlag("AZ");
+    EXPECT_EQ(country.name, "");
+    EXPECT_EQ(country.flag, "\xF0\x9F\x87\xA6\xF0\x9F\x87\xBF");
+    for (const char* place : {"Somewhere, Nowhere", "Ashburn", "Ashburn, us", "Ashburn, U5", ""}) {
+        EXPECT_EQ(SplitCountryFlag(place).name, place);
+        EXPECT_EQ(SplitCountryFlag(place).flag, "") << place;
+    }
+}
+
+TEST_F(HudRasterTest, KeepsTheCountryCodeWithoutAFlagFont) {
+    Raster raster({}, font_);
+    const auto code = raster.Popup("Ashburn, US", 1.0F, 1000.0F);
+    const auto flag = raster.Popup("Ashburn, US", 1.0F, 1000.0F, true);
+    ASSERT_TRUE(code && flag);
+    EXPECT_EQ(code->rgba, flag->rgba);
+}
+
+// NIGHTCAP_ROBLOX_FONTS is the client's content/fonts folder.
+TEST_F(HudRasterTest, DrawsTheFlagInPlaceOfTheCode) {
+    const char* const fonts = std::getenv("NIGHTCAP_ROBLOX_FONTS");
+    if (fonts == nullptr) GTEST_SKIP() << "NIGHTCAP_ROBLOX_FONTS is not set";
+    Raster raster(fonts, font_);
+    constexpr Color kRed{0xbc, 0x00, 0x2d, 1.0F}, kTwemojiRed{0xed, 0x1b, 0x2f, 1.0F};
+    const auto reds = [&](const Image& image) { return CountNear(image, kRed) + CountNear(image, kTwemojiRed); };
+    for (const float scale : {1.0F, 2.0F, 1.0F}) {
+        const auto plain = raster.Popup("Tokyo", scale, 1000.0F);
+        const auto code = raster.Popup("Tokyo, JP", scale, 1000.0F);
+        const auto flag = raster.Popup("Tokyo, JP", scale, 1000.0F, true);
+        const auto alone = raster.Popup("JP", scale, 1000.0F, true);
+        const auto cut = raster.Popup("Tokyo, JP", scale, 40.0F * scale, true);
+        ASSERT_TRUE(plain && code && flag && alone && cut);
+        EXPECT_EQ(reds(*code), 0U);
+        EXPECT_GT(reds(*flag), 10U);
+        EXPECT_GT(flag->width, plain->width);
+        EXPECT_LT(alone->width, flag->width);
+        EXPECT_EQ(cut->width, PopupWidth(40.0F * scale, scale));
+        EXPECT_EQ(reds(*cut), reds(*flag)) << "a cut name keeps its whole flag";
+        EXPECT_EQ(raster.Popup("Nowhere, QQ", scale, 1000.0F, true)->rgba,
+                  raster.Popup("Nowhere, QQ", scale, 1000.0F)->rgba);
+    }
+}
+
 TEST_F(HudRasterTest, DrawsTheHudAtScaleOneAndTwo) {
     Raster raster({}, font_);
     const std::optional<Image> one = raster.Hud({true, 60, true, 45, PingRating::kGood}, 1.0F);

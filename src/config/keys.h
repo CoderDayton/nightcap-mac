@@ -179,6 +179,7 @@ void Visit(S& s, F&& key) {
     key("input.system_cursor", "NIGHTCAP_SYSTEM_CURSOR", s.input.system_cursor, Flag{});
     key("input.controller_deadzone", "NIGHTCAP_CONTROLLER_DEADZONE", s.input.controller_deadzone, kControllerDeadzone);
     key("overlay.location", "NIGHTCAP_OVERLAY_LOCATION", s.overlay.location, Flag{});
+    key("overlay.location_flag", "NIGHTCAP_OVERLAY_LOCATION_FLAG", s.overlay.location_flag, Flag{});
     key("overlay.location_offset", "NIGHTCAP_OVERLAY_LOCATION_OFFSET", s.overlay.location_offset, kLocationOffset);
     key("overlay.fps", "NIGHTCAP_OVERLAY_FPS", s.overlay.fps, Flag{});
     key("overlay.ping", "NIGHTCAP_OVERLAY_PING", s.overlay.ping, Flag{});
@@ -381,6 +382,8 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"overlay.location", "false", false,
      "After joining, show where the server is. This downloads lists of Roblox\nservers and asks ipinfo.io "
      "about servers on neither (default: false)."},
+    {"overlay.location_flag", "false", false,
+     "Show the country's flag in that popup instead of its code (default: false)."},
     {"overlay.location_offset", "12", false, "Distance of that popup from the top, 0 to 200 pixels (default: 12)."},
     {"overlay.fps", "false", false, "Show the frame rate (default: false)."},
     {"overlay.ping", "false", false, "Show the ping (default: false)."},

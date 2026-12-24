@@ -354,6 +354,7 @@ TEST(SchemaTest, TheseSettingsApplyWithoutARestart) {
     }
     EXPECT_EQ(live, (std::set<std::string_view>{
                         "overlay.location",
+                        "overlay.location_flag",
                         "overlay.location_offset",
                         "overlay.fps",
                         "overlay.ping",

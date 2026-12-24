@@ -16,6 +16,7 @@ namespace nightcap::session::hud {
 namespace {
 
 constexpr const char* kBundledFont = "BuilderSans-Bold.otf";
+constexpr const char* kEmojiFont = "TwemojiMozilla.ttf";
 
 struct Point {
     float x = 0;
@@ -108,11 +109,25 @@ std::optional<std::filesystem::path> MatchFont(const std::string& pattern) {
     return found;
 }
 
+FlaggedPlace SplitCountryFlag(const std::string& place) {
+    const std::size_t comma = place.rfind(", ");
+    const std::string code = comma == std::string::npos ? place : place.substr(comma + 2);
+    if (code.size() != 2 || !std::ranges::all_of(code, [](char c) { return c >= 'A' && c <= 'Z'; })) return {place, {}};
+    FlaggedPlace split{comma == std::string::npos ? std::string() : place.substr(0, comma), {}};
+    // A flag is its code in regional indicator letters, which start at U+1F1E6.
+    for (const char letter : code) {
+        split.flag += "\xF0\x9F\x87";
+        split.flag += static_cast<char>(0xA6 + (letter - 'A'));
+    }
+    return split;
+}
+
 Raster::Raster(std::filesystem::path font_folder, std::optional<std::filesystem::path> font_file)
     : font_folder_(std::move(font_folder)), font_file_(std::move(font_file)) {}
 
 Raster::~Raster() {
     if (font_ != nullptr) TTF_CloseFont(font_);
+    if (emoji_font_ != nullptr) TTF_CloseFont(emoji_font_);
     if (ttf_) TTF_Quit();
 }
 
@@ -198,6 +213,44 @@ std::optional<Raster::Mask> Raster::Render(const std::string& text) {
     return mask;
 }
 
+std::optional<Image> Raster::Flag(const std::string& emoji, float scale) {
+    const float points = kFlagPoints * scale;
+    const bool sized = emoji_font_ != nullptr
+                           ? TTF_SetFontSize(emoji_font_, points)
+                           : (emoji_font_ = TTF_OpenFont((font_folder_ / kEmojiFont).c_str(), points)) != nullptr;
+    // Letters that make no flag stay two tiles, each as wide as a flag.
+    int whole = 0, letter = 0;
+    if (!sized || !TTF_GetStringSize(emoji_font_, emoji.c_str(), emoji.size(), &whole, nullptr) ||
+        !TTF_GetStringSize(emoji_font_, emoji.c_str(), emoji.size() / 2, &letter, nullptr) || whole * 2 > letter * 3) {
+        return std::nullopt;
+    }
+    SDL_Surface* drawn =
+        TTF_RenderText_Blended(emoji_font_, emoji.c_str(), emoji.size(), SDL_Color{255, 255, 255, 255});
+    if (drawn == nullptr) return std::nullopt;
+    SDL_Surface* rgba = SDL_ConvertSurface(drawn, SDL_PIXELFORMAT_RGBA32);
+    SDL_DestroySurface(drawn);
+    if (rgba == nullptr) return std::nullopt;
+    const auto row = [&](int y) {
+        return static_cast<const std::uint8_t*>(rgba->pixels) + std::ptrdiff_t{y} * rgba->pitch;
+    };
+    // Cut to what shows: the glyph's box is taller than the flag.
+    int left = rgba->w, top = rgba->h, right = 0, bottom = 0;
+    for (int y = 0; y < rgba->h; ++y) {
+        for (int x = 0; x < rgba->w; ++x) {
+            if (row(y)[x * 4 + 3] == 0) continue;
+            left = std::min(left, x), right = std::max(right, x + 1);
+            top = std::min(top, y), bottom = y + 1;
+        }
+    }
+    std::optional<Image> flag;
+    if (left < right) {
+        flag.emplace(static_cast<std::uint32_t>(right - left), static_cast<std::uint32_t>(bottom - top));
+        for (int y = top; y < bottom; ++y) flag->rgba.insert(flag->rgba.end(), row(y) + left * 4, row(y) + right * 4);
+    }
+    SDL_DestroySurface(rgba);
+    return flag;
+}
+
 const Raster::Mask* Raster::Glyph(char c) {
     if (const auto found = glyphs_.find(c); found != glyphs_.end()) return &found->second;
     std::optional<Mask> mask = Render(std::string(1, c));
@@ -271,16 +324,37 @@ void DrawMask(Image& image, const MaskT& mask, float left, float mid, Color colo
 
 }
 
-std::optional<Image> Raster::Popup(const std::string& place, float scale, float text_room) {
+namespace {
+
+void DrawImage(Image& image, const Image& drawn, float left, float mid) {
+    const auto x0 = static_cast<std::uint32_t>(std::lround(left));
+    const auto y0 =
+        static_cast<std::uint32_t>(std::max(std::lround(mid - static_cast<float>(drawn.height) / 2.0F), 0L));
+    for (std::uint32_t y = 0; y < drawn.height && y0 + y < image.height; ++y) {
+        for (std::uint32_t x = 0; x < drawn.width && x0 + x < image.width; ++x) {
+            const std::uint8_t* px = &drawn.rgba[(std::size_t{y} * drawn.width + x) * 4];
+            Blend(image, x0 + x, y0 + y, {px[0], px[1], px[2], 1.0F}, static_cast<float>(px[3]) / 255.0F);
+        }
+    }
+}
+
+}
+
+std::optional<Image> Raster::Popup(const std::string& place, float scale, float text_room, bool flag) {
     if (place.empty() || !Ready(scale)) return std::nullopt;
-    const std::optional<Mask> text = Render(place);
+    FlaggedPlace split = flag ? SplitCountryFlag(place) : FlaggedPlace{};
+    const std::optional<Image> drawn_flag = split.flag.empty() ? std::nullopt : Flag(split.flag, scale);
+    const std::optional<Mask> text = Render(drawn_flag ? split.name : place);
     if (!text) {
         Fail(std::string("cannot draw the place name: ") + SDL_GetError());
         return std::nullopt;
     }
-    const float text_px = std::min(static_cast<float>(text->width), text_room);
+    const float flag_px = drawn_flag ? static_cast<float>(drawn_flag->width) : 0.0F;
+    const float gap = drawn_flag && text->width > 0 ? kFlagGap * scale : 0.0F;
+    // A long name is cut, never the flag after it.
+    const float text_px = std::clamp(text_room - gap - flag_px, 0.0F, static_cast<float>(text->width));
     const std::uint32_t height = BubbleHeight(scale);
-    const std::uint32_t width = PopupWidth(text_px, scale);
+    const std::uint32_t width = PopupWidth(text_px + gap + flag_px, scale);
     Image image = Background(width, height, scale);
     const float mid = static_cast<float>(height) / 2.0F;
     const float pin_x = (kPopupLeft + kPinBox / 2.0F) * scale;
@@ -295,6 +369,7 @@ std::optional<Image> Raster::Popup(const std::string& place, float scale, float 
          });
     const float text_x = (kPopupLeft + kPinBox + kPinGap) * scale;
     DrawMask(image, *text, text_x, mid, kInk, static_cast<std::uint32_t>(std::lround(text_x + text_px)));
+    if (drawn_flag) DrawImage(image, *drawn_flag, text_x + text_px + gap, mid);
     return image;
 }
 

@@ -177,6 +177,7 @@ struct InputSettings {
 
 struct OverlaySettings {
     bool location = false;
+    bool location_flag = false;
     int location_offset = 12;
     bool fps = false;
     bool ping = false;
