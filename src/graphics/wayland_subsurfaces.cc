@@ -83,6 +83,19 @@ void Write(const Fills& fills, Fill& fill, const std::uint32_t* pixels, std::siz
     fill.missing.Clear();
 }
 
+// `from`'s picture at `to`'s size, its last column and row repeated over what is new.
+void Extend(const Fill& from, Fill& to) {
+    const int width = std::min(from.width, to.width), height = std::min(from.height, to.height);
+    const auto row = [](const Fill& fill, int y) {
+        return reinterpret_cast<std::uint32_t*>(fill.pixels + static_cast<std::size_t>(y) * fill.stride);
+    };
+    for (int y = 0; y < to.height; ++y) {
+        const std::uint32_t* const source = row(from, std::min(y, height - 1));
+        std::uint32_t* const end = std::copy_n(source, width, row(to, y));
+        std::fill_n(end, to.width - width, source[width - 1]);
+    }
+}
+
 }  // namespace
 
 struct WaylandSubsurfaces::Child {
@@ -215,7 +228,7 @@ struct WaylandSubsurfaces::Impl {
         std::unique_ptr<Fill> made = NewFill(width, height, layout);
         if (made == nullptr) return nullptr;
         // A compositor that never lets go, as for a covered window, must not grow the list.
-        if (held.size() == kMostFills) {
+        while (held.size() >= kMostFills) {
             DropFill(*held.front());
             held.erase(held.begin());
         }
@@ -410,9 +423,22 @@ void WaylandSubsurfaces::Refresh(bool wanted) {
     const SurfaceCommits::Hold hold = WindowSurfaceCommits().ForCommit();
     if (!hold.held()) return;  // Tried again on the next frame.
     if (!resized) return s.Commit(nullptr);
+    // The newest fill, kept out of `FreeFill`'s reach while it is copied.
+    std::unique_ptr<Fill> last;
+    if (!s.fills.empty()) {
+        last = std::move(s.fills.back());
+        s.fills.pop_back();
+    }
     Fill* const fill = s.FreeFill(s.fills, width, height, s.format);
+    if (fill != nullptr) {
+        if (last != nullptr) {
+            Extend(*last, *fill);
+        } else {
+            std::memset(fill->pixels, 0, fill->size);
+        }
+    }
+    if (last != nullptr) s.fills.insert(fill != nullptr ? s.fills.begin() : s.fills.end(), std::move(last));
     if (fill == nullptr) return;
-    std::memset(fill->pixels, 0, fill->size);
     fill->missing.Add({0, 0, width, height});
     s.blank = true;
     s.sized_width = width;

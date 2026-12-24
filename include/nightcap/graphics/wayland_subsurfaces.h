@@ -49,8 +49,8 @@ public:
     // SDL holds back an interactive resize until that surface's frame callback, so it must commit when asked.
     void Refresh(bool wanted = false);
     // Shows premultiplied ARGB pixels, rows `stride` bytes apart, on the window's own surface under the children; alpha
-    // counts unless `opaque`. Sized in the window's pixels; a later resize replaces them with the plain fill until the
-    // next paint. `damage` is what changed since the last paint that was shown.
+    // counts unless `opaque`. Sized in the window's pixels; a later resize cuts them off or repeats their edge until
+    // the next paint. `damage` is what changed since the last paint that was shown.
     PaintResult Paint(const std::uint32_t* pixels, int width, int height, std::size_t stride, const Damage& damage,
                       bool opaque);
     // The same on a child no Vulkan surface is made on, scaled to the size it was placed at.
