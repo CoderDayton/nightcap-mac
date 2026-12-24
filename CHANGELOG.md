@@ -16,6 +16,8 @@ This file lists Nightcap Mac's releases.
   rate.
 - **Off-center cursor in first person:** on Wayland, moving the mouse while closing the Esc menu could lock the cursor
   beside the center, further off at low frame rates. It now locks in the center.
+- **Shift Lock turning the camera:** on Wayland, turning on Shift Lock while moving the mouse could snap the camera in
+  a random direction. It now keeps facing the same way.
 - **Blurry, trailing characters with TAA:** with the camera still, a moving character was blended with its old poses.
   Those are now dropped, and hands and arms no longer leave faint outlines on the ground.
 - **Sharp moving characters:** SGSR 2, FSR 3.1 and TAA now follow the real movement of the characters around

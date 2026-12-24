@@ -20,6 +20,7 @@ public:
     }
     MouseSense Sense() override { return MouseSense{pointer, size}; }
     bool Hold(WindowPoint) override { return !hold_fails; }
+    bool Landing() const override { return landing; }
 
     const MouseOrder& last() const { return orders.back(); }
 
@@ -28,6 +29,7 @@ public:
     WindowSize size{800, 600};
     bool fail = false;
     bool hold_fails = false;
+    bool landing = false;
 };
 
 struct FakeClock {
