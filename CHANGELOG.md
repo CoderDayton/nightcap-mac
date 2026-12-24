@@ -6,6 +6,8 @@ This file lists Nightcap Mac's releases.
 
 ### Game
 
+- **Signing in on every start with the AppImage:** when your system language wasn't English, the sign-in was never
+  saved. It now is.
 - **Teleports with Close when leaving a game:** with the setting on, a teleport to another server or place closed
   Roblox. Now only leaving the game does.
 - **VRR frame rate limit:** a new VRR choice caps the game just under your screen's refresh rate, for adaptive sync. It

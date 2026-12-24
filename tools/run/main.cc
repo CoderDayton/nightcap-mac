@@ -13,6 +13,7 @@
 #include <atomic>
 #include <charconv>
 #include <chrono>
+#include <clocale>
 #include <thread>
 #include <cstdint>
 #include <cstdio>
@@ -1590,6 +1591,9 @@ std::optional<int> run_launch_options(const nightcap::runtime::ProcessEnvironmen
 }  // namespace
 
 int main(int argc, char** argv, char** envp) {
+    // A Mac program starts in "C". The AppImage's preloaded library has already switched to the user's locale,
+    // where the English dates of cookies don't parse and the sign-in is never saved.
+    std::setlocale(LC_ALL, "C");
     if (argc >= 2 && std::string_view(argv[1]) == nightcap::diagnostics::kSessionLogWriterFlag) {
         return nightcap::diagnostics::RunSessionLogWriter(argc, argv);
     }
