@@ -849,7 +849,7 @@ SDL_Window* SdlWindowOf(std::uint32_t window) {
 
 std::uint32_t GameWindowId() { return g_game_id.load(); }
 
-void RevealWindow(std::uint32_t id, bool visible) {
+void RevealWindow(std::uint32_t id, bool visible, bool without_frame) {
     const std::optional<TableEntry> entry = Lookup(id);
     if (!entry) return;
     if (!entry->game) {
@@ -875,7 +875,7 @@ void RevealWindow(std::uint32_t id, bool visible) {
         }
         return;
     }
-    if (AnyFramePresented()) ShowGame(*host, "on request");
+    if (without_frame || AnyFramePresented()) ShowGame(*host, "on request");
 }
 
 bool MakeFullscreen(std::uint32_t id, bool fullscreen) {

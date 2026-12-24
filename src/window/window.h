@@ -51,7 +51,8 @@ std::uint32_t OpenWindow(const WindowOptions& options);
 void CloseWindow(std::uint32_t window);
 SDL_Window* SdlWindowOf(std::uint32_t window);
 std::uint32_t GameWindowId();
-void RevealWindow(std::uint32_t window, bool visible);
+// The game window waits for its first Roblox frame unless shown `without_frame`.
+void RevealWindow(std::uint32_t window, bool visible, bool without_frame = false);
 bool MakeFullscreen(std::uint32_t window, bool fullscreen);
 
 bool DispatchEvents();

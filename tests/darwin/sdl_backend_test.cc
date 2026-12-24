@@ -112,6 +112,20 @@ TEST_F(SdlBackendTest, StudioGetsDroppedFilesTogether) {
     }
 }
 
+// Studio's first window can be a dialog, which presents no Roblox frame.
+TEST_F(SdlBackendTest, StudiosFirstWindowComesBackAfterItWasHidden) {
+    use_host_displays(true);
+    const auto hidden = [&] {
+        return (SDL_GetWindowFlags(SDL_GetWindowFromID(static_cast<SDL_WindowID>(window_))) & SDL_WINDOW_HIDDEN) != 0;
+    };
+    for (int opened = 0; opened < 2; ++opened) {
+        backend_->show(window_, true);
+        EXPECT_FALSE(hidden()) << "opened " << opened;
+        backend_->show(window_, false);
+        EXPECT_TRUE(hidden()) << "closed " << opened;
+    }
+}
+
 TEST_F(SdlBackendTest, ThePlayerIgnoresDroppedFiles) {
     PushDrop(SDL_EVENT_DROP_FILE, "/tmp/one.fbx");
     PushDrop(SDL_EVENT_DROP_COMPLETE, nullptr);

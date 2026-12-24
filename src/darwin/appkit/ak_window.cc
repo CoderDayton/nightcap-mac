@@ -196,7 +196,9 @@ public:
             SDL_GetWindowSize(w, &width, &height);
         }
     }
-    void show(int window, bool visible) override { window::host::RevealWindow(id_of(window), visible); }
+    void show(int window, bool visible) override {
+        window::host::RevealWindow(id_of(window), visible, host_displays());
+    }
     void raise(int window) override {
         if (SDL_Window* w = find(window)) SDL_RaiseWindow(w);
     }
