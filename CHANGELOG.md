@@ -2,7 +2,7 @@
 
 This file lists Nightcap Mac's releases.
 
-## 0.2.7 - unreleased
+## 0.2.7 - 2026-12-24
 
 ### Game
 
