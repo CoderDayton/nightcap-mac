@@ -42,6 +42,8 @@ inline constexpr float kPinHalfWidth = 5.0F;
 inline constexpr float kPinShoulder = 2.2F;
 inline constexpr float kPinTipDrop = 8.0F;
 inline constexpr float kPinHole = 2.2F;
+inline constexpr float kFlagPoints = 18.0F;
+inline constexpr float kFlagGap = 7.0F;
 
 inline constexpr float kHudPadding = 16.0F;
 inline constexpr float kHudGroupGap = 16.0F;
