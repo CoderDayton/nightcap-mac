@@ -209,7 +209,11 @@ void main() {
       const vec3 box_hi = mix(mean + spread, min(hi, mean + spread), moving);
       const vec3 h = ToYCoCg(past.rgb);
       vec3 kept = Clip(h, box_lo, box_hi);
-      kept = mix(kept, h, still * (1.0 - moving) * (1.0 - smoothstep(kFaint, 2.0 * kFaint, distance(h, kept))));
+      // Not where a character just left, whose edge would stay as a faint
+      // outline: beside movement the count stops at frames_moving.
+      const float settled =
+          HasOwnMotion(nearest_own) ? 1.0 : smoothstep(p.frames_moving, p.frames_moving + 2.0, past.a);
+      kept = mix(kept, h, settled * still * (1.0 - moving) * (1.0 - smoothstep(kFaint, 2.0 * kFaint, distance(h, kept))));
       frames = min(past.a * keep + 1.0, mix(p.frames_still, p.frames_moving, moving));
       // Weighted by 1 / (1 + luma), so one bright sample cannot flicker.
       const float w_now = (1.0 / frames) / (1.0 + current.x);

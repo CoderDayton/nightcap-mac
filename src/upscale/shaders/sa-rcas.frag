@@ -15,6 +15,9 @@ layout(location = 0) out vec4 color;
 
 const float kEpsilon = 1.0e-5;
 const float kLobeLimit = 0.1875;
+// How far in luma a pixel may pass its neighbours' range. A halo shows by its
+// size, so this holds hard edges and leaves faint texture alone.
+const float kOvershoot = 0.015;
 
 float Min3(vec3 v) { return min(v.r, min(v.g, v.b)); }
 float Max3(vec3 v) { return max(v.r, max(v.g, v.b)); }
@@ -87,13 +90,15 @@ void main() {
   const float chromaMix = 0.65 * smoothstep(0.015, 0.09, rgbRange)
       * (1.0 - smoothstep(0.25, 0.85,
           lRange / max(rgbRange, kEpsilon)));
-  const vec3 delta = mix(vec3(Luma(detail)), detail, chromaMix);
+  const float lumaDelta = Luma(detail);
+  const vec3 delta = mix(vec3(lumaDelta), detail, chromaMix);
 
   // Bound the actual RGB correction after mixing, with one shared
   // scale instead of independently clipping active channels.
   const vec3 room = mix(e, 1.0 - e, greaterThan(delta, vec3(0.0)));
   const vec3 limit = mix(vec3(1.0), room / max(abs(delta), vec3(kEpsilon)),
       notEqual(delta, vec3(0.0)));
-  const float scale = clamp(Min3(limit), 0.0, 1.0);
+  const float lumaRoom = (lumaDelta > 0.0 ? lMax - el : el - lMin) + kOvershoot;
+  const float scale = clamp(min(Min3(limit), lumaRoom / max(abs(lumaDelta), kEpsilon)), 0.0, 1.0);
   color = vec4(clamp(e + scale * delta, 0.0, 1.0), 1.0);
 }
