@@ -1210,6 +1210,10 @@ void release_object(const void* object) { release(as_object(object)); }
 void queue_async_f(const void* queue, void* context, void (*function)(void*)) {
     async_f(static_cast<Queue*>(const_cast<void*>(queue)), context, function);
 }
+void queue_after_f(const void* queue, std::chrono::milliseconds delay, void* context, void (*function)(void*)) {
+    after_f(dispatch_time(kTimeNow, std::chrono::nanoseconds(delay).count()),
+            static_cast<Queue*>(const_cast<void*>(queue)), context, function);
+}
 
 std::span<const std::byte> data_bytes(const void* data) {
     const auto* d = static_cast<const Data*>(data);

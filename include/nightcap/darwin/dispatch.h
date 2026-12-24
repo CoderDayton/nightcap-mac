@@ -33,6 +33,8 @@ void release_object(const void* object);
 
 // dispatch_async_f for host code; `queue` must be a live dispatch queue.
 void queue_async_f(const void* queue, void* context, void (*function)(void*));
+// dispatch_after_f, likewise.
+void queue_after_f(const void* queue, std::chrono::milliseconds delay, void* context, void (*function)(void*));
 
 const void* main_queue_object();
 

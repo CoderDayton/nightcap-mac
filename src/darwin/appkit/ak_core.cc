@@ -1208,8 +1208,8 @@ void window_set_background(Id self, Sel cmd, Id color) {
     set_o(self, cmd, color);
     if (host_displays() && solid_color(color) != before) {
         redraw_from_scratch(self);
-        // Studio's last step of a theme switch.
-        refresh_qt_widget_colors();
+        // Studio colors a new window before it shows. After that, only a theme switch changes the color.
+        if (S(self).visible) refresh_qt_widget_colors();
     }
     update_title_bar(self);
 }
