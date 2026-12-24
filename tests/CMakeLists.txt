@@ -336,12 +336,15 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
   add_test(NAME nightcap_run_hello COMMAND nightcap "${fixture_dir}/hello")
   set_tests_properties(nightcap_run_hello PROPERTIES
     PASS_REGULAR_EXPRESSION "\\[nightcap\\] version=.*hello from Mach-O, argc=1.*hello from Foundation, 42" WILL_FAIL FALSE
+    # Only one Nightcap runs at a time.
+    RESOURCE_LOCK nightcap_instance
     # Keeps the run off the user's real config and logs.
     ENVIRONMENT "XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/run_hello;NIGHTCAP_CONFIG_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_hello/config;NIGHTCAP_STATE_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_hello/state")
   add_library(locale_preload MODULE darwin/locale_preload.cc)
   add_test(NAME nightcap_starts_in_c_locale COMMAND nightcap "${fixture_dir}/hello")
   set_tests_properties(nightcap_starts_in_c_locale PROPERTIES
     PASS_REGULAR_EXPRESSION "locale=C\\.\n"
+    RESOURCE_LOCK nightcap_instance
     ENVIRONMENT "LD_PRELOAD=$<TARGET_FILE:locale_preload>;LC_ALL=C.UTF-8;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/run_locale;NIGHTCAP_CONFIG_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_locale/config;NIGHTCAP_STATE_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_locale/state")
   add_dependencies(darwin_test darwin_fixture_hello nightcap)
   nightcap_macho_fixture(darwin_fixture_handshake_probe
