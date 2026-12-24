@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 
@@ -214,7 +215,10 @@ std::optional<Raster::Mask> Raster::Render(const std::string& text) {
 }
 
 std::optional<Image> Raster::Flag(const std::string& emoji, float scale) {
-    const float points = kFlagPoints * scale;
+    // Drawn large, unhinted and averaged down: hinting moves the font's color layers apart, which leaves gaps between
+    // a flag's stripes.
+    constexpr int kOversample = 4;
+    const float points = kFlagPoints * scale * kOversample;
     const bool sized = emoji_font_ != nullptr
                            ? TTF_SetFontSize(emoji_font_, points)
                            : (emoji_font_ = TTF_OpenFont((font_folder_ / kEmojiFont).c_str(), points)) != nullptr;
@@ -224,6 +228,7 @@ std::optional<Image> Raster::Flag(const std::string& emoji, float scale) {
         !TTF_GetStringSize(emoji_font_, emoji.c_str(), emoji.size() / 2, &letter, nullptr) || whole * 2 > letter * 3) {
         return std::nullopt;
     }
+    TTF_SetFontHinting(emoji_font_, TTF_HINTING_NONE);
     SDL_Surface* drawn =
         TTF_RenderText_Blended(emoji_font_, emoji.c_str(), emoji.size(), SDL_Color{255, 255, 255, 255});
     if (drawn == nullptr) return std::nullopt;
@@ -244,8 +249,23 @@ std::optional<Image> Raster::Flag(const std::string& emoji, float scale) {
     }
     std::optional<Image> flag;
     if (left < right) {
-        flag.emplace(static_cast<std::uint32_t>(right - left), static_cast<std::uint32_t>(bottom - top));
-        for (int y = top; y < bottom; ++y) flag->rgba.insert(flag->rgba.end(), row(y) + left * 4, row(y) + right * 4);
+        const int width = (right - left + kOversample - 1) / kOversample;
+        const int height = (bottom - top + kOversample - 1) / kOversample;
+        flag.emplace(static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height));
+        for (int i = 0; i < width * height; ++i) {
+            const int x0 = left + i % width * kOversample, y0 = top + i / width * kOversample;
+            std::array<int, 4> sum{};
+            for (int y = y0; y < std::min(y0 + kOversample, bottom); ++y) {
+                for (int x = x0; x < std::min(x0 + kOversample, right); ++x) {
+                    for (std::size_t c = 0; c < 4; ++c) sum[c] += (row(y) + x * 4)[c];
+                }
+            }
+            // SDL_ttf's color glyphs come premultiplied.
+            for (std::size_t c = 0; c < 3; ++c) {
+                flag->rgba.push_back(static_cast<std::uint8_t>(sum[3] == 0 ? 0 : std::min(sum[c] * 255 / sum[3], 255)));
+            }
+            flag->rgba.push_back(static_cast<std::uint8_t>(sum[3] / (kOversample * kOversample)));
+        }
     }
     SDL_DestroySurface(rgba);
     return flag;

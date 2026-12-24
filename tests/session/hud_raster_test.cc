@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdlib>
 
 namespace nightcap::session::hud {
@@ -130,6 +131,46 @@ TEST_F(HudRasterTest, DrawsTheFlagInPlaceOfTheCode) {
         EXPECT_EQ(raster.Popup("Nowhere, QQ", scale, 1000.0F, true)->rgba,
                   raster.Popup("Nowhere, QQ", scale, 1000.0F)->rgba);
     }
+}
+
+TEST_F(HudRasterTest, AFlagHasNoGapsBetweenItsStripesOrDarkEdges) {
+    const char* const fonts = std::getenv("NIGHTCAP_ROBLOX_FONTS");
+    if (fonts == nullptr) GTEST_SKIP() << "NIGHTCAP_ROBLOX_FONTS is not set";
+    Raster raster(fonts, font_);
+    for (const char* country : {"DE", "NL", "PL"}) {
+        const auto striped = raster.Popup(country, 1.0F, 1000.0F, true);
+        ASSERT_TRUE(striped);
+        const std::uint32_t left = PopupWidth(0.0F, 1.0F) - static_cast<std::uint32_t>(kPopupRight);
+        const std::uint32_t x = left + (striped->width - PopupWidth(0.0F, 1.0F)) / 2;
+        std::vector<int> alpha;
+        for (std::uint32_t y = 0; y < striped->height; ++y) {
+            alpha.push_back(striped->rgba[(std::size_t{y} * striped->width + x) * 4 + 3]);
+        }
+        const auto solid = [](int a) { return a >= 250; };
+        const auto first = std::ranges::find_if(alpha, solid);
+        const auto last = std::find_if(alpha.rbegin(), alpha.rend(), solid).base();
+        ASSERT_LT(first, last) << country;
+        EXPECT_GE(*std::min_element(first, last), 245) << country;
+    }
+
+    // Japan's flag is all bright red or white, so its half-covered edge is as bright as its cover.
+    int edges = 0;
+    for (const float scale : {1.0F, 1.25F, 1.5F, 2.0F}) {
+        const auto japan = raster.Popup("JP", scale, 1000.0F, true);
+        ASSERT_TRUE(japan);
+        const auto inset = static_cast<std::uint32_t>(8.0F * scale), left = static_cast<std::uint32_t>(38.0F * scale);
+        for (std::uint32_t y = inset; y < japan->height - inset; ++y) {
+            for (std::uint32_t x = left; x < japan->width - 2 * inset; ++x) {
+                const std::uint8_t* px = &japan->rgba[(std::size_t{y} * japan->width + x) * 4];
+                const float whole = static_cast<float>(px[3]) / 255.0F;
+                const float cover = (whole - kPanel.a) / (1.0F - kPanel.a);
+                if (cover < 0.3F || cover > 0.7F) continue;
+                ++edges;
+                EXPECT_GT(static_cast<float>(px[0]), 0xee * cover * 0.9F / whole) << scale << ": " << x << "," << y;
+            }
+        }
+    }
+    EXPECT_GT(edges, 0);
 }
 
 TEST_F(HudRasterTest, DrawsTheHudAtScaleOneAndTwo) {
