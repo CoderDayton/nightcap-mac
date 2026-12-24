@@ -56,6 +56,7 @@ TEST(RobloxDataPathsTest, NamesTheDataRootAndLock) {
     const Paths paths = Paths::FromEnvironment(MapEnvironment({{"HOME", "/home/u"}, {"NIGHTCAP_STATE_ROOT", "/s"}}));
     EXPECT_EQ(RobloxDataRoot(paths), "/home/u/Library/Roblox");
     EXPECT_EQ(RobloxDataLockPath(paths), "/s/in-use.lock");
+    EXPECT_EQ(RobloxTemporaryRoot(paths), "/home/u/.cache/nightcap/tmp");
 }
 
 TEST_F(RobloxCacheTest, CountsOnlyTheCache) { EXPECT_EQ(RobloxCacheBytes(root()), 210u); }
@@ -108,6 +109,18 @@ TEST_F(RobloxCacheTest, LinkedStorageIsNotCleared) {
     EXPECT_NE(cleared.error().message.find("is a link, so it was not cleared"), std::string::npos);
     EXPECT_TRUE(fs::exists(outside() / "keep"));
     EXPECT_TRUE(fs::exists(root() / "ContentProvider_x"));
+}
+
+TEST_F(RobloxCacheTest, OnlyEmptyContentProvidersAreRemoved) {
+    fs::create_directory(root() / "ContentProvider_1");
+    fs::create_directory(root() / "empty");
+    const RobloxDataLock held = lock();
+    RemoveEmptyContentProviders(held, root());
+    EXPECT_FALSE(fs::exists(root() / "ContentProvider_1"));
+    EXPECT_TRUE(fs::exists(root() / "ContentProvider_x/c"));
+    EXPECT_TRUE(fs::is_symlink(root() / "ContentProvider_link"));
+    EXPECT_TRUE(fs::exists(root() / "empty"));
+    RemoveEmptyContentProviders(held, dir_.path() / "absent");
 }
 
 TEST_F(RobloxCacheTest, LockIsExclusive) {

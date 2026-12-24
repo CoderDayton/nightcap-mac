@@ -1120,6 +1120,18 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
         {}};
 }
 
+void use_roblox_temporary_directory(const nightcap::runtime::Paths& paths, const Session* session) {
+    const std::filesystem::path directory = nightcap::runtime::RobloxTemporaryRoot(paths);
+    if (const auto made = nightcap::runtime::EnsurePrivateDirectory(directory); !made) {
+        std::fprintf(stderr, "[nightcap] Roblox keeps its downloads in /tmp: %s\n", made.error().message.c_str());
+        return;
+    }
+    if (session != nullptr) {
+        nightcap::runtime::RemoveEmptyContentProviders(session->data_lock, directory / "Roblox");
+    }
+    nightcap::darwin::set_temporary_directory(directory);
+}
+
 // The files "System cursor" stands in for; call after every overlay so each is read as the client will read it.
 void know_stock_cursors(const std::filesystem::path& bundle) {
     const std::filesystem::path resources = bundle / "Contents/Resources";
@@ -1748,6 +1760,7 @@ int main(int argc, char** argv, char** envp) {
         nightcap::darwin::set_mach_session(dir->path(), child);
     }
 
+    use_roblox_temporary_directory(paths, session ? &*session : nullptr);
     options.unbound_data = [](std::string_view symbol) { return nightcap::darwin::missing_class_address(symbol); };
     nightcap::darwin::attach_thread();
     nightcap::darwin::AudioDevices audio;

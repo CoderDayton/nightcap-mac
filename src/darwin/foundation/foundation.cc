@@ -13,6 +13,7 @@
 
 #include "fnd_string.h"
 #include "fnd_url.h"
+#include "nightcap/darwin/libsystem.h"
 #include "registry.h"
 
 namespace nightcap::darwin::ak {
@@ -66,7 +67,9 @@ Id ns_home_directory() {
     const char* home = std::getenv("HOME");
     return string_utf8(home != nullptr ? home : "/");
 }
-Id ns_temporary_directory() { return string_utf8("/tmp/"); }
+Id ns_temporary_directory() {
+    return string_utf8(temporary_directory().empty() ? std::string("/tmp/") : temporary_directory());
+}
 Rect ns_inset_rect(Rect r, double dx, double dy) { return {r.x + dx, r.y + dy, r.width - 2 * dx, r.height - 2 * dy}; }
 bool ns_point_in_rect(Point p, Rect r) {
     return p.x >= r.x && p.y >= r.y && p.x < r.x + r.width && p.y < r.y + r.height;

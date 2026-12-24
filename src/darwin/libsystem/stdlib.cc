@@ -12,6 +12,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <string>
 
 #include "errno.h"
 #include "nightcap/darwin/libsystem.h"
@@ -70,6 +72,13 @@ std::size_t malloc_good_size(std::size_t size) { return size <= 16 ? 16 : (size 
 
 char*** ns_get_environ() { return &environ; }
 
+std::string g_temporary_directory;
+
+char* client_getenv(const char* name) {
+    if (!g_temporary_directory.empty() && std::strcmp(name, "TMPDIR") == 0) return g_temporary_directory.data();
+    return std::getenv(name);
+}
+
 ExitObserver g_exit_observer = nullptr;
 
 void observe_exit(int status) {
@@ -90,6 +99,11 @@ void observe_exit(int status) {
 
 void set_exit_observer(ExitObserver observer) { g_exit_observer = observer; }
 
+void set_temporary_directory(const std::filesystem::path& directory) {
+    g_temporary_directory = directory.empty() ? std::string() : (directory / "").string();
+}
+const std::string& temporary_directory() { return g_temporary_directory; }
+
 void register_stdlib(loader::HostLibrary& library) {
     define(library, "_realloc", &realloc);
     define(library, "_reallocf", &reallocf);
@@ -104,6 +118,7 @@ void register_stdlib(loader::HostLibrary& library) {
 
     define(library, "_environ", &environ);
     define(library, "__NSGetEnviron", &ns_get_environ);
+    define(library, "_getenv", &client_getenv);
 
     define(library, "___cxa_atexit", &::__cxa_atexit);
     define(library, "_exit", &client_exit);

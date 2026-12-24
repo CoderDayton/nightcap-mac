@@ -16,6 +16,8 @@ This file lists Nightcap Mac's releases.
   rate.
 - **Lower input delay under a frame rate cap:** after a slow frame, every later frame waited longer before it was shown.
   The wait now goes away again.
+- **Roblox's downloads are kept on disk:** they went to `/tmp`, which often takes up memory and is emptied on a reboot.
+  They're now in `~/.cache/nightcap/tmp`, and Clear Roblox cache clears them too.
 - **Off-center cursor in first person:** on Wayland, moving the mouse while closing the Esc menu could lock the cursor
   beside the center, further off at low frame rates. It now locks in the center.
 - **Blurry, trailing characters with TAA:** with the camera still, a moving character was blended with its old poses.

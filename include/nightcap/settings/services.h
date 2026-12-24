@@ -23,6 +23,7 @@ namespace nightcap::settings {
 
 struct CachePaths {
     std::filesystem::path roblox_data;
+    std::filesystem::path roblox_temporary;
     std::filesystem::path lock_file;
 };
 
