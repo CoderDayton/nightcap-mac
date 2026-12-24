@@ -33,7 +33,8 @@ void SettingsApp::Raise(const QString& activation_token, const QString& page) {
     if (window_ == nullptr) return;
     if (!page.isEmpty()) {
         // Main.qml's show() keeps the unsaved-FFlags guard; "" is the settings page last open.
-        const QString view = page == QStringLiteral("home") ? page : QString();
+        const bool own_view = page == QStringLiteral("home") || page == QStringLiteral("servers");
+        const QString view = own_view ? page : QString();
         QMetaObject::invokeMethod(window_, "show", Q_ARG(QString, view));
     }
     if (!window_->isVisible()) window_->show();

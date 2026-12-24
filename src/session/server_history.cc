@@ -236,12 +236,15 @@ bool StripPrefix(std::string_view& text, std::string_view prefix) {
 
 std::optional<std::string> JoinLink(std::string_view typed) {
     std::string_view text = Trim(typed);
+    const bool join_page = StripPrefix(text, kJoinPage) && StripPrefix(text, "#");
     // A web page's #!/about or #!/game-instances is not part of the game's link.
     text = text.substr(0, text.find('#'));
     if (const std::int64_t place = PlaceNumber(text)) return RejoinLink({.place_id = place});
     PastServer server{.public_server = true};
     std::string_view query;
-    if (StripPrefix(text, "roblox://")) {
+    if (join_page) {
+        query = text;
+    } else if (StripPrefix(text, "roblox://")) {
         StripPrefix(text, "experiences/start?");
         query = text;
     } else {
@@ -327,6 +330,16 @@ Result<std::string> ResolveServerShare(std::string_view code, const PostSignedIn
 
 bool CanRejoin(const PastServer& server) {
     return !server.link_code.empty() || !server.access_code.empty() || (server.public_server && !server.job_id.empty());
+}
+
+std::string InviteLink(const PastServer& server) {
+    if (server.place_id <= 0 || Reserved(server)) return {};
+    const std::string place = std::to_string(server.place_id);
+    if (!server.link_code.empty()) {
+        return "https://www.roblox.com/games/" + place + "?privateServerLinkCode=" + server.link_code;
+    }
+    if (!server.public_server || !server.access_code.empty() || server.job_id.empty()) return {};
+    return std::string(kJoinPage) + "#placeId=" + place + "&gameInstanceId=" + server.job_id;
 }
 
 fs::path PlayTimeFile(const fs::path& state_root) { return state_root / "play_time.json"; }

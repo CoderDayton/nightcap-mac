@@ -69,7 +69,7 @@ TEST(DiscordBuildActivity, PlayingShowsNameTimerAndPublicButton) {
     EXPECT_EQ(a.small_image, "roblox_small");
     EXPECT_EQ(a.small_text, "Roblox");
     EXPECT_EQ(a.button_label, "Join Server");
-    EXPECT_EQ(a.button_url, "https://www.roblox.com/games/start?placeId=5&gameInstanceId=job");
+    EXPECT_EQ(a.button_url, "https://coderdayton.github.io/nightcap/join.html#placeId=5&gameInstanceId=job");
 }
 
 TEST(DiscordBuildActivity, JoiningWithNameShowsPlaceButNoTimerOrButton) {
@@ -88,7 +88,7 @@ TEST(DiscordBuildActivity, PrivateServerButtonFollowsPublicServersOnly) {
     EXPECT_EQ(a.button_label, "");
     settings.public_servers_only = false;
     a = build_activity(settings, Phase::kPlaying, &launch, FullPlace(), 1000);
-    EXPECT_EQ(a.button_url, "https://www.roblox.com/games/start?placeId=5&gameInstanceId=job");
+    EXPECT_EQ(a.button_url, "https://coderdayton.github.io/nightcap/join.html#placeId=5&gameInstanceId=job");
     EXPECT_EQ(a.button_label, "Join Server");
 }
 
@@ -291,13 +291,14 @@ TEST(DiscordGameStatus, ImagesUseLookedUpUrlsAndFallBackWhileMissing) {
 }
 
 TEST(DiscordJoinUrl, WithAndWithoutServerId) {
-    EXPECT_EQ(join_url({5, "", false}), "https://www.roblox.com/games/start?placeId=5");
-    EXPECT_EQ(join_url({5, "abc-1._~", false}), "https://www.roblox.com/games/start?placeId=5&gameInstanceId=abc-1._~");
+    EXPECT_EQ(join_url({5, "", false}), "https://coderdayton.github.io/nightcap/join.html#placeId=5");
+    EXPECT_EQ(join_url({5, "abc-1._~", false}),
+              "https://coderdayton.github.io/nightcap/join.html#placeId=5&gameInstanceId=abc-1._~");
 }
 
 TEST(DiscordJoinUrl, PercentEncodesWithUppercaseHex) {
     EXPECT_EQ(join_url({5, "a b/\xC3\xA9", false}),
-              "https://www.roblox.com/games/start?placeId=5&gameInstanceId=a%20b%2F%C3%A9");
+              "https://coderdayton.github.io/nightcap/join.html#placeId=5&gameInstanceId=a%20b%2F%C3%A9");
 }
 
 TEST(DiscordJoinUrl, InvalidTargetsGiveEmpty) {
@@ -598,7 +599,8 @@ TEST(DiscordPresence, PlayingSendsLookedUpPlaceWithoutUnknownFirst) {
     EXPECT_EQ(activity["state"], "by Maker");
     EXPECT_TRUE(activity["timestamps"].contains("start"));
     EXPECT_EQ(activity["assets"]["large_image"], "https://tr.rbxcdn.com/icon.png");
-    EXPECT_EQ(activity["buttons"][0]["url"], "https://www.roblox.com/games/start?placeId=42&gameInstanceId=job-1");
+    EXPECT_EQ(activity["buttons"][0]["url"],
+              "https://coderdayton.github.io/nightcap/join.html#placeId=42&gameInstanceId=job-1");
     EXPECT_EQ(looked_up.load(), 42);
     EXPECT_EQ(lookups.load(), 1);
     EXPECT_EQ(command->dump().find("Unknown experience"), std::string::npos);

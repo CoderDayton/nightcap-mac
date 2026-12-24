@@ -118,6 +118,45 @@ TEST(ServerListTest, RejoinLinksRepeatWhatTheJoinUsed) {
     EXPECT_TRUE(CanRejoin(Server(42, kJob)));
 }
 
+TEST(ServerListTest, InviteLinksNeverCarryAnAccessCode) {
+    EXPECT_EQ(InviteLink(Server(42, kJob)),
+              std::string("https://coderdayton.github.io/nightcap/join.html#placeId=42&gameInstanceId=") + kJob);
+    EXPECT_EQ(InviteLink(Server(42, "")), "") << "no server to name";
+
+    PastServer closed = Server(42, kJob, 1, false);
+    EXPECT_EQ(InviteLink(closed), "");
+    closed.access_code = "9a1f";
+    for (const char* type : {"private", "reserved", "teleport-reserved", ""}) {
+        for (const bool is_public : {false, true}) {
+            closed.join_type = type;
+            closed.public_server = is_public;
+            EXPECT_EQ(InviteLink(closed), "") << type;
+        }
+    }
+    closed.join_type = "private";
+    closed.link_code = "0123";
+    EXPECT_EQ(InviteLink(closed), "https://www.roblox.com/games/42?privateServerLinkCode=0123");
+    closed.join_type = "reserved";
+    EXPECT_EQ(InviteLink(closed), "");
+}
+
+TEST(ServerListTest, APastedInviteLinkJoinsLikeRejoin) {
+    const PastServer open = Server(42, kJob);
+    EXPECT_EQ(JoinLink(InviteLink(open)), RejoinLink(open));
+    PastServer closed = Server(42, kJob, 1, false);
+    closed.join_type = "private";
+    closed.access_code = "9a1f";
+    closed.link_code = "0123";
+    EXPECT_EQ(JoinLink(InviteLink(closed)), RejoinLink(closed));
+
+    const std::string page(kJoinPage);
+    EXPECT_EQ(JoinLink(page + "#placeId=42"), "roblox://experiences/start?placeId=42");
+    EXPECT_FALSE(JoinLink(page));
+    EXPECT_FALSE(JoinLink(page + "#gameInstanceId=" + kJob));
+    EXPECT_FALSE(JoinLink(page + "#placeId=42&gameInstanceId=a%26b"));
+    EXPECT_FALSE(JoinLink("https://evil.example/nightcap/join.html#placeId=42"));
+}
+
 TEST(ServerListTest, JoinLinksComeFromAnIdOrARobloxLink) {
     const std::string start = "roblox://experiences/start?placeId=";
     EXPECT_EQ(JoinLink(" 920587237 "), start + "920587237");

@@ -79,6 +79,8 @@ public:
     Q_INVOKABLE void load();
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void rejoin(int row);
+    // The last server's link for friends, read from the history file; empty when it has none, never an older server's.
+    QString lastInviteLink() const;
     // A place id or a roblox.com / roblox:// link; false when it is neither. A share link joins once resolved.
     Q_INVOKABLE bool join(const QString& typed);
     Q_INVOKABLE void remove(int row);

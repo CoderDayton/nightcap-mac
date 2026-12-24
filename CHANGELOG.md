@@ -28,6 +28,9 @@ This file lists Nightcap Mac's releases.
 
 ### Launcher
 
+- **Copy server links:** each server on the Servers page has a button that copies a link friends can join with, and the
+  tray menu has Copy last server link. The join box opens these links too.
+- **Discord's join button:** it opened the game on any server. It now opens the one you're on.
 - **Rejoining a server that shut down:** Rejoin now joins another one of the game.
 - **No more open and closed labels:** player counts and Remove closed servers are gone too.
 - **Open log folder crashing the file manager:** on desktops whose portal starts without a display, folders and links

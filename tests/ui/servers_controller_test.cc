@@ -125,6 +125,28 @@ TEST_F(ServersControllerTest, HomeListsOnlyServersItCanJoin) {
     EXPECT_EQ(servers->recent()->value(0, "row").toInt(), 1);
 }
 
+TEST_F(ServersControllerTest, TheLastInviteLinkIsNeverAnOlderServers) {
+    Seed();
+    auto servers = Controller();
+    EXPECT_EQ(servers->lastInviteLink(), "");
+    servers->load();
+    ASSERT_TRUE(QTest::qWaitFor([&] { return servers->list()->count() == 3; }, 5000));
+    // The newest is private with no link code; the public one before it has a link of its own.
+    EXPECT_EQ(servers->lastInviteLink(), "");
+    EXPECT_EQ(servers->list()->value(0, "inviteLink").toString(), "");
+    const QString open = servers->list()->value(1, "inviteLink").toString();
+    EXPECT_TRUE(open.endsWith(QString("#placeId=7&gameInstanceId=") + kOpen)) << open.toStdString();
+
+    // The game joined another server since.
+    ASSERT_TRUE(session::UpdateServerHistory(history_, [](session::ServerList& list) {
+        AddServer(list, {.place_id = 8, .job_id = "dd", .public_server = true, .last_played = 4}, 20);
+    }));
+    EXPECT_TRUE(servers->lastInviteLink().endsWith("#placeId=8&gameInstanceId=dd")) << "before the list reloads";
+    servers->load();
+    ASSERT_TRUE(QTest::qWaitFor([&] { return servers->list()->count() == 4; }, 5000));
+    EXPECT_TRUE(servers->lastInviteLink().endsWith("#placeId=8&gameInstanceId=dd"));
+}
+
 TEST_F(ServersControllerTest, PlaceIconsAreFetchedOnceShrunkAndSharedByBothLists) {
     Seed();
     const fs::path icons = root_ / "thumbnails";

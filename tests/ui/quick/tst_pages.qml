@@ -827,6 +827,22 @@ TestCase {
         verify(details.text.indexOf("City 15") >= 0, details.text)
     }
 
+    function test_servers_copies_a_link_to_the_server() {
+        window.show("servers")
+        harness.settle()
+        const servers = findChild(window.contentItem, "servers")
+        tryCompare(harness.backend.servers.list, "count", 15, 5000)
+        const button = findChild(servers, "copyServerLink")
+        verify(button !== null && button.visible, "a public server has a copy button")
+        mouseClick(button)
+        compare(harness.backend.status, "Copied the server link")
+        const field = findChild(servers, "joinGame")
+        field.text = ""
+        field.paste()
+        compare(field.text, "https://coderdayton.github.io/nightcap/join.html#placeId=15&gameInstanceId=0000-15")
+        field.text = ""
+    }
+
     function test_servers_pages_through_the_history() {
         window.show("servers")
         harness.settle()
