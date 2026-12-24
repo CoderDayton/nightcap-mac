@@ -2,14 +2,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Menus, cells and the smaller AppKit classes Qt's Cocoa plugin and style use.
-// Menus keep a real item tree, since Qt builds and walks them; nothing is drawn.
+// Menus keep a real item tree, since Qt builds and walks them; only scroll bars are drawn.
 // Everything rests on the lenient base, so a selector not listed here logs and
 // returns nil. Methods that return a double are listed explicitly, because the
 // fallback answers as if every unknown method returned an integer.
 
+#include <algorithm>
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <numbers>
 #include <string>
 
 #include "ak.h"
@@ -268,12 +270,76 @@ void popup_select(Id self, Sel, Id item) {
     popup_select_index(self, nullptr, msg<std::int64_t>(popup_menu(self, nullptr), "indexOfItem:", item));
 }
 
+Id g_current_context = nullptr;
+
 // Legacy (always shown) scrollers, at macOS's widths for each control size.
 double scroller_width_for(Class, Sel, std::uint64_t control_size, std::int64_t) {
     return control_size == 0 ? 15.0 : 11.0;
 }
 double scroller_width(Class, Sel) { return 15.0; }
 std::int64_t scroller_style(Class, Sel) { return 0; }
+// A scroller keeps the direction of the frame it was made with, as on macOS.
+Id scroller_init(Id self, Sel cmd, Rect frame) {
+    static const Imp view_init = objc::find_imp(objc::class_named("NSView"), objc::sel_register("initWithFrame:"));
+    self = reinterpret_cast<Id (*)(Id, Sel, Rect)>(view_init)(self, cmd, frame);
+    if (self == nullptr) return nullptr;
+    set_number_prop(self, "scrollsAcross", frame.size.width > frame.size.height);
+    set_number_prop(self, "enabled", 1);
+    return self;
+}
+float scroller_value(Id self, Sel) { return static_cast<float>(number_prop(self, "doubleValue")); }
+void scroller_set_value(Id self, Sel, float value) { set_number_prop(self, "doubleValue", value); }
+
+enum ScrollerPart : std::uint64_t { kDecrementPage = 1, kKnob = 2, kIncrementPage = 3, kKnobSlot = 6 };
+
+Rect scroller_part(Id self, Sel, std::uint64_t part) {
+    constexpr double kShortestKnob = 20;
+    const Rect slot = msg<Rect>(self, "bounds");
+    const bool across = number_prop(self, "scrollsAcross") != 0;
+    const double length = across ? slot.size.width : slot.size.height;
+    const double knob = std::clamp(length * std::clamp(number_prop(self, "knobProportion"), 0.0, 1.0),
+                                   std::min(kShortestKnob, length), length);
+    const double start = (length - knob) * std::clamp(number_prop(self, "doubleValue"), 0.0, 1.0);
+    const auto span = [&](double from, double size) {
+        return across ? rect_of(slot.origin.x + from, slot.origin.y, size, slot.size.height)
+                      : rect_of(slot.origin.x, slot.origin.y + from, slot.size.width, size);
+    };
+    switch (part) {
+    case kDecrementPage: return span(0, start);
+    case kKnob: return span(start, knob);
+    case kIncrementPage: return span(start + knob, length - start - knob);
+    case kKnobSlot: return slot;
+    default: return {};
+    }
+}
+
+// Translucent greys, which show on light and dark backgrounds alike.
+void scroller_fill(const cg::PathData& shape, double alpha) {
+    if (g_current_context == nullptr) return;
+    cg::fill_shape(object_prop(g_current_context, "CGContext"), shape, {0.5, 0.5, 0.5, alpha});
+}
+void scroller_draw_slot(Id, Sel, Rect slot, signed char) {
+    cg::PathData shape;
+    shape.rect(slot);
+    scroller_fill(shape, 0.12);
+}
+void scroller_draw_knob(Id self, Sel) {
+    if (number_prop(self, "knobProportion") >= 1) return;  // nothing to scroll
+    constexpr double kMargin = 3, kPi = std::numbers::pi;
+    const Rect part = scroller_part(self, nullptr, kKnob);
+    const double x0 = part.origin.x + kMargin, y0 = part.origin.y + kMargin;
+    const double x1 = part.origin.x + part.size.width - kMargin, y1 = part.origin.y + part.size.height - kMargin;
+    if (x1 <= x0 || y1 <= y0) return;
+    const double r = std::min(x1 - x0, y1 - y0) / 2;
+    cg::PathData shape;
+    shape.move({x0, y0 + r});
+    shape.arc({x0 + r, y0 + r}, r, kPi, 1.5 * kPi, false);
+    shape.arc({x1 - r, y0 + r}, r, 1.5 * kPi, 2 * kPi, false);
+    shape.arc({x1 - r, y1 - r}, r, 0, 0.5 * kPi, false);
+    shape.arc({x0 + r, y1 - r}, r, 0.5 * kPi, kPi, false);
+    shape.close();
+    scroller_fill(shape, 0.6);
+}
 
 // Thick, thin and pane-splitter dividers, as on macOS.
 double split_divider(Id self, Sel) {
@@ -318,7 +384,6 @@ Id space_init_cg(Id self, Sel, Id cg_space) {
 }
 
 // NSGraphicsContext: wraps a CGContext; drawing state calls do nothing.
-Id g_current_context = nullptr;
 Id context_current(Class, Sel) { return g_current_context; }
 void context_set_current(Class, Sel, Id context) {
     if (context != nullptr) objc::retain(context);
@@ -552,7 +617,13 @@ void define_menus() {
     Builder scroller("NSScroller", control);
     scroller.cmethod("scrollerWidthForControlSize:scrollerStyle:", scroller_width_for)
         .cmethod("scrollerWidth", scroller_width)
-        .cmethod("preferredScrollerStyle", scroller_style);
+        .cmethod("preferredScrollerStyle", scroller_style)
+        .method("initWithFrame:", scroller_init)
+        .method("floatValue", scroller_value)
+        .method("setFloatValue:", scroller_set_value)
+        .method("rectForPart:", scroller_part)
+        .method("drawKnobSlotInRect:highlight:", scroller_draw_slot)
+        .method("drawKnob", scroller_draw_knob);
     define_props(scroller, {{"knobProportion", 'd'},
                             {"scrollerStyle", 'i'},
                             {"knobStyle", 'i'},

@@ -906,6 +906,60 @@ int probe_open_zoom_window(void) {
 }
 int probe_zoom_window_is_zoomed(void) { return [g_zoom_window isZoomed] ? 1 : 0; }
 
+@interface NSScroller : NSView
+- (void)setFloatValue:(float)value;
+- (float)floatValue;
+- (void)setKnobProportion:(double)proportion;
+- (NSRect)rectForPart:(NSUInteger)part;
+- (void)drawKnobSlotInRect:(NSRect)rect highlight:(BOOL)highlight;
+- (void)drawKnob;
+@end
+@interface NSGraphicsContext : NSObject
++ (void)setCurrentContext:(id)context;
++ (id)graphicsContextWithCGContext:(id)context flipped:(BOOL)flipped;
+@end
+extern id CGColorSpaceCreateWithName(id name);
+extern const id kCGColorSpaceSRGB;
+extern id CGBitmapContextCreate(void* data, NSUInteger width, NSUInteger height, NSUInteger bits, NSUInteger row,
+                                id space, unsigned info);
+
+static int same_rect(NSRect r, double x, double y, double w, double h) {
+    return r.origin.x == x && r.origin.y == y && r.size.width == w && r.size.height == h;
+}
+// Sets a scroll bar up as Qt's Mac style does: made at a stock size, then given its frame, value and proportion.
+static NSScroller* make_scroller(NSRect stock, NSRect frame) {
+    NSScroller* bar = [[NSScroller alloc] initWithFrame:stock];
+    [bar setFrame:frame];
+    [bar setFloatValue:0.5f];
+    [bar setKnobProportion:0.25];
+    return bar;
+}
+int probe_scroller_parts(void) {
+    NSScroller* down = make_scroller((NSRect){{0, 0}, {20, 200}}, (NSRect){{0, 0}, {15, 400}});
+    NSScroller* across = make_scroller((NSRect){{0, 0}, {200, 20}}, (NSRect){{0, 0}, {400, 15}});
+    int ok = [down floatValue] == 0.5f;
+    ok += 2 * same_rect([down rectForPart:2], 0, 150, 15, 100);
+    ok += 4 * same_rect([down rectForPart:1], 0, 0, 15, 150);
+    ok += 8 * same_rect([down rectForPart:3], 0, 250, 15, 150);
+    ok += 16 * same_rect([down rectForPart:6], 0, 0, 15, 400);
+    ok += 32 * same_rect([across rectForPart:2], 150, 0, 100, 15);
+    [down setKnobProportion:0.001];
+    ok += 64 * same_rect([down rectForPart:2], 0, 190, 15, 20);
+    return ok;
+}
+// Alpha of the knob's middle, then of the bare track, in one number.
+int probe_scroller_drawing(void) {
+    static unsigned pixels[15 * 400];
+    id space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    id context = CGBitmapContextCreate(pixels, 15, 400, 8, 15 * 4, space, 2 | (2 << 12));
+    [NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithCGContext:context flipped:0]];
+    NSScroller* bar = make_scroller((NSRect){{0, 0}, {20, 200}}, (NSRect){{0, 0}, {15, 400}});
+    [bar drawKnobSlotInRect:[bar rectForPart:6] highlight:0];
+    [bar drawKnob];
+    [NSGraphicsContext setCurrentContext:nil];
+    return (int)(pixels[15 * 200 + 7] >> 24) * 1000 + (int)(pixels[15 * 20 + 7] >> 24);
+}
+
 @interface NSWindow (Zoom)
 - (void)zoom:(id)sender;
 @end

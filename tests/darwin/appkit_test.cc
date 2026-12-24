@@ -472,6 +472,12 @@ TEST_F(DarwinAppKit, StudioReportsWindowSystemMaximize) {
     use_host_displays(false);
     EXPECT_EQ(zoomed, 1);
 }
+TEST_F(DarwinAppKit, ScrollersPlaceTheirKnob) { EXPECT_EQ(call("_probe_scroller_parts"), 127); }
+TEST_F(DarwinAppKit, ScrollersDrawAKnobOnATrack) {
+    const int alphas = call("_probe_scroller_drawing");
+    EXPECT_GT(alphas / 1000, 140);
+    EXPECT_NEAR(alphas % 1000, 31, 2);
+}
 // Qt saves the size a window has when it hears of a maximize as the size to restore.
 TEST_F(DarwinAppKit, StudioHearsOfAMaximizeAtTheOldSize) {
     const int window = call("_probe_open_zoom_window");

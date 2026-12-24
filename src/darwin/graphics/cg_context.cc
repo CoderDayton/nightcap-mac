@@ -693,6 +693,13 @@ void draw_text_path(Id context, const PathData& path, const Rgba* color) {
     });
 }
 
+void fill_shape(Id context, PathData shape, const Rgba& color) {
+    with(context, [&](ContextState& s) {
+        shape.transform(s.g().ctm);
+        paint_path(s, shape, kFill, &color);
+    });
+}
+
 void define_contexts(loader::HostLibrary& library) {
     ensure_class();
     define(library, "_CGBitmapContextCreate", &new_context);

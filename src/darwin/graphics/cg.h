@@ -134,6 +134,7 @@ std::optional<PixelView> image_view(Id image);
 bool is_context(Id context);
 Affine text_matrix(Id context);
 void draw_text_path(Id context, const PathData& path, const Rgba* color);
+void fill_shape(Id context, PathData shape, const Rgba& color);
 
 template <typename State>
 void dealloc_state(Id self, objc::Sel) {
