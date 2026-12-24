@@ -204,6 +204,7 @@ set(NIGHTCAP_UI_ICONS
   qml/icons/check.svg
   qml/icons/chevron.svg
   qml/icons/close.svg
+  qml/icons/copy.svg
   qml/icons/discord.svg
   qml/icons/roblox-discord.png
   qml/icons/display.svg

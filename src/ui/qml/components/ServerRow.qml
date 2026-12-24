@@ -25,9 +25,12 @@ Rectangle {
     property bool publicServer: true
     // False when the join has nothing to repeat (a party, say); Play then opens the place.
     property bool rejoinable: true
+    // Shows the copy button; empty where the server has no link to share.
+    property string inviteLink: ""
     property bool removable: false
     property bool busy: false
     signal rejoined
+    signal copied
     signal removed
 
     implicitHeight: content.implicitHeight + Style.unit * 5
@@ -150,8 +153,20 @@ Rectangle {
                 color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
             }
         }
+        // Before Rejoin, so a row without it keeps its other buttons in line with the rest.
+        PushButton {
+            objectName: "copyServerLink"
+            visible: row.inviteLink !== ""
+            quiet: true
+            glyph: "copy"
+            tip: qsTr("Copy a link friends can join this server with")
+            Accessible.name: qsTr("Copy a link to %1").arg(row.name)
+            onClicked: row.copied()
+        }
         PushButton {
             objectName: "rejoin"
+            // Rejoin's width, so Play lines up with it on both sides.
+            Layout.minimumWidth: Style.px(84)
             text: row.rejoinable ? qsTr("Rejoin") : qsTr("Play")
             glyph: "play"
             tip: !row.rejoinable ? qsTr("This join can't be repeated by link; this opens the place")
