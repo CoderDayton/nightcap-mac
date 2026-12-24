@@ -4,9 +4,10 @@
 #include "bridge/desktop.h"
 
 #include "app/window_menu.h"
+#include "bridge/host_opener.h"
 
 #include <QClipboard>
-#include <QDesktopServices>
+#include <QDBusConnection>
 #include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -14,7 +15,9 @@
 namespace nightcap::ui {
 
 Desktop::Desktop(QObject* parent)
-    : QObject(parent), opener_([](const QUrl& url) { return QDesktopServices::openUrl(url); }), owner_([] {
+    : QObject(parent),
+      opener_([](const QUrl& url) { return OpenInDefaultProgram(url, QDBusConnection::sessionBus()); }),
+      owner_([] {
           const QClipboard* clipboard = QGuiApplication::clipboard();
           return clipboard != nullptr && clipboard->ownsClipboard();
       }) {

@@ -18,6 +18,8 @@ set(NIGHTCAP_UI_DIALOG_SOURCES
   bridge/click_away.h
   bridge/desktop.cc
   bridge/desktop.h
+  bridge/host_opener.cc
+  bridge/host_opener.h
   bridge/glyph_image.cc
   bridge/glyph_image.h)
 
