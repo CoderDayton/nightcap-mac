@@ -593,6 +593,39 @@ TEST_F(DarwinAppKitPopups, ATitleBarThatLosesItsColorGoesBackToTheDesktops) {
     EXPECT_EQ(after(1), 0xffffffu);
     EXPECT_EQ(after(2), std::nullopt) << "no color";
 }
+TEST_F(DarwinAppKitPopups, WhatStudioLeavesClearShowsTheWindowsColor) {
+    constexpr std::uint32_t kBlue = 0xff3366ffu, kWhite = 0xffffffffu, kRed = 0xffff0000u;
+    const auto blend = probe<int (*)(std::uint32_t, int)>(linker_, "_probe_blend_looks");
+    const auto draw = probe<int (*)(int)>(linker_, "_probe_draw_looks");
+    const auto pixel = [&] {
+        EXPECT_EQ(draw(1), 1);
+        const std::optional<ak::FocusTarget> target = ak::focus_target();
+        const std::uint32_t found = target ? target->pixels[0] : 0;
+        draw(0);
+        return found;
+    };
+    probe<int (*)(int)>(linker_, "_probe_open_colored_dialog")(1);
+    call("_probe_reopen_looks");
+    ASSERT_EQ(blend(kRed, 0), 1);
+    EXPECT_EQ(pixel(), kRed);
+    blend(0, 0);
+    EXPECT_EQ(pixel(), kBlue) << "not what was drawn before";
+    call("_probe_recolor_dialog");
+    call("_probe_pump");
+    EXPECT_EQ(pixel(), kWhite) << "before anything draws again";
+    blend(kRed, 0);
+    blend(0, 1);
+    EXPECT_EQ(pixel(), kRed) << "a view inside shows the one it is in";
+    call("_probe_clear_looks");
+    call("_probe_pump");
+    EXPECT_EQ(pixel(), kWhite) << "a hidden Metal layer is under a window that isn't opaque";
+    blend(0, 0);
+    EXPECT_EQ(pixel(), kWhite);
+    blend(kRed, 0);
+    use_host_displays(false);
+    blend(0, 0);
+    EXPECT_EQ(pixel(), kRed) << "the Player's stays as it was";
+}
 TEST_F(DarwinAppKitPopups, StudiosDelegatesAndTargetsAreNotKeptAlive) {
     EXPECT_EQ(call("_probe_links_let_go"), 10);
     use_host_displays(false);

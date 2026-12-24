@@ -467,7 +467,6 @@ struct Canvas {
     std::chrono::steady_clock::time_point shown;
 
     void damage_all() { damage.Add({0, 0, width, height}); }
-    std::uint32_t background() const { return opaque ? 0xff000000u : 0; }
 };
 std::map<Id, Canvas> g_canvases;
 std::set<Id> g_dirty_windows;
@@ -514,6 +513,24 @@ bool shows_opaque(Id window) {
     return std::ranges::none_of(g_clear_layers, [&](Id layer) { return layer_window(layer) == window; });
 }
 
+std::optional<std::uint32_t> solid_color(Id color) {
+    if (color == nullptr || msg<double>(color, "alphaComponent") < 1) return std::nullopt;
+    std::uint32_t argb = 0xff;
+    for (const char* part : {"redComponent", "greenComponent", "blueComponent"}) {
+        argb =
+            argb << 8 | static_cast<std::uint32_t>(std::lround(std::clamp(msg<double>(color, part), 0.0, 1.0) * 255));
+    }
+    return argb;
+}
+
+// What a window shows where its views draw nothing.
+std::uint32_t background(Id window, const Canvas& c) {
+    if (host_displays()) {
+        if (const auto color = solid_color(msg(window, "backgroundColor"))) return *color;
+    }
+    return c.opaque ? 0xff000000u : 0;
+}
+
 Canvas* canvas_for(Id window) {
     const State& s = S(window);
     if (s.backend_id == 0 || s.content_view == nullptr) return nullptr;
@@ -528,7 +545,7 @@ Canvas* canvas_for(Id window) {
         redraw_from_scratch(window);
     }
     if (c.width != width || c.height != height) {
-        c.pixels.assign(static_cast<std::size_t>(width) * static_cast<std::size_t>(height), c.background());
+        c.pixels.assign(static_cast<std::size_t>(width) * static_cast<std::size_t>(height), background(window, c));
         c.width = width;
         c.height = height;
         c.damage.Clear();
@@ -1044,7 +1061,7 @@ void display_dirty_windows() {
         Canvas* const canvas = canvas_for(window);
         if (canvas == nullptr) continue;
         if (std::exchange(canvas->stale, false)) {
-            std::ranges::fill(canvas->pixels, canvas->background());
+            std::ranges::fill(canvas->pixels, background(window, *canvas));
             canvas->damage_all();
         }
         if (draw_tree(S(window).content_view) || stale) present_canvas(window);
@@ -1063,7 +1080,9 @@ std::optional<FocusTarget> focus_target() {
     Rect place;
     if (canvas == g_canvases.end() || !view_place(f.view, place)) return std::nullopt;
     Canvas& c = canvas->second;
-    return FocusTarget{c.pixels.data(), c.width, c.height, c.scale, place, is_flipped(f.view), &c.damage};
+    FocusTarget target{c.pixels.data(), c.width, c.height, c.scale, place, is_flipped(f.view), &c.damage, {}};
+    if (host_displays() && f.view == S(f.window).content_view) target.under = background(f.window, c);
+    return target;
 }
 Id main_window() { return g_main_window; }
 Id key_window() { return g_key_window; }
@@ -1177,19 +1196,16 @@ appkit::WindowSpec backend_spec(Id self) {
 void update_title_bar(Id self) {
     const State& s = S(self);
     if (!host_displays() || s.backend_id == 0 || (s.style_mask & kStyleTitled) == 0) return;
-    Id color = object_prop(self, "backgroundColor");
-    if (color == nullptr || number_prop(self, "titlebarAppearsTransparent") == 0 ||
-        msg<double>(color, "alphaComponent") < 1) {
+    const std::optional<std::uint32_t> color = solid_color(object_prop(self, "backgroundColor"));
+    if (!color || number_prop(self, "titlebarAppearsTransparent") == 0) {
         return appkit_backend().set_title_bar(s.backend_id, std::nullopt);
     }
-    std::uint32_t rgb = 0;
-    for (const char* part : {"redComponent", "greenComponent", "blueComponent"}) {
-        rgb = rgb << 8 | static_cast<std::uint32_t>(std::lround(std::clamp(msg<double>(color, part), 0.0, 1.0) * 255));
-    }
-    appkit_backend().set_title_bar(s.backend_id, rgb);
+    appkit_backend().set_title_bar(s.backend_id, *color & 0xffffff);
 }
 void window_set_background(Id self, Sel cmd, Id color) {
+    const auto before = solid_color(object_prop(self, "backgroundColor"));
     set_o(self, cmd, color);
+    if (host_displays() && solid_color(color) != before) redraw_from_scratch(self);
     update_title_bar(self);
 }
 void window_set_clear_title_bar(Id self, Sel cmd, signed char clear) {

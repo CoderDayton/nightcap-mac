@@ -170,6 +170,8 @@ struct FocusTarget {
     Rect view;
     bool flipped;
     graphics::Damage* damage;
+    // What blended drawing goes over, in place of what is there already.
+    std::optional<std::uint32_t> under;
 };
 std::optional<FocusTarget> focus_target();
 

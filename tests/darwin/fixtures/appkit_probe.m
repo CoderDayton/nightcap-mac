@@ -2118,6 +2118,32 @@ int probe_draw_looks(int begin) {
     [g_looks flushWindow];
     return 1;
 }
+// Qt's flush of a window that isn't opaque: `argb` all over the content view or a view in it, blended.
+int probe_blend_looks(unsigned int argb, int inside) {
+    static unsigned int pixels[16];
+    for (int i = 0; i < 16; ++i) pixels[i] = argb;
+    if ([g_looks contentView] == nil) {
+        [g_looks setContentView:[[NSView alloc] initWithFrame:(NSRect){{0, 0}, {200, 100}}]];
+    }
+    id view = [g_looks contentView];
+    if (inside) {
+        view = [[NSView alloc] initWithFrame:[view bounds]];
+        [[g_looks contentView] addSubview:view];
+    }
+    if (![view lockFocusIfCanDraw]) return 0;
+    [image_of(pixels, (NSSize){4, 4}) drawInRect:[view bounds]
+                                        fromRect:(NSRect) { {0, 0}, {4, 4} }
+                                       operation:2
+                                        fraction:1.0
+                                  respectFlipped:YES
+                                           hints:nil];
+    [view unlockFocus];
+    return 1;
+}
+int probe_clear_looks(void) {
+    [g_looks setOpaque:NO];
+    return 0;
+}
 int probe_fade_looks(int percent) {
     const int before = (int)([g_looks alphaValue] * 100);
     [g_looks setAlphaValue:percent / 100.0];

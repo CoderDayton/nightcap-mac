@@ -292,8 +292,8 @@ void draw_in_focus(Id self, Rect to, Rect from, std::int64_t operation, double f
             const std::uint32_t a = p >> 24, before = out[x];
             if (operation == kCopy || a == 255) {
                 out[x] = p;
-            } else if (a != 0) {
-                const std::uint32_t d = out[x], keep = 255 - a;
+            } else if (a != 0 || t.under) {
+                const std::uint32_t d = t.under.value_or(before), keep = 255 - a;
                 const auto mix = [&](int shift) {
                     return (((p >> shift) & 0xff) + (((d >> shift) & 0xff) * keep + 127) / 255) << shift;
                 };
