@@ -444,6 +444,13 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     PASS_REGULAR_EXPRESSION "TMPDIR=[^\n]*/run_tmp/cache/tmp/\\.\nNSTemporaryDirectory=[^\n]*/run_tmp/cache/tmp/\\.\n"
     RESOURCE_LOCK nightcap_instance
     ENVIRONMENT "TMPDIR=/tmp;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/run_tmp;NIGHTCAP_CONFIG_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_tmp/config;NIGHTCAP_STATE_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_tmp/state;NIGHTCAP_CACHE_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_tmp/cache")
+  # Studio is known by its program's name.
+  set(studio_fixture "${CMAKE_CURRENT_BINARY_DIR}/run_studio_tmp/RobloxStudio")
+  add_test(NAME nightcap_studio_temporary_directory_is_its_own COMMAND sh -c
+    "mkdir -p '${CMAKE_CURRENT_BINARY_DIR}/run_studio_tmp' && cp '${fixture_dir}/hello' '${studio_fixture}' && exec '$<TARGET_FILE:nightcap>' --headless '${studio_fixture}'")
+  set_tests_properties(nightcap_studio_temporary_directory_is_its_own PROPERTIES
+    PASS_REGULAR_EXPRESSION "TMPDIR=[^\n]*/run_studio_tmp/cache/studio/tmp/\\.\nNSTemporaryDirectory=[^\n]*/run_studio_tmp/cache/studio/tmp/\\.\n"
+    ENVIRONMENT "TMPDIR=/tmp;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/run_studio_tmp;NIGHTCAP_CONFIG_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_studio_tmp/config;NIGHTCAP_STATE_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_studio_tmp/state;NIGHTCAP_CACHE_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_studio_tmp/cache")
   add_library(locale_preload MODULE darwin/locale_preload.cc)
   add_test(NAME nightcap_starts_in_c_locale COMMAND nightcap "${fixture_dir}/hello")
   set_tests_properties(nightcap_starts_in_c_locale PROPERTIES

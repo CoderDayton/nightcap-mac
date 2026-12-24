@@ -61,6 +61,7 @@ BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& envir
     options.cache = {
         runtime::RobloxDataRoot(paths), runtime::RobloxTemporaryRoot(paths) / "Roblox",
         runtime::RobloxDataLockPath(paths)};
+    options.cache.studio_temporary = runtime::StudioTemporaryRoot(paths) / "Roblox";
     options.cache.studio_lock = paths.state_root() / "studio" / "instance.lock";
     options.config_root = paths.config_root();
     // Through the config loader, which checks the value as it checks every variable.

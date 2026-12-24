@@ -10,7 +10,8 @@
 namespace nightcap::settings {
 
 std::uintmax_t CacheBytes(const CachePaths& paths) {
-    return runtime::RobloxCacheBytes(paths.roblox_data) + runtime::RobloxCacheBytes(paths.roblox_temporary);
+    return runtime::RobloxCacheBytes(paths.roblox_data) + runtime::RobloxCacheBytes(paths.roblox_temporary) +
+           (paths.studio_temporary.empty() ? 0 : runtime::RobloxCacheBytes(paths.studio_temporary));
 }
 
 Result<CacheClear> ClearCache(const CachePaths& paths, const std::optional<instance::InstanceDir>& running) {
@@ -23,12 +24,16 @@ Result<CacheClear> ClearCache(const CachePaths& paths, const std::optional<insta
         const Result<bool> studio = instance::lock_held(paths.studio_lock);
         if (!studio || *studio) return CacheClear{CacheClearStatus::kInUse, 0};
     }
-    // Both are tried before either error is reported.
+    // Each is tried before any error is reported.
     const Result<std::uintmax_t> data = runtime::ClearRobloxCache(*lock, paths.roblox_data);
     const Result<std::uintmax_t> temporary = runtime::ClearRobloxCache(*lock, paths.roblox_temporary);
+    const Result<std::uintmax_t> studio = paths.studio_temporary.empty()
+                                              ? Result<std::uintmax_t>(0)
+                                              : runtime::ClearRobloxCache(*lock, paths.studio_temporary);
     if (!data) return std::unexpected(data.error());
     if (!temporary) return std::unexpected(temporary.error());
-    return CacheClear{CacheClearStatus::kCleared, *data + *temporary};
+    if (!studio) return std::unexpected(studio.error());
+    return CacheClear{CacheClearStatus::kCleared, *data + *temporary + *studio};
 }
 
 RunningNightcap RunningNightcap::FromEnvironment() {

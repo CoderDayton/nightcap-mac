@@ -77,6 +77,8 @@ fs::path RobloxDataRoot(const Paths& paths) { return paths.home() / "Library/Rob
 
 fs::path RobloxTemporaryRoot(const Paths& paths) { return paths.cache_root() / "tmp"; }
 
+fs::path StudioTemporaryRoot(const Paths& paths) { return paths.cache_root() / "studio" / "tmp"; }
+
 fs::path RobloxDataLockPath(const Paths& paths) { return paths.state_root() / "in-use.lock"; }
 
 Result<std::optional<RobloxDataLock>> AcquireRobloxDataLock(const fs::path& lock_file, std::chrono::milliseconds wait) {
@@ -121,7 +123,7 @@ Result<std::uintmax_t> ClearRobloxCache(const RobloxDataLock&, const fs::path& r
     return bytes;
 }
 
-void RemoveEmptyContentProviders(const RobloxDataLock&, const fs::path& root) {
+void RemoveEmptyContentProviders(const fs::path& root) {
     for (const fs::path& provider : content_provider_dirs(root)) {
         std::error_code not_empty;
         fs::remove(provider, not_empty);

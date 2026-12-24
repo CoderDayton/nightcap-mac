@@ -1148,18 +1148,19 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
         {}};
 }
 
-void use_roblox_temporary_directory(const nightcap::runtime::Paths& paths, const Session* session) {
-    const std::filesystem::path directory = nightcap::runtime::RobloxTemporaryRoot(paths);
+void use_roblox_temporary_directory(const nightcap::runtime::Paths& paths, bool studio, bool child) {
+    if (child) {
+        // A child has its parent's.
+        const auto parent = nightcap::instance::InstanceDir::from_environment();
+        studio = parent && parent->path() == paths.state_root() / "studio";
+    }
+    const std::filesystem::path directory =
+        studio ? nightcap::runtime::StudioTemporaryRoot(paths) : nightcap::runtime::RobloxTemporaryRoot(paths);
     if (const auto made = nightcap::runtime::EnsurePrivateDirectory(directory); !made) {
         std::fprintf(stderr, "[nightcap] Roblox keeps its downloads in /tmp: %s\n", made.error().message.c_str());
         return;
     }
-    // Studio shares the folder without taking the lock.
-    const nightcap::Result<bool> studio =
-        nightcap::instance::lock_held(paths.state_root() / "studio" / "instance.lock");
-    if (session != nullptr && session->data_lock && studio && !*studio) {
-        nightcap::runtime::RemoveEmptyContentProviders(*session->data_lock, directory / "Roblox");
-    }
+    if (!child) nightcap::runtime::RemoveEmptyContentProviders(directory / "Roblox");
     nightcap::darwin::set_temporary_directory(directory);
 }
 
@@ -1817,7 +1818,7 @@ int main(int argc, char** argv, char** envp) {
         nightcap::darwin::set_mach_session(dir->path(), child);
     }
 
-    use_roblox_temporary_directory(paths, session ? &*session : nullptr);
+    use_roblox_temporary_directory(paths, studio, child);
     options.unbound_data = [](std::string_view symbol) { return nightcap::darwin::missing_class_address(symbol); };
     nightcap::darwin::attach_thread();
     nightcap::darwin::AudioDevices audio;

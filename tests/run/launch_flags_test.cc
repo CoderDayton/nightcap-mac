@@ -38,6 +38,15 @@ TEST(LaunchFlagsTest, StudioWritesItsMemoryProfileWithoutAMapping) {
     EXPECT_EQ(flags.at("FIntMmapForMemProfStorageThrottle"), "0");
 }
 
+TEST(LaunchFlagsTest, OnlyStudioKeepsItsCacheIndexWithItsDownloads) {
+    const nlohmann::json studio = nlohmann::json::parse(StudioLaunchFlags());
+    const nlohmann::json player = With(nlohmann::json::object());
+    for (const char* location : {"FIntRbxStorageDBLocation", "FIntRbxStorageFCLocation"}) {
+        EXPECT_EQ(studio.value(location, ""), "2") << location;
+        EXPECT_FALSE(player.contains(location)) << location;
+    }
+}
+
 TEST(LaunchFlagsTest, OnlyStudioDrawsItsMenuBarInTheWindow) {
     const nlohmann::json studio = nlohmann::json::parse(StudioLaunchFlags());
     EXPECT_EQ(studio.value("FFlagDebugForceSystemMenuToShowOnMac", ""), "True");
