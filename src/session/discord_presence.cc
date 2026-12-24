@@ -29,6 +29,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "nightcap/session/server_history.h"
+
 #include "nightcap/network/http_client.h"
 
 namespace nightcap::session::discord {
@@ -286,7 +288,8 @@ std::string sanitize_message(const std::string& message) {
 
 std::string join_url(const Launch& launch) {
     if (!valid_target(launch)) return {};
-    std::string url = "https://www.roblox.com/games/start?placeId=" + std::to_string(launch.place_id);
+    // Roblox's own /games/start page drops gameInstanceId, so its Play button opens any server.
+    std::string url = std::string(kJoinPage) + "#placeId=" + std::to_string(launch.place_id);
     if (!launch.server_id.empty()) url += "&gameInstanceId=" + percent_encode(launch.server_id);
     if (url.size() > kUrlMax) return {};
     return url;

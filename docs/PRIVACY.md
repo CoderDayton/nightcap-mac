@@ -37,6 +37,10 @@ What Nightcap stores and what it connects to.
   join service (`gamejoin.roblox.com`) with your Roblox sign-in, through your
   configured proxy, to see whether it is still running.
   `launcher.check_servers: false` turns this off.
+- **Copied server links** and Discord's join button open a page on
+  `coderdayton.github.io` that hands the server to Roblox. The place and server
+  ID come after the link's `#`, which a browser never sends. A private server's
+  copied link goes to roblox.com with its link code, never an access code.
 - **Private server share links** (`roblox.com/share?code=…&type=Server`) name
   no game, so pressing Join on one sends the link's code to Roblox's share-link
   API (`apis.roblox.com`) with your Roblox sign-in, as roblox.com does in a

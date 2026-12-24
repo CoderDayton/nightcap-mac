@@ -29,12 +29,14 @@ private:
     void OnGameShown(const QString& action);
     void HideToTray();
     void SyncMenu();
+    void CopyLastLink();
 
     Backend* backend_;
     SettingsApp* app_;
     std::unique_ptr<QMenu> menu_;
     QSystemTrayIcon* tray_ = nullptr;
     QAction* rejoin_ = nullptr;
+    QAction* copy_ = nullptr;
     QAction* stop_ = nullptr;
 };
 

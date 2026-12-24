@@ -18,7 +18,7 @@ public:
     bool Load(const QString& start_page);
     QQuickWindow* window() const { return window_; }
     QQmlApplicationEngine& engine() { return engine_; }
-    // `page` "home" shows Home, "settings" the settings pages; empty leaves the view as it is.
+    // `page` "home" shows Home, "servers" Servers, "settings" the settings pages; empty leaves the view as it is.
     void Raise(const QString& activation_token = QString(), const QString& page = QString());
 
 private:

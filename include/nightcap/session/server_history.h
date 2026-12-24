@@ -53,7 +53,14 @@ Result<void> UpdateServerHistory(const std::filesystem::path& file, const std::f
 std::string RejoinLink(const PastServer& server);
 bool CanRejoin(const PastServer& server);
 
-// Only roblox.com and roblox:// links; codes outside [A-Za-z0-9_-] are refused.
+// Opens roblox://experiences/start with the placeId and gameInstanceId after its '#', which a browser never sends.
+inline constexpr std::string_view kJoinPage = "https://coderdayton.github.io/nightcap/join.html";
+
+// A web link friends can join `server` with. Empty for a reserved server, or a private one without a link code:
+// an access code never goes in a link.
+std::string InviteLink(const PastServer& server);
+
+// Only roblox.com, roblox:// and kJoinPage links; codes outside [A-Za-z0-9_-] are refused.
 std::optional<std::string> JoinLink(std::string_view typed);
 
 // The code of a private server's share link, roblox.com/share?code=<code>&type=Server. It names no place, so

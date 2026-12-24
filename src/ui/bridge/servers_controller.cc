@@ -199,10 +199,10 @@ ServersController::ServersController(std::filesystem::path history_file, std::fi
       launch_(launch),
       online_(online),
       list_(new RecordList({"placeId", "jobId", "name", "publicServer", "played", "rejoinable", "thumbnail",
-                            "thumbnailLoading", "region", "playTime"},
+                            "thumbnailLoading", "region", "playTime", "inviteLink"},
                            this)),
       recent_(new RecordList({"placeId", "jobId", "name", "publicServer", "played", "rejoinable", "thumbnail",
-                              "thumbnailLoading", "region", "playTime", "row"},
+                              "thumbnailLoading", "region", "playTime", "inviteLink", "row"},
                              this)) {}
 
 ServersController::~ServersController() {
@@ -429,7 +429,7 @@ void ServersController::Show(session::ServerList servers) {
         rows.append(
             {QString::number(server.place_id), ToQString(server.job_id), name, server.public_server,
              Ago(server.last_played, now), rejoinable, thumbnail, loading_.contains(server.place_id),
-             ToQString(server.region), play_time});
+             ToQString(server.region), play_time, ToQString(session::InviteLink(server))});
         if (rejoinable && recent.size() < kRecent) {
             recent.append(rows.back() + QVariantList{rows.size() - 1});
         }
@@ -472,6 +472,13 @@ void ServersController::rejoin(int row) {
             emit changed();
         },
         OnQuit::kCancel);
+}
+
+QString ServersController::lastInviteLink() const {
+    if (keep_ == 0) return {};
+    // Not servers_: a load can wait behind a name lookup while the game has already added a server.
+    const session::ServerList servers = session::ReadServerHistory(history_file_);
+    return servers.empty() ? QString() : ToQString(session::InviteLink(servers.front()));
 }
 
 void ServersController::Open(const session::PastServer& server) {

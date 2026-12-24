@@ -167,6 +167,7 @@ Flickable {
                 required thumbnailLoading
                 required region
                 required playTime
+                required inviteLink
 
                 visible: entry.index >= page.first && entry.index < page.first + page.pageSize
                 Layout.fillWidth: true
@@ -174,6 +175,10 @@ Flickable {
                 busy: !page.backend.launch.available || page.backend.launch.starting || page.backend.updates.downloading
                     || page.backend.updates.notInstalled || page.servers.joining
                 onRejoined: page.servers.rejoin(entry.index)
+                onCopied: {
+                    page.backend.desktop.copy(entry.inviteLink)
+                    page.backend.say(qsTr("Copied the server link"))
+                }
                 onRemoved: page.servers.remove(entry.index)
             }
         }
