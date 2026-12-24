@@ -343,7 +343,7 @@ void dragging_set_frame(Id self, Sel, Rect frame, Id contents) {
 }
 
 Id text_input_init(Id self, Sel, Id client) {
-    set_object_prop(self, "client", client);
+    set_link_prop(self, "client", client);
     return self;
 }
 Id text_input_current(Class, Sel) { return nullptr; }
@@ -429,7 +429,7 @@ void define_menus() {
         .method("sizeToFit", noop);
     add_fallback(menu);
     define_props(menu, {{"title", '@'},
-                        {"delegate", '@'},
+                        {"delegate", 'w'},
                         {"font", '@'},
                         {"autoenablesItems", 'b'},
                         {"minimumWidth", 'd'},
@@ -454,7 +454,7 @@ void define_menus() {
     define_props(item, {{"title", '@'},
                         {"attributedTitle", '@'},
                         {"action", 'i'},
-                        {"target", '@'},
+                        {"target", 'w'},
                         {"keyEquivalent", '@'},
                         {"keyEquivalentModifierMask", 'i'},
                         {"enabled", 'b', "isEnabled"},
@@ -536,7 +536,7 @@ void define_menus() {
                  {"hasVerticalScroller", 'b'},
                  {"usesDataSource", 'b'},
                  {"completes", 'b'},
-                 {"dataSource", '@'},
+                 {"dataSource", 'w'},
                  {"itemHeight", 'd'}});
     value_class("NSSlider", control,
                 {{"minValue", 'd'},
@@ -564,7 +564,7 @@ void define_menus() {
     split.method("dividerThickness", split_divider).method("adjustSubviews", noop);
     define_props(split, {{"vertical", 'b', "isVertical"},
                          {"dividerStyle", 'i'},
-                         {"delegate", '@'},
+                         {"delegate", 'w'},
                          {"arrangesAllSubviews", 'b'},
                          {"autosaveName", '@'}});
     split.finish();
@@ -652,7 +652,7 @@ void define_menus() {
         .method("fontWithFamily:traits:weight:size:", font_manager_font)
         .method("localizedNameForFamily:face:", font_manager_localized);
     add_fallback(font_manager);
-    define_props(font_manager, {{"target", '@'}, {"action", 'i'}, {"delegate", '@'}, {"selectedFont", '@'}});
+    define_props(font_manager, {{"target", 'w'}, {"action", 'i'}, {"delegate", 'w'}, {"selectedFont", '@'}});
     font_manager.finish();
 
     Builder print_info("NSPrintInfo", root);
@@ -693,7 +693,7 @@ void define_menus() {
         .method("discardMarkedText", noop)
         .method("invalidateCharacterCoordinates", noop);
     add_fallback(text_input);
-    define_props(text_input, {{"client", '@'}, {"acceptsGlyphInfo", 'b'}, {"allowedInputSourceLocales", '@'}});
+    define_props(text_input, {{"client", 'w'}, {"acceptsGlyphInfo", 'b'}, {"allowedInputSourceLocales", '@'}});
     text_input.finish();
 
     Builder open_config("NSWorkspaceOpenConfiguration", root);

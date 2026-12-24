@@ -469,5 +469,12 @@ TEST(PanelKeysTest, MacKeysBecomeLinuxKeysAndCommandIsControl) {
     }
 }
 
+TEST_F(PanelTest, ADeadKeyStaysDeadInTheKeymap) {
+    const std::string keymap = panel_keymap([](std::uint32_t key) {
+        return key == 24 ? KeyLevels{kDeadKey | 0xfe51, kDeadKey | 0xfe50, 0, '~'} : KeyLevels{};
+    });
+    EXPECT_NE(keymap.find("[ 0xfe51, 0xfe50, NoSymbol, U007E ]"), std::string::npos) << keymap;
+}
+
 }  // namespace
 }  // namespace nightcap::webview

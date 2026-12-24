@@ -150,7 +150,7 @@ void track_move(Id window, Id target, Point at, Id event) {
             if (!std::ranges::contains(S(view).tracking_areas, area)) continue;
             const auto options = static_cast<std::uint64_t>(number_prop(area, "options"));
             if ((options & kTrackingMouseMoved) == 0) continue;
-            Id owner = object_prop(area, "owner");
+            Id owner = link_prop(area, "owner");
             if (owner == nullptr || on_responder_chain(target, window, owner) || !responds(owner, "mouseMoved:"))
                 continue;
             if ((options & kTrackingInVisibleRect) == 0) {
@@ -247,7 +247,7 @@ void cross_view(Id view, Id window, bool entered) {
     const std::vector<Id> areas = S(view).tracking_areas;
     for (Id area : areas) {
         if ((static_cast<std::uint64_t>(number_prop(area, "options")) & kTrackingEnteredAndExited) == 0) continue;
-        Id owner = object_prop(area, "owner");
+        Id owner = link_prop(area, "owner");
         const char* selector = entered ? "mouseEntered:" : "mouseExited:";
         if (owner == nullptr || !responds(owner, selector)) continue;
         Id event =

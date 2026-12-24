@@ -2012,6 +2012,12 @@ int probe_recolor_dialog(void) {
     [g_looks setBackgroundColor:[NSColor colorWithSRGBRed:1 green:1 blue:1 alpha:1]];
     return 0;
 }
+int probe_change_dialog(int how) {
+    if (how < 2) [g_looks setTitlebarAppearsTransparent:how == 1];
+    if (how == 2) [g_looks setBackgroundColor:nil];
+    if (how == 3) [g_looks setBackgroundColor:[NSColor colorWithSRGBRed:0.2 green:0.4 blue:1 alpha:0.5]];
+    return 0;
+}
 int probe_open_shadowed_menu(int opaque) {
     [g_looks close];
     g_looks = make_popup((NSRect){{70, 250}, {100, 80}}, 101);
@@ -2036,4 +2042,80 @@ int probe_fade_looks(int percent) {
     const int before = (int)([g_looks alphaValue] * 100);
     [g_looks setAlphaValue:percent / 100.0];
     return before;
+}
+
+static int g_linked_freed;
+@interface Linked : NSObject
+@end
+@implementation Linked
+- (void)dealloc {
+    g_linked_freed++;
+    [super dealloc];
+}
+@end
+@interface NSObject (Linking)
+- (id)delegate;
+- (void)setDelegate:(id)delegate;
+- (id)target;
+- (void)setTarget:(id)target;
+- (id)dataSource;
+- (void)setDataSource:(id)source;
+- (id)client;
+- (id)retain;
+- (id)initWithClient:(id)client;
+@end
+@interface NSButton : NSView
++ (id)buttonWithImage:(id)image target:(id)target action:(SEL)action;
+@end
+@interface NSComboBox : NSView
+@end
+@interface NSSplitView : NSView
+@end
+@interface NSFontManager : NSObject
+@end
+@interface NSTextInputContext : NSObject
+@end
+
+static id link_of(id holder, int i) {
+    if (i < 4) return [holder delegate];
+    if (i < 7) return [holder target];
+    return i == 7 ? [holder dataSource] : [holder client];
+}
+
+// How many of the links let go of an object its owner released, and then read nil. Below 0, one lost a live object.
+int probe_links_let_go(void) {
+    int let_go = 0;
+    for (int i = 0; i < 10; ++i) {
+        Linked* linked = [Linked new];
+        id holder = nil;
+        const int before = g_linked_freed;
+        @autoreleasepool {
+            switch (i) {
+            case 0: holder = [NSMenu new]; break;
+            case 1: holder = [NSSplitView new]; break;
+            case 2: holder = [NSTextView new]; break;
+            case 3: holder = [NSFontManager new]; break;
+            case 4: holder = [NSMenuItem new]; break;
+            case 5: holder = [NSFontManager new]; break;
+            case 6: holder = [[NSButton buttonWithImage:nil target:linked action:0] retain]; break;
+            case 7: holder = [NSComboBox new]; break;
+            case 8: holder = [[NSTextInputContext alloc] initWithClient:linked]; break;
+            default:
+                holder = [[NSTrackingArea alloc] initWithRect:(NSRect){{0, 0}, {1, 1}} options:0 owner:linked userInfo:nil];
+            }
+            if (i < 4) [holder setDelegate:linked];
+            if (i == 4 || i == 5) [holder setTarget:linked];
+            if (i == 7) [holder setDataSource:linked];
+        }
+        // A tracking area's owner has no getter here.
+        @autoreleasepool {
+            if (i < 9 && link_of(holder, i) != linked) return -1 - i;
+        }
+        [linked release];
+        @autoreleasepool {
+            if (g_linked_freed == before + 1 && (i == 9 || link_of(holder, i) == nil)) ++let_go;
+        }
+        [holder release];
+    }
+    return let_go;
 }

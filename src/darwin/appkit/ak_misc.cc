@@ -907,7 +907,7 @@ Id appearance_best_match(Id, Sel, Id names) {
 Id button_make(Class cls, Sel, Id image, Id target, Sel action) {
     Id button = keep(fresh(cls));
     set_object_prop(button, "image", image);
-    set_object_prop(button, "target", target);
+    set_link_prop(button, "target", target);
     set_number_prop(button, "action", static_cast<double>(reinterpret_cast<std::uintptr_t>(action)));
     return button;
 }
@@ -942,7 +942,7 @@ void text_select(Id self, std::size_t location, std::size_t length) {
 void text_notify(Id self, const char* name, const char* delegate_selector) {
     Id note = cmsg(g_classes.notification, "notificationWithName:object:userInfo:", constant_string(name), self,
                    static_cast<Id>(nullptr));
-    Id delegate = object_prop(self, "delegate");
+    Id delegate = link_prop(self, "delegate");
     if (responds(delegate, delegate_selector)) msg<void>(delegate, delegate_selector, note);
 }
 bool text_has_marked(Id self) { return number_prop(self, "markedText") != 0; }
@@ -1067,7 +1067,7 @@ Id tracking_init(Id self, Sel, Rect rect, std::uint64_t options, Id owner, Id in
     Slot& area = slot(self, "rect");
     area.v[0] = rect.origin.x, area.v[1] = rect.origin.y, area.v[2] = rect.size.width, area.v[3] = rect.size.height;
     set_number_prop(self, "options", static_cast<double>(options));
-    set_object_prop(self, "owner", owner);
+    set_link_prop(self, "owner", owner);
     set_object_prop(self, "userInfo", info);
     return self;
 }
@@ -1223,8 +1223,8 @@ void define_misc() {
                              {"showsAlpha", 'b'},
                              {"continuous", 'b', "isContinuous"},
                              {"mode", 'i'},
-                             {"delegate", '@'},
-                             {"target", '@'},
+                             {"delegate", 'w'},
+                             {"target", 'w'},
                              {"action", 'i'},
                              {"accessoryView", '@'}});
         panel.finish();
@@ -1333,7 +1333,7 @@ void define_controls() {
     Class view = objc::class_named("NSView");
 
     Builder control("NSControl", view);
-    define_props(control, {{"target", '@'},
+    define_props(control, {{"target", 'w'},
                            {"action", 'i'},
                            {"enabled", 'b', "isEnabled"},
                            {"font", '@'},
@@ -1425,7 +1425,7 @@ void define_controls() {
         .method("keyDown:", text_key_down)
         .method("acceptsFirstResponder", yes)
         .method("attributedSubstringForProposedRange:actualRange:", text_substring);
-    define_props(text, {{"delegate", '@'},
+    define_props(text, {{"delegate", 'w'},
                         {"selectable", 'b', "isSelectable"},
                         {"fieldEditor", 'b', "isFieldEditor"},
                         {"font", '@'},

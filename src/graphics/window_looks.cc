@@ -138,9 +138,12 @@ struct Looks {
         if (look.shadow != nullptr) w.Destroy(look.shadow, w.version(look.shadow) >= 2 ? 13 : -1);
         look.shadow = nullptr;
     }
-    void Drop(Look& look) const {
+    void DropPalette(Look& look) const {
         if (look.palette != nullptr) w.Destroy(look.palette, 1);
         look.palette = nullptr;
+    }
+    void Drop(Look& look) const {
+        DropPalette(look);
         DropShadow(look);
     }
 
@@ -264,7 +267,16 @@ std::string TitleBarScheme(std::uint32_t rgb) {
     return scheme;
 }
 
-void SetTitleBarColor(SDL_Window* window, std::uint32_t rgb, const std::filesystem::path& folder) {
+void SetTitleBarColor(SDL_Window* window, std::optional<std::uint32_t> color, const std::filesystem::path& folder) {
+    if (!color) {
+        if (g_looks == nullptr || window == nullptr) return;
+        const auto look = g_looks->windows.find(SDL_GetWindowID(window));
+        if (look == g_looks->windows.end() || look->second.palette == nullptr) return;
+        g_looks->DropPalette(look->second);
+        g_looks->w.flush(g_looks->display);
+        return;
+    }
+    const std::uint32_t rgb = *color;
     Looks* const looks = For(window);
     if (looks == nullptr || looks->palettes == nullptr || !folder.is_absolute()) return;
     Look& look = looks->windows[SDL_GetWindowID(window)];

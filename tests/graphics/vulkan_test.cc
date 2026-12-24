@@ -24,6 +24,7 @@
 #include "nightcap/graphics/surface_commits.h"
 #include "nightcap/graphics/vulkan_device.h"
 #include "nightcap/graphics/vulkan_swapchain.h"
+#include "nightcap/graphics/dead_keys.h"
 #include "nightcap/graphics/window_looks.h"
 
 namespace nightcap::graphics {
@@ -44,6 +45,24 @@ TEST(WindowLooks, ATitleBarsTextReadsOnItsColor) {
     EXPECT_NE(dark.find("\nactiveForeground=252,252,252\n"), std::string::npos);
     EXPECT_NE(light.find("\nactiveBackground=242,208,107\n"), std::string::npos) << light;
     EXPECT_NE(light.find("\nactiveForeground=35,38,41\n"), std::string::npos);
+}
+
+TEST(DeadKeysTest, AreFoundInTheLayoutInUseAtEveryLevel) {
+    if (dlopen("libxkbcommon.so.0", RTLD_NOW) == nullptr) GTEST_SKIP() << "no libxkbcommon";
+    constexpr std::string_view kKeymap = R"(xkb_keymap {
+xkb_keycodes { minimum = 8; maximum = 255; <A> = 21; <B> = 48; <C> = 30; };
+xkb_types { type "FOUR" { modifiers = Shift+Mod5; map[Shift] = Level2; map[Mod5] = Level3; map[Shift+Mod5] = Level4;
+level_name[Level1] = "1"; level_name[Level2] = "2"; level_name[Level3] = "3"; level_name[Level4] = "4"; }; };
+xkb_compatibility { };
+xkb_symbols { name[Group1] = "One"; name[Group2] = "Two";
+key <A> { type = "FOUR", [ equal, plus, NoSymbol, NoSymbol ], [ dead_acute, dead_grave, dead_cedilla, dead_ogonek ] };
+key <B> { type = "FOUR", [ dead_circumflex, asciicircum, NoSymbol, dead_greek ], [ a, A, NoSymbol, NoSymbol ] };
+key <C> { type = "FOUR", [ grave, asciitilde, AccessX_Enable, NoSymbol ], [ b, B, NoSymbol, NoSymbol ] }; }; };
+)";
+    EXPECT_EQ(DeadKeysIn(kKeymap, 0), (DeadKeys{{40, {0xfe52, 0, 0, 0xfe8c}}}));
+    EXPECT_EQ(DeadKeysIn(kKeymap, 1), (DeadKeys{{13, {0xfe51, 0xfe50, 0xfe5b, 0xfe5c}}}));
+    EXPECT_TRUE(DeadKeysIn("", 0).empty());
+    EXPECT_TRUE(DeadKeysIn("xkb_keymap {", 0).empty());
 }
 
 TEST(PickDevice, PrefersDiscreteOverIntegratedOverCpu) {

@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 
 struct SDL_Window;
@@ -15,8 +16,8 @@ namespace nightcap::graphics {
 // What KWin draws, asked for over its own Wayland protocols; elsewhere these do nothing. Main thread only.
 
 std::string TitleBarScheme(std::uint32_t rgb);
-// KWin reads the scheme from a file kept in `folder`, one for each colour.
-void SetTitleBarColor(SDL_Window* window, std::uint32_t rgb, const std::filesystem::path& folder);
+// KWin reads the scheme from a file kept in `folder`, one for each colour. No colour is the desktop's own.
+void SetTitleBarColor(SDL_Window* window, std::optional<std::uint32_t> rgb, const std::filesystem::path& folder);
 void SetWindowShadow(SDL_Window* window, bool on);
 // Before the window is destroyed.
 void ForgetWindowLooks(SDL_Window* window);

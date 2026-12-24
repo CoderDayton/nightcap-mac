@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -133,7 +134,7 @@ public:
     virtual void set_maximized(int, bool) {}
     virtual bool maximized(int) { return false; }
     // 0xRRGGBB. A shadow is for a window without a title bar and shows from its next drawing; opacity is 0 to 1.
-    virtual void set_title_bar(int, std::uint32_t) {}
+    virtual void set_title_bar(int, std::optional<std::uint32_t>) {}
     virtual void set_shadow(int, bool) {}
     virtual void set_opacity(int, double) {}
     virtual double window_scale(int window) = 0;
@@ -156,6 +157,8 @@ public:
         (void)mac_key;
         return {};
     }
+    // As graphics::DeadKeys: by Linux key code, the xkb symbols of the dead ones.
+    virtual std::map<std::uint32_t, std::array<std::uint32_t, 4>> dead_keys() { return {}; }
 
     // OpenGL contexts; 0 is failure. Core profile 3.2 or later.
     virtual int create_gl_context(int window, int major, int minor) = 0;
@@ -209,7 +212,7 @@ public:
     void set_fullscreen(int, bool) override;
     void set_maximized(int, bool) override;
     bool maximized(int) override;
-    void set_title_bar(int, std::uint32_t) override;
+    void set_title_bar(int, std::optional<std::uint32_t>) override;
     void set_shadow(int, bool) override;
     void set_opacity(int, double) override;
     double window_scale(int) override { return 1; }

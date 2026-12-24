@@ -69,7 +69,8 @@ protected:
 };
 
 KeyLevels us_letters(std::uint32_t mac_key) {
-    constexpr std::pair<std::uint32_t, char> kLetters[] = {{0, 'a'}, {8, 'c'}, {9, 'v'}, {6, 'z'}};
+    constexpr std::pair<std::uint32_t, char> kLetters[] = {{0, 'a'}, {8, 'c'}, {9, 'v'}, {6, 'z'}, {14, 'e'}};
+    if (mac_key == 24) return {kDeadKey | 0xfe51, 0, 0, 0};
     for (const auto& [key, letter] : kLetters) {
         if (key == mac_key) return {static_cast<std::uint32_t>(letter), static_cast<std::uint32_t>(letter - 32), 0, 0};
     }
@@ -176,7 +177,10 @@ TEST_F(WebViewHelperTest, APageInAPanelPaintsAndTakesInput) {
         document.onmousedown = e => { if (e.clientX == 300 && e.clientY == 200) s.background = '#00ff00'; };
         document.onwheel = e => { if (e.deltaY > 0) s.background = '#0000ff'; };
         t.onfocus = () => { s.background = '#ff00ff'; };
-        t.oninput = () => { if (t.value == 'aApasted') s.background = '#ffff00'; };
+        t.oninput = () => {
+            if (t.value == 'aApasted') s.background = '#ffff00';
+            if (t.value == '\u00e9') s.background = '#010203';
+        };
         window.onresize = () => { if (innerWidth == 480 && innerHeight == 320) s.background = '#00ffff'; };
         0;
     )")));
@@ -209,6 +213,10 @@ TEST_F(WebViewHelperTest, APageInAPanelPaintsAndTakesInput) {
     press(0, kPanelControl);
     press(8, kPanelControl);
     EXPECT_TRUE(pump([&] { return clipboard == "aApasted"; })) << clipboard;
+    press(24, 0);
+    press(14, 0);
+    EXPECT_TRUE(pump([&] { return pixel(5, 5) == 0xff010203; }))
+        << "a dead accent and a letter type one character: " << std::hex << pixel(5, 5);
 
     clipboard = "copied elsewhere";
     display.set_focused(false);

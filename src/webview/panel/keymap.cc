@@ -122,6 +122,7 @@ constexpr Key kKeys[] = {
 };
 
 std::string symbol(std::uint32_t character) {
+    if ((character & kDeadKey) != 0) return std::format("{:#x}", character & ~kDeadKey);
     return character >= 0x20 && character != 0x7f && character <= 0x10ffff ? std::format("U{:04X}", character)
                                                                            : std::string("NoSymbol");
 }

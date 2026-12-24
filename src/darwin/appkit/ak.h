@@ -4,6 +4,7 @@
 #pragma once
 
 #include <atomic>
+#include <forward_list>
 #include <map>
 #include <optional>
 #include <string>
@@ -74,6 +75,8 @@ struct Slot {
 struct State : Obj {
     ~State() override;
     std::vector<std::pair<const char*, Slot>> slots;
+    // Weak references, which stay registered at their address.
+    std::forward_list<std::pair<const char*, Id>> links;
     Rect frame, bounds;
     Id superview = nullptr;
     Id window = nullptr;
@@ -110,7 +113,7 @@ State& S(Id self);
 inline Rect rect_of(double x, double y, double w, double h) { return Rect{{x, y}, {w, h}}; }
 
 // Property tables: kind is one of b(ool) i(nteger) d(ouble) @(object) r(ect)
-// s(ize) p(oint) e(dge insets). The key is the property name.
+// s(ize) p(oint) e(dge insets) w(eak object, see link_prop). The key is the property name.
 struct Prop {
     const char* name;
     char kind;
@@ -122,6 +125,9 @@ Slot& slot_in(State& state, const char* interned_key);
 Slot& slot(Id self, const char* key);
 Id object_prop(Id self, const char* key);
 void set_object_prop(Id self, const char* key, Id value);
+// A delegate or target: weak in Studio, as on macOS. The Player's stay retained.
+Id link_prop(Id self, const char* key);
+void set_link_prop(Id self, const char* key, Id value);
 double number_prop(Id self, const char* key);
 void set_number_prop(Id self, const char* key, double value);
 

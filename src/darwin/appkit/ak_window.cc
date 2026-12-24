@@ -33,6 +33,7 @@
 #include "nightcap/graphics/pacing.h"
 #include "nightcap/graphics/surface_commits.h"
 #if NIGHTCAP_HAVE_METAL
+#include "nightcap/graphics/dead_keys.h"
 #include "nightcap/graphics/window_looks.h"
 #endif
 #include "nightcap/platform/sdl/clipboard.h"
@@ -222,8 +223,14 @@ public:
         return w != nullptr && (SDL_GetWindowFlags(w) & SDL_WINDOW_MAXIMIZED) != 0;
     }
 #if NIGHTCAP_HAVE_METAL
-    void set_title_bar(int window, std::uint32_t rgb) override {
+    void set_title_bar(int window, std::optional<std::uint32_t> rgb) override {
         nightcap::graphics::SetTitleBarColor(find(window), rgb, looks_);
+    }
+    std::map<std::uint32_t, std::array<std::uint32_t, 4>> dead_keys() override {
+        SDL_Window** const windows = SDL_GetWindows(nullptr);
+        SDL_Window* const any = windows != nullptr ? windows[0] : nullptr;
+        SDL_free(windows);
+        return nightcap::graphics::FindDeadKeys(any);
     }
     void set_shadow(int window, bool on) override { nightcap::graphics::SetWindowShadow(find(window), on); }
 #endif

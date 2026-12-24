@@ -57,7 +57,7 @@ bool HeadlessBackend::maximized(int window) {
     const auto it = impl_->windows.find(window);
     return it != impl_->windows.end() && it->second.maximized;
 }
-void HeadlessBackend::set_title_bar(int window, std::uint32_t rgb) {
+void HeadlessBackend::set_title_bar(int window, std::optional<std::uint32_t> rgb) {
     const std::lock_guard guard(impl_->lock);
     if (auto it = impl_->windows.find(window); it != impl_->windows.end()) it->second.looks.title_bar = rgb;
 }

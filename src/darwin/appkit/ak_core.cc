@@ -70,6 +70,8 @@ void set_o(Id self, Sel cmd, Id value) {
     s.obj = value;
     if (old != nullptr) objc::release(old);
 }
+Id get_w(Id self, Sel cmd) { return link_prop(self, key_of(cmd)); }
+void set_w(Id self, Sel cmd, Id value) { set_link_prop(self, key_of(cmd), value); }
 Rect get_r(Id self, Sel cmd) {
     const Slot& s = slot_of(self, cmd);
     return rect_of(s.v[0], s.v[1], s.v[2], s.v[3]);
@@ -805,6 +807,7 @@ State::~State() {
     for (auto& entry : slots) {
         if (entry.second.obj != nullptr) objc::release(entry.second.obj);
     }
+    for (auto& link : links) objc::weak_store(&link.second, nullptr);
     for (Id sub : subviews) objc::release(sub);
     if (content_view != nullptr) objc::release(content_view);
     for (Id monitor : monitors) objc::release(monitor);
@@ -844,6 +847,7 @@ void define_props(Builder& b, std::initializer_list<Prop> props) {
         case 'i': b.method(getter, get_i).method(setter.c_str(), set_i); break;
         case 'd': b.method(getter, get_d).method(setter.c_str(), set_d); break;
         case '@': b.method(getter, get_o).method(setter.c_str(), set_o); break;
+        case 'w': b.method(getter, get_w).method(setter.c_str(), set_w); break;
         case 'r': b.method(getter, get_r).method(setter.c_str(), set_r); break;
         case 's': b.method(getter, get_s).method(setter.c_str(), set_s); break;
         case 'p': b.method(getter, get_p).method(setter.c_str(), set_p); break;
@@ -890,6 +894,23 @@ void set_object_prop(Id self, const char* key, Id value) {
     const Id old = s.obj;
     s.obj = value;
     if (old != nullptr) objc::release(old);
+}
+Id link_prop(Id self, const char* key) {
+    if (!host_displays()) return object_prop(self, key);
+    auto& links = S(self).links;
+    const auto link = std::ranges::find(links, intern_key(key), &std::pair<const char*, Id>::first);
+    return link != links.end() ? keep(objc::weak_load_retained(&link->second)) : nullptr;
+}
+void set_link_prop(Id self, const char* key, Id value) {
+    if (!host_displays()) return set_object_prop(self, key, value);
+    auto& links = S(self).links;
+    const char* const name = intern_key(key);
+    auto link = std::ranges::find(links, name, &std::pair<const char*, Id>::first);
+    if (link == links.end()) {
+        links.emplace_front(name, nullptr);
+        link = links.begin();
+    }
+    objc::weak_store(&link->second, value);
 }
 double number_prop(Id self, const char* key) { return slot(self, key).v[0]; }
 void set_number_prop(Id self, const char* key, double value) { slot(self, key).v[0] = value; }
@@ -1126,8 +1147,10 @@ void update_title_bar(Id self) {
     const State& s = S(self);
     if (!host_displays() || s.backend_id == 0 || (s.style_mask & kStyleTitled) == 0) return;
     Id color = object_prop(self, "backgroundColor");
-    if (color == nullptr || number_prop(self, "titlebarAppearsTransparent") == 0) return;
-    if (msg<double>(color, "alphaComponent") < 1) return;
+    if (color == nullptr || number_prop(self, "titlebarAppearsTransparent") == 0 ||
+        msg<double>(color, "alphaComponent") < 1) {
+        return appkit_backend().set_title_bar(s.backend_id, std::nullopt);
+    }
     std::uint32_t rgb = 0;
     for (const char* part : {"redComponent", "greenComponent", "blueComponent"}) {
         rgb = rgb << 8 | static_cast<std::uint32_t>(std::lround(std::clamp(msg<double>(color, part), 0.0, 1.0) * 255));

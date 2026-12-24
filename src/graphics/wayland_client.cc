@@ -39,7 +39,8 @@ const Wayland* Load() {
             load(library, "wl_surface_interface", w.surface) &&
             load(library, "wl_subsurface_interface", w.subsurface) && load(library, "wl_region_interface", w.region) &&
             load(library, "wl_shm_interface", w.shm) && load(library, "wl_shm_pool_interface", w.shm_pool) &&
-            load(library, "wl_buffer_interface", w.buffer);
+            load(library, "wl_buffer_interface", w.buffer) && load(library, "wl_seat_interface", w.seat) &&
+            load(library, "wl_keyboard_interface", w.keyboard);
         return all ? &w : nullptr;
     }();
     return loaded;

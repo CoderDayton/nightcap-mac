@@ -90,6 +90,7 @@ target_link_libraries(nightcap_vma PUBLIC Vulkan::Vulkan GPUOpen::VulkanMemoryAl
 target_compile_options(nightcap_vma PRIVATE -w)
 
 add_library(nightcap_vulkan STATIC
+  dead_keys.cc
   overlay_compositor.cc
   present_scaler.cc
   vulkan_device.cc

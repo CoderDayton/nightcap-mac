@@ -549,6 +549,24 @@ TEST_F(DarwinAppKitPopups, TitleBarsTakeTheWindowsColor) {
     use_host_displays(false);
     EXPECT_EQ(backend()->looks(open(1)).title_bar, std::nullopt);
 }
+TEST_F(DarwinAppKitPopups, ATitleBarThatLosesItsColorGoesBackToTheDesktops) {
+    const int window = probe<int (*)(int)>(linker_, "_probe_open_colored_dialog")(1);
+    const auto after = [&](int how) {
+        probe<int (*)(int)>(linker_, "_probe_change_dialog")(how);
+        return backend()->looks(window).title_bar;
+    };
+    EXPECT_EQ(after(0), std::nullopt) << "no longer clear";
+    EXPECT_EQ(after(1), 0x3366ffu);
+    EXPECT_EQ(after(3), std::nullopt) << "a see-through color";
+    call("_probe_recolor_dialog");
+    EXPECT_EQ(after(1), 0xffffffu);
+    EXPECT_EQ(after(2), std::nullopt) << "no color";
+}
+TEST_F(DarwinAppKitPopups, StudiosDelegatesAndTargetsAreNotKeptAlive) {
+    EXPECT_EQ(call("_probe_links_let_go"), 10);
+    use_host_displays(false);
+    EXPECT_EQ(call("_probe_links_let_go"), 0) << "the Player's stay as they were";
+}
 TEST_F(DarwinAppKitPopups, OnlyAMenuThatFillsItsEdgesGetsAShadow) {
     const auto open = probe<int (*)(int)>(linker_, "_probe_open_shadowed_menu");
     const auto draw = probe<int (*)(int)>(linker_, "_probe_draw_looks");
