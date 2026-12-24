@@ -12,6 +12,13 @@ add_executable(ui_test ${NIGHTCAP_UI_TEST_SOURCES})
 set_target_properties(ui_test PROPERTIES AUTOMOC ON)
 target_include_directories(ui_test PRIVATE "${PROJECT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(ui_test PRIVATE Nightcap::Ui nightcap_uiplugin Qt6::Test Nightcap::CompileOptions GTest::gtest)
+# Named as the real one, which the launcher checks.
+add_executable(ui_portal_stand_in ui/portal_stand_in.cc)
+set_target_properties(ui_portal_stand_in PROPERTIES
+  OUTPUT_NAME xdg-desktop-portal RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/portal")
+target_link_libraries(ui_portal_stand_in PRIVATE Qt6::DBus Nightcap::CompileOptions)
+target_compile_definitions(ui_test PRIVATE NIGHTCAP_PORTAL_STAND_IN="$<TARGET_FILE:ui_portal_stand_in>")
+add_dependencies(ui_test ui_portal_stand_in)
 gtest_discover_tests(ui_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 # The desktop blur test talks to a real compositor when one is given.
 find_package(Qt6 6.8 QUIET COMPONENTS WaylandClient)
