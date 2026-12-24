@@ -63,6 +63,24 @@ struct Fill {
     // What was painted into other fills since this one was written.
     Damage missing;
 };
+// Oldest commit first.
+using Fills = std::vector<std::unique_ptr<Fill>>;
+
+// Brings `fill` up to date with `pixels`, of its size.
+void Write(const Fills& fills, Fill& fill, const std::uint32_t* pixels, std::size_t stride, const Damage& damage) {
+    for (const auto& held : fills) held->missing.Add(damage);
+    for (Box box : fill.missing.boxes()) {
+        box = {std::max(box.x0, 0), std::max(box.y0, 0), std::min(box.x1, fill.width), std::min(box.y1, fill.height)};
+        if (box.empty()) continue;
+        const std::size_t left = static_cast<std::size_t>(box.x0) * 4;
+        const std::size_t across = static_cast<std::size_t>(box.x1 - box.x0) * 4;
+        for (auto y = static_cast<std::size_t>(box.y0); y < static_cast<std::size_t>(box.y1); ++y) {
+            std::memcpy(fill.pixels + y * fill.stride + left,
+                        reinterpret_cast<const std::byte*>(pixels) + y * stride + left, across);
+        }
+    }
+    fill.missing.Clear();
+}
 
 }  // namespace
 
@@ -73,6 +91,9 @@ struct WaylandSubsurfaces::Child {
     int x = 0, y = 0, width = 0, height = 0;
     // Stacked below the window's own surface, so it does not show.
     bool under = false;
+    // Only for a child shown with `PaintChild`.
+    Fills fills;
+    int painted_width = 0, painted_height = 0;
 };
 
 struct WaylandSubsurfaces::Impl {
@@ -87,8 +108,7 @@ struct WaylandSubsurfaces::Impl {
     Proxy* subcompositor = nullptr;
     Proxy* viewporter = nullptr;
     Proxy* shm = nullptr;
-    // Oldest commit first.
-    std::vector<std::unique_ptr<Fill>> fills;
+    Fills fills;
     bool blank = true;
     std::uint32_t format = kXrgb8888;
     std::vector<Child*> children;
@@ -118,6 +138,7 @@ struct WaylandSubsurfaces::Impl {
         if (child->viewport != nullptr) Destroy(child->viewport, 0);
         Destroy(child->subsurface, 0);
         Destroy(child->surface, 0);
+        for (const auto& fill : child->fills) DropFill(*fill);
         delete child;
     }
 
@@ -142,18 +163,18 @@ struct WaylandSubsurfaces::Impl {
     }
     static void GlobalRemove(void*, Proxy*, std::uint32_t) {}
 
-    std::unique_ptr<Fill> NewFill(int width, int height) const {
+    std::unique_ptr<Fill> NewFill(int width, int height, std::uint32_t layout) const {
         auto fill = std::make_unique<Fill>();
         fill->width = width;
         fill->height = height;
-        fill->format = format;
+        fill->format = layout;
         fill->stride = static_cast<std::size_t>(width) * 4;
         fill->size = fill->stride * static_cast<std::size_t>(height);
         fill->missing.Add({0, 0, width, height});
         const wl::Pool shared = w.OpenPool(shm, fill->size);
         if (shared.pool == nullptr) return nullptr;
         fill->pixels = shared.pixels;
-        fill->buffer = w.MakeBuffer(shared.pool, 0, width, height, format);
+        fill->buffer = w.MakeBuffer(shared.pool, 0, width, height, layout);
         Destroy(shared.pool, 1);
         if (fill->buffer == nullptr) {
             munmap(fill->pixels, fill->size);
@@ -164,47 +185,49 @@ struct WaylandSubsurfaces::Impl {
         return fill;
     }
 
-    // One the compositor isn't reading, at the back of `fills`.
-    Fill* FreeFill(int width, int height) {
+    // One the compositor isn't reading, at the back of `held`.
+    Fill* FreeFill(Fills& held, int width, int height, std::uint32_t layout) {
         constexpr std::size_t kMostFills = 3;
         w.dispatch_queue_pending(display, queue);
-        std::erase_if(fills, [&](const std::unique_ptr<Fill>& fill) {
-            if (fill->busy || (fill->width == width && fill->height == height && fill->format == format)) return false;
+        std::erase_if(held, [&](const std::unique_ptr<Fill>& fill) {
+            if (fill->busy || (fill->width == width && fill->height == height && fill->format == layout)) return false;
             DropFill(*fill);
             return true;
         });
-        for (std::size_t i = fills.size(); i-- > 0;) {
-            if (fills[i]->busy) continue;
-            std::rotate(fills.begin() + static_cast<std::ptrdiff_t>(i),
-                        fills.begin() + static_cast<std::ptrdiff_t>(i) + 1, fills.end());
-            return fills.back().get();
+        for (std::size_t i = held.size(); i-- > 0;) {
+            if (held[i]->busy) continue;
+            std::rotate(held.begin() + static_cast<std::ptrdiff_t>(i),
+                        held.begin() + static_cast<std::ptrdiff_t>(i) + 1, held.end());
+            return held.back().get();
         }
-        std::unique_ptr<Fill> made = NewFill(width, height);
+        std::unique_ptr<Fill> made = NewFill(width, height, layout);
         if (made == nullptr) return nullptr;
         // A compositor that never lets go, as for a covered window, must not grow the list.
-        if (fills.size() == kMostFills) {
-            DropFill(*fills.front());
-            fills.erase(fills.begin());
+        if (held.size() == kMostFills) {
+            DropFill(*held.front());
+            held.erase(held.begin());
         }
-        fills.push_back(std::move(made));
-        return fills.back().get();
+        held.push_back(std::move(made));
+        return held.back().get();
     }
 
-    // Without a `fill`, only what is pending on the surface. Without `damage`, all of the fill is new.
-    void Commit(Fill* fill, const Damage* damage = nullptr) {
-        if (fill != nullptr) {
-            constexpr std::uint32_t kDamageBufferSince = 4;
-            w.marshal(parent, 1, nullptr, w.version(parent), 0, fill->buffer, 0, 0);
-            fill->busy = true;
-            if (damage == nullptr || w.version(parent) < kDamageBufferSince) {
-                w.marshal(parent, 2, nullptr, w.version(parent), 0, 0, 0, INT32_MAX, INT32_MAX);
-            } else {
-                for (const Box& box : damage->boxes()) {
-                    w.marshal(parent, 9, nullptr, w.version(parent), 0, box.x0, box.y0, box.x1 - box.x0,
-                              box.y1 - box.y0);
-                }
-            }
+    // Without `damage`, all of the fill is new.
+    void Attach(Proxy* surface, Fill& fill, const Damage* damage) const {
+        constexpr std::uint32_t kDamageBufferSince = 4;
+        w.marshal(surface, 1, nullptr, w.version(surface), 0, fill.buffer, 0, 0);
+        fill.busy = true;
+        if (damage == nullptr || w.version(surface) < kDamageBufferSince) {
+            w.marshal(surface, 2, nullptr, w.version(surface), 0, 0, 0, INT32_MAX, INT32_MAX);
+            return;
         }
+        for (const Box& box : damage->boxes()) {
+            w.marshal(surface, 9, nullptr, w.version(surface), 0, box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0);
+        }
+    }
+
+    // Without a `fill`, only what is pending on the surface.
+    void Commit(Fill* fill, const Damage* damage = nullptr) {
+        if (fill != nullptr) Attach(parent, *fill, damage);
         // SDL calls the whole surface opaque whenever it is resized, and when it stops being faded.
         if ((fill != nullptr ? fill->format : format) == kArgb8888) {
             w.marshal(parent, 4, nullptr, w.version(parent), 0, nullptr);
@@ -360,7 +383,7 @@ void WaylandSubsurfaces::Refresh(bool wanted) {
     const SurfaceCommits::Hold hold = WindowSurfaceCommits().ForCommit();
     if (!hold.held()) return;  // Tried again on the next frame.
     if (!resized) return s.Commit(nullptr);
-    Fill* const fill = s.FreeFill(width, height);
+    Fill* const fill = s.FreeFill(s.fills, width, height, s.format);
     if (fill == nullptr) return;
     std::memset(fill->pixels, 0, fill->size);
     fill->missing.Add({0, 0, width, height});
@@ -376,20 +399,9 @@ PaintResult WaylandSubsurfaces::Paint(const std::uint32_t* pixels, int width, in
     if (pixels == nullptr || width <= 0 || height <= 0) return PaintResult::kFailed;
     if (damage.empty() && !s.blank) return PaintResult::kShown;
     s.format = opaque ? kXrgb8888 : kArgb8888;
-    Fill* const fill = s.FreeFill(width, height);
+    Fill* const fill = s.FreeFill(s.fills, width, height, s.format);
     if (fill == nullptr) return PaintResult::kFailed;
-    for (const auto& held : s.fills) held->missing.Add(damage);
-    for (Box box : fill->missing.boxes()) {
-        box = {std::max(box.x0, 0), std::max(box.y0, 0), std::min(box.x1, width), std::min(box.y1, height)};
-        if (box.empty()) continue;
-        const std::size_t left = static_cast<std::size_t>(box.x0) * 4;
-        const std::size_t across = static_cast<std::size_t>(box.x1 - box.x0) * 4;
-        for (auto y = static_cast<std::size_t>(box.y0); y < static_cast<std::size_t>(box.y1); ++y) {
-            std::memcpy(fill->pixels + y * fill->stride + left,
-                        reinterpret_cast<const std::byte*>(pixels) + y * stride + left, across);
-        }
-    }
-    fill->missing.Clear();
+    Write(s.fills, *fill, pixels, stride, damage);
     const SurfaceCommits::Hold hold = WindowSurfaceCommits().ForCommit();
     if (!hold.held()) return PaintResult::kBusy;
     int window_width = 0, window_height = 0;
@@ -400,6 +412,27 @@ PaintResult WaylandSubsurfaces::Paint(const std::uint32_t* pixels, int width, in
     }
     s.Commit(fill, s.blank ? nullptr : &damage);
     s.blank = false;
+    return PaintResult::kShown;
+}
+
+PaintResult WaylandSubsurfaces::PaintChild(Child& child, const std::uint32_t* pixels, int width, int height,
+                                           std::size_t stride, const Damage& damage, bool opaque) {
+    Impl& s = *impl_;
+    if (pixels == nullptr || width <= 0 || height <= 0) return PaintResult::kFailed;
+    const bool all_new = child.painted_width != width || child.painted_height != height;
+    if (damage.empty() && !all_new) return PaintResult::kShown;
+    Fill* const fill = s.FreeFill(child.fills, width, height, opaque ? kXrgb8888 : kArgb8888);
+    if (fill == nullptr) {
+        child.painted_width = child.painted_height = 0;
+        for (const auto& held : child.fills) held->missing.Add({0, 0, held->width, held->height});
+        return PaintResult::kFailed;
+    }
+    Write(child.fills, *fill, pixels, stride, damage);
+    s.Attach(child.surface, *fill, all_new ? nullptr : &damage);
+    s.w.marshal(child.surface, 6, nullptr, s.w.version(child.surface), 0);
+    s.w.flush(s.display);
+    child.painted_width = width;
+    child.painted_height = height;
     return PaintResult::kShown;
 }
 

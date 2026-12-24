@@ -153,6 +153,10 @@ void note_layer_opaque(Id layer, bool opaque);
 bool layer_place(Id layer, Rect& out);
 // Each ancestor's index among its siblings, top first: views sort after those they draw over.
 std::vector<std::size_t> layer_depth(Id layer);
+std::vector<std::size_t> view_depth(Id view);
+int view_backend_window(Id view);
+// What its ancestors leave of a view, placed as `layer_place` does. False if nothing shows.
+bool view_shown(Id view, Rect& out);
 // Draws the windows marked for display since the last pass: drawRect: on each view that draws itself, then the
 // window's canvas goes on screen. One relaxed load when none is marked.
 void display_dirty_windows();

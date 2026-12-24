@@ -66,6 +66,13 @@ LayerState& g_mirror = *new LayerState;
 std::map<int, std::unique_ptr<graphics::WaylandSubsurfaces>>& g_split =
     *new std::map<int, std::unique_ptr<graphics::WaylandSubsurfaces>>;
 
+// Views painted by the CPU over a split window's layers.
+struct PaintedView {
+    int window = 0;
+    graphics::WaylandSubsurfaces::Child* child = nullptr;
+};
+std::map<Id, PaintedView>& g_painted = *new std::map<Id, PaintedView>;
+
 // Set with the first split window, so view changes elsewhere cost nothing here.
 std::atomic<bool> g_any_split{false};
 
@@ -120,6 +127,12 @@ void arrange(int window, graphics::WaylandSubsurfaces& surfaces) {
         place(surfaces, *held.child, at);
         shown.emplace_back(ak::layer_depth(self), held.child);
     }
+    for (const auto& [view, held] : g_painted) {
+        ak::Rect at;
+        if (held.window != window || ak::view_backend_window(view) != window || !ak::view_shown(view, at)) continue;
+        place(surfaces, *held.child, at);
+        shown.emplace_back(ak::view_depth(view), held.child);
+    }
     std::ranges::sort(shown, {}, [](const auto& entry) -> const auto& { return entry.first; });
     std::vector<graphics::WaylandSubsurfaces::Child*> over;
     for (const auto& entry : shown) over.push_back(entry.second);
@@ -150,6 +163,15 @@ LayerState* realize_child(Id self, Id device, int window, graphics::WaylandSubsu
     LayerState* held = keep({std::move(*layer), window, nullptr, child});
     arrange(window, surfaces);
     return held;
+}
+
+void drop_view_pixels_unless(Id view, int window) {
+    const std::lock_guard guard(g_lock);
+    const auto held = g_painted.find(view);
+    if (held == g_painted.end() || held->second.window == window) return;
+    if (const auto split = g_split.find(held->second.window); split != g_split.end())
+        split->second->Remove(held->second.child);
+    g_painted.erase(held);
 }
 
 void drop_child(Id self, LayerState& held) {
@@ -419,6 +441,11 @@ void close_layers(int window) {
             split->second->Remove(held.child);
             held.child = nullptr;
         }
+        std::erase_if(g_painted, [&](const auto& entry) {
+            if (entry.second.window != split->first) return false;
+            split->second->Remove(entry.second.child);
+            return true;
+        });
         split = g_split.erase(split);
     }
     if (g_mirror.layer != nullptr && (window == 0 || g_mirror.window == window)) {
@@ -447,6 +474,27 @@ graphics::PaintResult present_window_pixels(int window, const std::uint32_t* pix
         g_any_split.store(true, std::memory_order_relaxed);
     }
     return split->second->Paint(pixels, width, height, stride, damage, opaque);
+}
+
+void present_view_pixels(Id view, int window, const std::uint32_t* pixels, int width, int height, std::size_t stride,
+                         const graphics::Damage& damage, bool opaque) {
+    if (g_exiting.load()) return;
+    drop_view_pixels_unless(view, window);
+    const std::lock_guard guard(g_lock);
+    const auto split = g_split.find(window);
+    if (split == g_split.end()) return;
+    auto held = g_painted.find(view);
+    if (held == g_painted.end()) {
+        graphics::WaylandSubsurfaces::Child* const child = split->second->Add();
+        if (child == nullptr) return;
+        held = g_painted.emplace(view, PaintedView{window, child}).first;
+    }
+    arrange(window, *split->second);
+    split->second->PaintChild(*held->second.child, pixels, width, height, stride, damage, opaque);
+}
+
+void drop_view_pixels(Id view) {
+    if (!g_exiting.load()) drop_view_pixels_unless(view, 0);
 }
 
 std::shared_ptr<metal::Texture> mirror_target(Id buffer) {
@@ -516,6 +564,9 @@ std::vector<Id> layers_over_window() {
         for (const graphics::WaylandSubsurfaces::Child* child : surfaces->Over()) {
             for (const auto& [self, held] : g_layers) {
                 if (held.child == child) shown.push_back(self);
+            }
+            for (const auto& [view, held] : g_painted) {
+                if (held.child == child) shown.push_back(view);
             }
         }
     }

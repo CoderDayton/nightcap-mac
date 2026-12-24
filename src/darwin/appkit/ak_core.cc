@@ -588,14 +588,8 @@ struct OverlayPlace {
     graphics::Box shown;  // What its ancestors leave of it.
 };
 std::optional<OverlayPlace> overlay_place(Id view, const Canvas& c) {
-    Rect place;
-    if (!view_place(view, place)) return std::nullopt;
-    Rect shown = place;
-    for (Id up = S(view).superview; up != nullptr; up = S(up).superview) {
-        Rect around;
-        if (!view_place(up, around)) return std::nullopt;
-        shown = intersect(shown, around);
-    }
+    Rect place, shown;
+    if (!view_place(view, place) || !view_shown(view, shown)) return std::nullopt;
     const auto pixel = [&](double points) { return static_cast<int>(std::lround(points * c.scale)); };
     return OverlayPlace{
         pixel(place.origin.x),
@@ -620,6 +614,27 @@ void paint_overlays(Id window, Canvas& c) {
             o.overlay->paint(c.pixels.data(), c.width, c.height, place->x, place->y,
                              {part.x0 - place->x, part.y0 - place->y, part.x1 - place->x, part.y1 - place->y});
         }
+    }
+}
+
+// The window's own surface is under its Metal layers, so a page over one shows on a surface of its own.
+void present_overlays(Id window, const Canvas& c) {
+    for (const Overlaid& o : g_overlays) {
+        if (S(o.view).window != window) continue;
+        const std::optional<OverlayPlace> place = overlay_place(o.view, c);
+        if (!place || place->shown.empty()) continue;
+        const graphics::Box& shown = place->shown;
+        graphics::Damage changed;
+        for (const graphics::Box& box : c.damage.boxes()) {
+            const graphics::Box part = common(box, shown);
+            if (!part.empty())
+                changed.Add({part.x0 - shown.x0, part.y0 - shown.y0, part.x1 - shown.x0, part.y1 - shown.y0});
+        }
+        const auto width = static_cast<std::size_t>(c.width);
+        mtl::present_view_pixels(
+            o.view, S(window).backend_id,
+            c.pixels.data() + static_cast<std::size_t>(shown.y0) * width + static_cast<std::size_t>(shown.x0),
+            shown.x1 - shown.x0, shown.y1 - shown.y0, width * 4, changed, c.opaque);
     }
 }
 
@@ -657,6 +672,7 @@ void present_canvas(Id window) {
     switch (mtl::present_window_pixels(S(window).backend_id, c.pixels.data(), c.width, c.height,
                                        static_cast<std::size_t>(c.width) * 4, c.damage, c.opaque)) {
     case graphics::PaintResult::kShown:
+        if (!g_overlays.empty()) present_overlays(window, c);
         c.damage.Clear();
         c.shown = std::chrono::steady_clock::now();
         break;
@@ -953,10 +969,24 @@ void note_layer_opaque(Id layer, bool opaque) {
     if (Id window = layer_window(layer)) redraw_from_scratch(window);
 }
 bool layer_place(Id layer, Rect& out) { return view_place(S(layer).layer_host, out); }
+int view_backend_window(Id view) {
+    Id window = S(view).window;
+    return window != nullptr ? S(window).backend_id : 0;
+}
+bool view_shown(Id view, Rect& out) {
+    if (!view_place(view, out)) return false;
+    for (Id up = S(view).superview; up != nullptr; up = S(up).superview) {
+        Rect around;
+        if (!view_place(up, around)) return false;
+        out = intersect(out, around);
+    }
+    return out.size.width > 0 && out.size.height > 0;
+}
 
-std::vector<std::size_t> layer_depth(Id layer) {
+std::vector<std::size_t> layer_depth(Id layer) { return view_depth(S(layer).layer_host); }
+std::vector<std::size_t> view_depth(Id view) {
     std::vector<std::size_t> depth;
-    for (Id view = S(layer).layer_host; view != nullptr && S(view).superview != nullptr; view = S(view).superview) {
+    for (; view != nullptr && S(view).superview != nullptr; view = S(view).superview) {
         const std::vector<Id>& siblings = S(S(view).superview).subviews;
         depth.push_back(static_cast<std::size_t>(std::ranges::find(siblings, view) - siblings.begin()));
     }
@@ -971,6 +1001,7 @@ void set_overlay(Id view, Overlay* overlay) {
         return;
     }
     if (g_pointer_view == view) g_pointer_view = nullptr;
+    mtl::drop_view_pixels(view);
     redraw_from_scratch(S(view).window);
 }
 

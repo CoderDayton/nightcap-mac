@@ -49,12 +49,17 @@ void settle_frames();
 void expose_window(int window);
 // Views moved, hid, or came and went: split windows' surfaces follow, drawn or not.
 void sync_layers();
-// The layers whose surfaces show over their window's own, bottom first.
+// The layers and painted views whose surfaces show over their window's own, bottom first.
 std::vector<fnd::Id> layers_over_window();
 // Shows CPU-drawn XRGB pixels (the window's size in pixels) on backend `window`'s own surface, under its layers.
 // Fails where one layer presents on that surface, or off Wayland.
 graphics::PaintResult present_window_pixels(int window, const std::uint32_t* pixels, int width, int height,
                                             std::size_t stride, const graphics::Damage& damage, bool opaque);
+// Shows the visible part of `view` on a surface of its own, stacked among the window's layers as the views are.
+// Does nothing, and loses `damage`, until `present_window_pixels` has succeeded once for the window.
+void present_view_pixels(fnd::Id view, int window, const std::uint32_t* pixels, int width, int height,
+                         std::size_t stride, const graphics::Damage& damage, bool opaque);
+void drop_view_pixels(fnd::Id view);
 
 #if NIGHTCAP_HAVE_METAL
 

@@ -698,6 +698,8 @@ graphics::PaintResult present_window_pixels(int, const std::uint32_t*, int, int,
                                             bool) {
     return graphics::PaintResult::kFailed;
 }
+void present_view_pixels(fnd::Id, int, const std::uint32_t*, int, int, std::size_t, const graphics::Damage&, bool) {}
+void drop_view_pixels(fnd::Id) {}
 #endif
 
 }  // namespace mtl

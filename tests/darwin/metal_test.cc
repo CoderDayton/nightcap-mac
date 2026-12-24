@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "catalog.h"
+#include "darwin/appkit/ak.h"
 #include "graphics/metal.h"
 #include "nightcap/darwin/texture_overrides.h"
 #include "nightcap/graphics/texture_override.h"
@@ -200,6 +201,56 @@ TEST_F(DarwinMetal, SplitLayersStackAsTheirViewsAndLeaveWithThem) {
     EXPECT_EQ(mtl::layers_over_window(), (Layers{content, panel}));
     remove();
     EXPECT_EQ(mtl::layers_over_window(), (Layers{content}));
+}
+
+class GreenPage final : public ak::Overlay {
+public:
+    void placed(std::optional<ak::Size>, double) override {}
+    void paint(std::uint32_t* pixels, int width, int, int x, int y, graphics::Box box) override {
+        for (int row = y + box.y0; row < y + box.y1; ++row)
+            std::fill_n(pixels + row * width + x + box.x0, box.x1 - box.x0, 0xff00ff00u);
+    }
+    void pointer_left() override {}
+    void keys_left() override {}
+};
+
+// Studio's Creator Store: a web page over a panel the GPU draws.
+TEST_F(DarwinMetal, APageShowsOverTheLayersItsViewIsOver) {
+    LoadWithGpu();
+    if (IsSkipped()) return;
+    ASSERT_EQ(call("_probe_layer_setup"), 1);
+    ASSERT_EQ(call("_probe_panel_setup"), 1);
+    if (mtl::layers_over_window().empty()) GTEST_SKIP() << "needs a Wayland window";
+    const auto layer = [&](const char* name) { return static_cast<fnd::Id>(probe<void* (*)()>(linker_, name)()); };
+    const fnd::Id content = layer("_probe_content_layer");
+    const fnd::Id panel = layer("_probe_panel_layer");
+    const auto hide = probe<void (*)(int)>(linker_, "_probe_panel_hide");
+    ASSERT_NE(hide, nullptr);
+    using Shown = std::vector<fnd::Id>;
+
+    fnd::Id page = fnd::msg<fnd::Id, ak::Rect>(fnd::msg(fnd::as_id(objc::class_named("NSView")), "alloc"),
+                                               "initWithFrame:", ak::rect_of(40, 40, 200, 200));
+    fnd::msg<void>(ak::S(ak::S(panel).layer_host).superview, "addSubview:", page);
+    const auto shown = [&] {
+        Shown over = mtl::layers_over_window();
+        std::erase_if(over, [&](fnd::Id id) { return id != content && id != panel && id != page; });
+        return over;
+    };
+    GreenPage green;
+    ak::set_overlay(page, &green);
+    hide(0);
+    hide(0);
+    EXPECT_EQ(shown(), (Shown{content, panel, page}));
+    fnd::msg<void, signed char>(page, "setHidden:", 1);
+    hide(0);
+    EXPECT_EQ(shown(), (Shown{content, panel}));
+    fnd::msg<void, signed char>(page, "setHidden:", 0);
+    hide(0);
+    EXPECT_EQ(shown(), (Shown{content, panel, page}));
+    ak::set_overlay(page, nullptr);
+    EXPECT_EQ(shown(), (Shown{content, panel}));
+    fnd::msg<void>(page, "removeFromSuperview");
+    objc::release(page);
 }
 
 TEST_F(DarwinMetal, TimedPresentsWaitForTheirTimeAndReportWhenTheyWereShown) {

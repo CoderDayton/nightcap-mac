@@ -53,6 +53,9 @@ public:
     // next paint. `damage` is what changed since the last paint that was shown.
     PaintResult Paint(const std::uint32_t* pixels, int width, int height, std::size_t stride, const Damage& damage,
                       bool opaque);
+    // The same on a child no Vulkan surface is made on, scaled to the size it was placed at.
+    PaintResult PaintChild(Child& child, const std::uint32_t* pixels, int width, int height, std::size_t stride,
+                           const Damage& damage, bool opaque);
 
 private:
     std::unique_ptr<Impl> impl_;
