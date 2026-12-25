@@ -58,12 +58,15 @@ protected:
     Result<VkDescriptorSet> Allocate(VkDescriptorPool pool, VkDescriptorSetLayout layout);
     void WaitIdle();
     Slot NextSlot();
+    // Slots of this size from the next one on. What was in the old ones is gone.
+    Result<void> ResizeSlots(VkDeviceSize slot_bytes);
     // Buffers recorded earlier may still read these: freed kSlots frames on.
     void Retire(std::vector<Image> images);
     void FreeRetired(bool all);
     void ForgetBytes() { bytes_ = 0; }
 
     VkBuffer params() const { return params_; }
+    VkDeviceSize slot_bytes() const { return slot_bytes_; }
     VkSampler linear() const { return linear_; }
     VkSampler nearest() const { return nearest_; }
     std::uint64_t frame() const { return frame_; }
@@ -73,6 +76,8 @@ private:
     struct Retired {
         std::vector<Image> images;
         std::uint64_t frame = 0;
+        VkBuffer buffer = VK_NULL_HANDLE;
+        VmaAllocation_T* memory = nullptr;
     };
 
     std::mutex& queue_lock_;
@@ -81,6 +86,7 @@ private:
     VkBuffer params_ = VK_NULL_HANDLE;
     VmaAllocation_T* params_memory_ = nullptr;
     void* params_mapped_ = nullptr;
+    HostMemory params_kind_ = HostMemory::kWriteOnly;
     VkDeviceSize slot_bytes_ = 0;
     std::vector<VkDescriptorPool> pools_;
     std::uint64_t frame_ = 0;

@@ -646,7 +646,10 @@ void SceneUpscaler::Follow(VkCommandBuffer commands, const upscale::Camera& now,
         part_tracker_.Forget();
         return;
     }
-    const std::span<const PartDraw* const> parts = part_tracker_.Follow(parts_, depth, now, last, inputs.render);
+    const std::uint32_t budget =
+        character_motion_ != nullptr ? character_motion_->triangles() : upscale::MotionBudget::kGpuTriangles.start;
+    const std::span<const PartDraw* const> parts =
+        part_tracker_.Follow(parts_, depth, now, last, inputs.render, budget / PartTracker::kBudgetShare);
     if (characters_.empty() && parts.empty()) {
         tracker_.Forget();
         parts_.clear();
@@ -663,9 +666,15 @@ void SceneUpscaler::Follow(VkCommandBuffer commands, const upscale::Camera& now,
         }
     }
     if (done) {
-        const upscale::CharacterMotion::Rows rows = character_motion_->Begin();
+        using Clock = std::chrono::steady_clock;
+        using Nanoseconds = std::chrono::duration<double, std::nano>;
+        const Clock::time_point begun = Clock::now();
         const std::span<const CharacterTracker::Chosen> chosen =
-            tracker_.Follow(characters_, depth, now, last, inputs.render, rows);
+            tracker_.Follow(characters_, depth, now, last, inputs.render, *character_motion_, pose_budget_.count(),
+                            budget - std::min(budget, part_tracker_.triangles()));
+        pose_budget_.Learn(Nanoseconds(Clock::now() - begun).count(),
+                           Nanoseconds(begun - std::exchange(last_follow_, begun)).count(), tracker_.posed(),
+                           tracker_.short_of_poses());
         for (const CharacterTracker::Chosen& each : chosen) {
             for (const CharacterDraw::Place& stream : each.draw->streams) {
                 if (stream.buffer != nullptr) hold(stream.buffer);
@@ -678,10 +687,10 @@ void SceneUpscaler::Follow(VkCommandBuffer commands, const upscale::Camera& now,
         }
         const std::span<const upscale::CharacterMesh> characters = tracker_.Meshes();
         moved_meshes_.assign(characters.begin(), characters.end());
-        part_tracker_.AddMeshes(rows, moved_meshes_);
+        part_tracker_.AddMeshes(character_motion_->rows(), moved_meshes_);
         if (!moved_meshes_.empty()) {
-            done =
-                character_motion_->Record(commands, moved_meshes_, now.view_projection, last->view_projection, inputs);
+            done = character_motion_->Record(commands, moved_meshes_, now.view_projection, last->view_projection,
+                                             inputs, tracker_.short_of_triangles() || part_tracker_.short_of());
         }
         tracker_.Advance();
     }

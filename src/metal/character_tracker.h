@@ -12,6 +12,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <unordered_map>
 #include <vector>
 
 #include "nightcap/metal/pipeline.h"
@@ -50,14 +51,15 @@ struct CharacterDraw {
 std::optional<CharacterDraw> NoteCharacter(const CharacterVertices& vertices, std::uint32_t fetched,
                                            const StageBindings& vertex);
 
-// Picks the characters worth exact motion: the largest on screen that moved since
-// the last upscaled frame. The camera's motion is already right for the rest.
+// Picks the characters worth exact motion: those on screen that moved since the
+// last upscaled frame. When they cost too much, the player's own comes first, then
+// the largest near the player or the camera. The camera's motion is already right
+// for the rest.
 class CharacterTracker {
 public:
     // In render pixels a stud: a character about 10 pixels tall. Smaller ones
     // look no better with their motion.
     static constexpr float kSmallest = 2.0F;
-    static constexpr std::uint32_t kMostTriangles = 250'000;
     // A longer step in one frame is a respawn or a teleport.
     static constexpr float kJump = 3.0F;
     // In render pixels a frame. History adds up what is skipped: at 1/16 it
@@ -70,11 +72,18 @@ public:
         std::uint32_t before = 0;
     };
 
-    // `last` is the camera of the frame before, none after a cut. Poses go into
-    // `rows`, from upscale::CharacterMotion::Begin, once each frame.
+    // `last` is the camera of the frame before, none after a cut. Begins `motion`'s
+    // frame and writes the poses there, once each. Looks at up to
+    // `poses` and picks up to `triangles`.
     std::span<const Chosen> Follow(std::span<const CharacterDraw> draws, const Texture* depth,
                                    const upscale::Camera& now, const std::optional<upscale::Camera>& last,
-                                   VkExtent2D render, upscale::CharacterMotion::Rows rows);
+                                   VkExtent2D render, upscale::CharacterMotion& motion, std::uint32_t poses,
+                                   std::uint32_t triangles);
+    // How many poses the last Follow looked at, and whether it left out characters
+    // for want of poses or of triangles.
+    std::uint32_t posed() const { return static_cast<std::uint32_t>(posed_); }
+    bool short_of_poses() const { return short_of_poses_; }
+    bool short_of_triangles() const { return short_of_triangles_; }
     // The picked draws, for upscale::CharacterMotion::Record.
     std::span<const upscale::CharacterMesh> Meshes();
     void Advance();
@@ -86,18 +95,26 @@ private:
         std::uint64_t key = 0;
         std::uint32_t at = 0;
         bool drawn = false;
+        // Not when a limit left it out: then only its place is known.
+        bool posed = true;
+        std::array<float, 3> place{};
     };
     struct Candidate {
         const CharacterDraw* draw = nullptr;
+        std::array<float, 3> at{};
         float pixels_a_stud = 0.0F;
+        // In studs, along the view and beside its middle.
+        float ahead = 0.0F;
+        float aside = 0.0F;
+        float worth = 0.0F;
     };
 
     enum Skip : std::uint8_t {
         kOtherDepth,
         kOffScreen,
         kSmall,
-        kPastMostDraws,
-        kPastMostTriangles,
+        kPastPoses,
+        kPastTriangles,
         kNew,
         kAmbiguous,
         kDrawnAlready,
@@ -107,14 +124,25 @@ private:
         kSkips
     };
 
+    void Rank(const upscale::Camera& now);
+    void FindPlayer(const upscale::Camera& now);
+    // In studs across, measured once a mesh.
+    float Size(const CharacterDraw& draw, std::uint32_t& left);
     // The pose this one was last frame.
     std::expected<Tracked*, Skip> Before(const Tracked& now, const std::array<float, 3>& camera_moved);
     void Report(std::size_t drawn);
 
     std::vector<Candidate> candidates_;
+    std::unordered_map<std::uint64_t, float> sizes_;
+    // In world positions, none after a cut or a while in which everyone fit.
+    std::optional<std::array<float, 3>> player_;
+    std::uint32_t unranked_ = 0;
     std::vector<Tracked> now_, before_;
     upscale::CharacterMotion::Rows rows_;
     std::uint32_t next_row_ = 0;
+    std::size_t posed_ = 0;
+    bool short_of_poses_ = false;
+    bool short_of_triangles_ = false;
     std::vector<Chosen> chosen_;
     std::vector<upscale::CharacterMesh> meshes_;
     std::uint64_t frames_ = 0, seen_ = 0, picked_ = 0, triangles_ = 0;
