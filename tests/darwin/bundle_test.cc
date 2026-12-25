@@ -4,10 +4,14 @@
 #include <gtest/gtest.h>
 #include <unistd.h>
 
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 
+#include "darwin/foundation/fnd.h"
+#include "nightcap/darwin/coregraphics.h"
 #include "nightcap/darwin/foundation.h"
 #include "probe_image.h"
 
@@ -92,6 +96,39 @@ TEST_F(DarwinBundle, NamesItsOwnFolders) {
     // Apple's name is PlugIns; the folder on disk is Plugins, as a Mac volume allows.
     ASSERT_EQ(fn<int (*)(char*, long)>("_probe_plugins_url")(out_, sizeof out_), 1);
     EXPECT_EQ(fs::path(out_), app_ / "Contents/Plugins");
+}
+
+// Each place Studio opens is another Studio, all with one preferences file.
+TEST_F(DarwinBundle, AStudiosSaveKeepsWhatAnotherStudioSaved) {
+    const fs::path file = root_ / "home/Library/Preferences/com.example.fake.plist";
+    write(file, plist(entry("Theme", "Dark") + entry("Gone", "yes")));
+    const char* const old_home = std::getenv("HOME");
+    const std::string home = old_home != nullptr ? old_home : "";
+    setenv("HOME", (root_ / "home").c_str(), 1);
+    use_host_displays(true);
+    const auto set = [](const char* key, const char* value) {
+        fnd::user_defaults_set(fnd::string_utf8(key), fnd::string_utf8(value));
+    };
+    set("Mine", "1");
+    write(file, plist(entry("Theme", "Light") + entry("Font", "Big") + entry("Mine", "0")));
+    set("Mine", "2");
+    fnd::user_defaults_save();
+    use_host_displays(false);
+    old_home != nullptr ? setenv("HOME", home.c_str(), 1) : unsetenv("HOME");
+
+    std::ifstream in(file, std::ios::binary);
+    const std::string bytes{std::istreambuf_iterator<char>(in), {}};
+    if (bytes.starts_with("<?xml")) GTEST_SKIP() << "an earlier test in this process already opened the preferences";
+    const fnd::Id saved = fnd::plist_read(bytes);
+    ASSERT_NE(saved, nullptr);
+    const auto text = [&](const char* key) {
+        const fnd::Id value = fnd::msg(saved, "objectForKey:", fnd::string_utf8(key));
+        return value != nullptr ? fnd::utf8_of(value) : std::string("-");
+    };
+    EXPECT_EQ(text("Theme"), "Light");
+    EXPECT_EQ(text("Font"), "Big");
+    EXPECT_EQ(text("Mine"), "2");
+    EXPECT_EQ(text("Gone"), "-");
 }
 
 TEST_F(DarwinBundle, FindsResourcesInSubfolders) {

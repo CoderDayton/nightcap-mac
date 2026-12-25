@@ -5,6 +5,7 @@
 
 #include <fcntl.h>
 #include <langinfo.h>
+#include <sys/file.h>
 #include <unistd.h>
 #include <locale.h>
 
@@ -21,6 +22,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <vector>
 
 #include "fnd_string.h"
@@ -372,6 +374,8 @@ Id zone_known_names(Class, Sel) {
 
 std::mutex g_defaults_lock;
 std::string g_defaults_file;  // empty: memory only
+// Studio only: the keys set since the last save.
+std::set<std::string> g_defaults_changed;
 bool g_defaults_dirty = false;
 std::chrono::steady_clock::time_point g_defaults_written;
 
@@ -387,17 +391,20 @@ std::string defaults_file() {
 
 Id new_mutable_dictionary() { return objc::retain(msg(cmsg(g_classes.mutable_dictionary, "alloc"), "init")); }
 
+// Null when there is none, or it can't be read.
+Id saved_defaults() {
+    std::ifstream in(g_defaults_file, std::ios::binary);
+    if (g_defaults_file.empty() || !in) return nullptr;
+    const std::string bytes{std::istreambuf_iterator<char>(in), {}};
+    Id saved = plist_read(bytes);
+    return saved != nullptr && is_kind(saved, g_classes.dictionary) ? saved : nullptr;
+}
+
 Id defaults_store() {
     static Id store = [] {
         Id dictionary = new_mutable_dictionary();
         g_defaults_file = defaults_file();
-        std::ifstream in(g_defaults_file, std::ios::binary);
-        if (!g_defaults_file.empty() && in) {
-            const std::string bytes{std::istreambuf_iterator<char>(in), {}};
-            Id saved = plist_read(bytes);
-            if (saved != nullptr && is_kind(saved, g_classes.dictionary))
-                msg<void>(dictionary, "addEntriesFromDictionary:", saved);
-        }
+        if (Id saved = saved_defaults()) msg<void>(dictionary, "addEntriesFromDictionary:", saved);
         return dictionary;
     }();
     return store;
@@ -408,14 +415,26 @@ Id defaults_registered() {
     return registered;
 }
 
-// Under g_defaults_lock. Written to a temporary file, then renamed over the old one.
-void save_defaults() {
-    if (!g_defaults_dirty || g_defaults_file.empty()) return;
+// Takes what another Studio saved since, keeping the keys set here.
+void merge_saved_defaults() {
+    Id saved = saved_defaults();
+    if (saved == nullptr) return;
+    Id merged = new_mutable_dictionary();
+    msg<void>(merged, "addEntriesFromDictionary:", saved);
+    for (const std::string& name : g_defaults_changed) {
+        Id key = string_utf8(name);
+        if (Id value = msg(defaults_store(), "objectForKey:", key))
+            msg<void>(merged, "setObject:forKey:", value, key);
+        else
+            msg<void>(merged, "removeObjectForKey:", key);
+    }
+    msg<void>(defaults_store(), "setDictionary:", merged);
+    objc::release(merged);
+}
+
+void write_defaults() {
     const std::optional<std::string> bytes = plist_binary(defaults_store());
     if (!bytes) return;
-    std::error_code ignored;
-    std::filesystem::create_directories(std::filesystem::path(g_defaults_file).parent_path(), ignored);
-    // Two Studios can save at once.
     const std::string temp = g_defaults_file + (host_displays() ? "." + std::to_string(::getpid()) : "") + ".tmp";
     const int fd = ::open(temp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
     if (fd < 0) return;
@@ -426,7 +445,23 @@ void save_defaults() {
         return;
     }
     g_defaults_dirty = false;
+    g_defaults_changed.clear();
     g_defaults_written = std::chrono::steady_clock::now();
+}
+
+// Under g_defaults_lock. Written to a temporary file, then renamed over the old one.
+void save_defaults() {
+    if (!g_defaults_dirty || g_defaults_file.empty()) return;
+    const std::filesystem::path folder = std::filesystem::path(g_defaults_file).parent_path();
+    std::error_code ignored;
+    std::filesystem::create_directories(folder, ignored);
+    if (!host_displays()) return write_defaults();
+    // Each place Studio opens is another Studio with the same file, so they take turns.
+    const int turn = ::open(folder.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (turn >= 0) (void)::flock(turn, LOCK_EX);
+    merge_saved_defaults();
+    write_defaults();
+    if (turn >= 0) ::close(turn);
 }
 
 Id defaults_shared(Class cls, Sel) {
@@ -449,6 +484,7 @@ void defaults_set(Id, Sel, Id value, Id key) {
     else
         msg<void>(defaults_store(), "setObject:forKey:", value, key);
     g_defaults_dirty = true;
+    if (host_displays()) g_defaults_changed.insert(utf8_of(key));
     // At most one write a second; a crash keeps everything set before the last one.
     if (std::chrono::steady_clock::now() - g_defaults_written >= std::chrono::seconds(1)) save_defaults();
 }
