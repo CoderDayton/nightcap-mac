@@ -14,6 +14,8 @@
 #include "bridge/updater_job.h"
 #include "bridge/worker.h"
 
+class QTimer;
+
 namespace nightcap::ui {
 
 class LaunchController;
@@ -34,11 +36,14 @@ class StudioController : public QObject {
     Q_PROPERTY(QString progress READ progress NOTIFY changed)
     Q_PROPERTY(QString installError READ installError NOTIFY changed)
     Q_PROPERTY(bool starting READ starting NOTIFY changed)
+    Q_PROPERTY(bool running READ running NOTIFY changed)
     Q_PROPERTY(QString launchError READ launchError NOTIFY changed)
 
 public:
-    StudioController(std::filesystem::path store, std::optional<std::filesystem::path> updater,
-                     std::filesystem::path game_program, Worker* worker, QObject* parent = nullptr);
+    // `lock` is the file a running Studio holds.
+    StudioController(std::filesystem::path store, std::filesystem::path lock,
+                     std::optional<std::filesystem::path> updater, std::filesystem::path game_program, Worker* worker,
+                     QObject* parent = nullptr);
 
     bool known() const { return known_; }
     QString installed() const { return installed_; }
@@ -48,10 +53,12 @@ public:
     QString progress() const { return job_->progress(); }
     QString installError() const { return install_error_; }
     bool starting() const;
+    bool running() const { return running_; }
     QString launchError() const;
     void set_updater(std::filesystem::path updater) { updater_ = std::move(updater); }
 
     Q_INVOKABLE void load();
+    void probe();
     Q_INVOKABLE void install();
     Q_INVOKABLE void launch();
     Q_INVOKABLE void dismissErrors();
@@ -61,10 +68,13 @@ signals:
 
 private:
     std::filesystem::path store_;
+    std::filesystem::path lock_;
     std::optional<std::filesystem::path> updater_;
     Worker* worker_;
     UpdaterJob* job_;
     LaunchController* launch_;
+    QTimer* watch_;
+    bool running_ = false;
     bool known_ = false;
     bool loading_ = false;
     bool reload_ = false;

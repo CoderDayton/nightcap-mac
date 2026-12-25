@@ -86,15 +86,19 @@ Rectangle {
     readonly property string studioError: dock.studio.installError !== "" ? dock.studio.installError
         : dock.studio.launchError
     readonly property bool studioMissing: dock.studio.known && dock.studio.installed === ""
-    readonly property bool canLaunch: dock.studio.installed !== "" && !dock.studio.starting && !dock.studio.installing
+    readonly property bool canLaunch: dock.studio.installed !== "" && !dock.studio.starting && !dock.studio.running
+        && !dock.studio.installing
+    readonly property string studioVersion: dock.studio.installed === "" ? ""
+        : qsTr("Studio %1").arg(dock.short(dock.studio.installed))
     // Studio's [headline, second line, dot], as `view` is the game's.
     readonly property var studioView: dock.studioError !== "" ? [dock.studioError, "", "bad"]
         : dock.studio.installing ? [dock.studio.percent >= 0
             ? qsTr("Installing Roblox Studio… %1%").arg(dock.studio.percent) : qsTr("Installing Roblox Studio…"), "", "busy"]
         : dock.studio.starting ? [qsTr("Starting Roblox Studio…"), "", "busy"]
+        : dock.studio.running ? [qsTr("Running"), dock.studioVersion, "busy"]
         : !dock.studio.known ? [qsTr("Looking for Roblox Studio…"), "", "plain"]
         : dock.studioMissing ? [qsTr("Not installed"), "", "plain"]
-        : [qsTr("Ready"), qsTr("Studio %1").arg(dock.short(dock.studio.installed)), "good"]
+        : [qsTr("Ready"), dock.studioVersion, "good"]
     readonly property var shown: dock.player ? dock.view : dock.studioView
     readonly property string tone: dock.shown[2]
     readonly property bool failed: dock.player ? dock.error !== "" : dock.studioError !== ""

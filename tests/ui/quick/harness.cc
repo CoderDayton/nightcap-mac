@@ -54,7 +54,9 @@ Harness::Harness(QQmlEngine* engine) : QObject(engine) {
                       100);
         }
     });
-    backend_ = std::make_unique<Backend>(ScratchOptions(scratch_.path(), std::make_shared<FakeAudio>()));
+    BackendOptions options = ScratchOptions(scratch_.path(), std::make_shared<FakeAudio>());
+    options.cache.studio_lock = scratch_.path() / "studio.lock";
+    backend_ = std::make_unique<Backend>(std::move(options));
     backend_->desktop()->set_opener([](const QUrl&) { return true; });
     QQmlEngine::setObjectOwnership(backend_.get(), QQmlEngine::CppOwnership);
     backend_->servers()->load();
@@ -158,6 +160,22 @@ void Harness::installStudio() {
 }
 
 void Harness::finishStudio() { std::filesystem::remove(scratch_.path() / "studio-installing"); }
+
+void Harness::openStudio() {
+    test_support::WriteFile(scratch_.path() / "data" / "studio" / "current.json",
+                            R"({"version_name":"0.751.0.1","client_version":"version-bb"})");
+    auto lock = instance::InstanceLock::acquire(scratch_.path() / "studio.lock");
+    if (lock && lock->owned()) studio_lock_.emplace(std::move(*lock));
+    backend_->studio()->load();
+    backend_->activate();
+}
+
+void Harness::closeStudio() { studio_lock_.reset(); }
+
+void Harness::removeStudio() {
+    std::filesystem::remove(scratch_.path() / "data" / "studio" / "current.json");
+    backend_->studio()->load();
+}
 
 void Setup::qmlEngineAvailable(QQmlEngine* engine) {
     engine->rootContext()->setContextProperty(QStringLiteral("harness"), new Harness(engine));

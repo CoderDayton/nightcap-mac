@@ -3,37 +3,59 @@
 
 #include "bridge/studio_controller.h"
 
+#include <QTimer>
+
 #include <chrono>
 #include <utility>
 
 #include "bridge/launch_controller.h"
 #include "bridge/value_convert.h"
+#include "nightcap/instance/instance_lock.h"
 #include "nightcap/settings/roblox_updates.h"
 
 namespace nightcap::ui {
 
-StudioController::StudioController(std::filesystem::path store, std::optional<std::filesystem::path> updater,
-                                   std::filesystem::path game_program, Worker* worker, QObject* parent)
+StudioController::StudioController(std::filesystem::path store, std::filesystem::path lock,
+                                   std::optional<std::filesystem::path> updater, std::filesystem::path game_program,
+                                   Worker* worker, QObject* parent)
     : QObject(parent),
       store_(std::move(store)),
+      lock_(std::move(lock)),
       updater_(std::move(updater)),
       worker_(worker),
       job_(new UpdaterJob(this)),
-      launch_(new LaunchController(std::move(game_program), this)) {
+      launch_(new LaunchController(std::move(game_program), this)),
+      watch_(new QTimer(this)) {
     connect(job_, &UpdaterJob::changed, this, &StudioController::changed);
     connect(job_, &UpdaterJob::finished, this, [this](bool ok, const QString& error) {
         if (!ok) install_error_ = error;
         emit changed();
         load();
     });
-    // Nothing reports Studio's window, so Launch only waits long enough to refuse a second start.
+    // Nothing reports Studio's window, and its lock comes well before it, so "starting" lasts a fixed time.
     launch_->set_settle(std::chrono::seconds(5));
     connect(launch_, &LaunchController::changed, this, &StudioController::changed);
+    watch_->setInterval(std::chrono::seconds(2));
+    connect(watch_, &QTimer::timeout, this, &StudioController::probe);
+    connect(launch_, &LaunchController::launched, watch_, qOverload<>(&QTimer::start));
 }
 
 bool StudioController::starting() const { return launch_->starting(); }
 
 QString StudioController::launchError() const { return launch_->error(); }
+
+void StudioController::probe() {
+    const Result<bool> held = instance::lock_held(lock_);
+    const bool running = held && *held;
+    if (!running && !starting()) {
+        watch_->stop();
+    } else if (!watch_->isActive()) {
+        watch_->start();
+    }
+    if (running == running_) return;
+    running_ = running;
+    emit changed();
+}
 
 void StudioController::load() {
     // A change during a read reads again once it lands, so the last word is the newest.
@@ -70,7 +92,8 @@ void StudioController::install() {
 }
 
 void StudioController::launch() {
-    if (installed_.isEmpty() || job_->running()) return;
+    probe();
+    if (installed_.isEmpty() || job_->running() || running_) return;
     launch_->Join({"--studio"});
 }
 

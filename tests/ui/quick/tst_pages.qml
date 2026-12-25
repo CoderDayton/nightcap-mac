@@ -970,6 +970,28 @@ TestCase {
         mouseMove(window.contentItem, 0, 0)
     }
 
+    function test_the_dock_shows_studio_running_until_it_closes() {
+        const side = window.side
+        const dock = findChild(window.contentItem, "dock")
+        const headline = findChild(dock, "dockHeadline")
+        const launch = findChild(dock, "launchStudio")
+        window.switchSide("studio")
+        harness.openStudio()
+        try {
+            tryCompare(headline, "text", "Running · Studio 0.751", 5000)
+            verify(!launch.enabled, "a second Studio would quit at once")
+            harness.closeStudio()
+            // Nothing tells the launcher, so it has to notice by itself.
+            tryCompare(headline, "text", "Ready · Studio 0.751", 5000)
+            verify(launch.enabled)
+        } finally {
+            harness.closeStudio()
+            harness.removeStudio()
+            window.switchSide(side)
+        }
+        tryVerify(() => harness.backend.studio.installed === "", 5000)
+    }
+
     // Closing the launcher ends the updater it started.
     function test_closing_asks_while_studio_installs() {
         const fresh = createTemporaryObject(mainComponent, testCase)

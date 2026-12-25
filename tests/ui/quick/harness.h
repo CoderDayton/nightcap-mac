@@ -10,8 +10,10 @@
 #include <QStringList>
 
 #include <memory>
+#include <optional>
 
 #include "bridge/backend.h"
+#include "nightcap/instance/instance_lock.h"
 #include "support/scratch.h"
 
 namespace nightcap::ui::testing {
@@ -46,6 +48,10 @@ public:
     // A stand-in updater installs Studio until finishStudio.
     Q_INVOKABLE void installStudio();
     Q_INVOKABLE void finishStudio();
+    // Studio installed as 0.751.0.1 and its lock held as a running Studio holds it, until closeStudio.
+    Q_INVOKABLE void openStudio();
+    Q_INVOKABLE void closeStudio();
+    Q_INVOKABLE void removeStudio();
 
 signals:
     void warningsChanged();
@@ -55,6 +61,7 @@ private:
 
     test_support::ScratchDir scratch_;
     std::unique_ptr<Backend> backend_;
+    std::optional<instance::InstanceLock> studio_lock_;
     QStringList warnings_;
 };
 

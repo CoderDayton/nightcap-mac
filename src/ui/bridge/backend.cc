@@ -154,8 +154,8 @@ Backend::Backend(BackendOptions options, QObject* parent)
                                                       &network_worker_, this)),
       restart_(new RestartController(settings::RunningNightcap(options_.running), &worker_, this)),
       launch_(new LaunchController(options_.game_program, this)),
-      studio_(
-          new StudioController(options_.data_root / "studio", options_.updater, options_.game_program, &worker_, this)),
+      studio_(new StudioController(options_.data_root / "studio", options_.cache.studio_lock, options_.updater,
+                                   options_.game_program, &worker_, this)),
       servers_(
           new ServersController(options_.server_history, options_.config.config_file, launch_, options_.online, this)),
       search_(new SearchIndex(this, options_.appimage)),
@@ -286,6 +286,7 @@ void Backend::start() {
     fflags_->load();
     updates_->load();
     studio_->load();
+    studio_->probe();
     // Every launcher start asks Roblox and GitHub; the toggles only decide whether an update installs by itself.
     if (options_.online) updates_->Assess(true);
     nightcap_updates_->load();
@@ -368,6 +369,7 @@ void Backend::activate() {
     config_->refresh();
     fflags_->OnFilesChanged();
     restart_->probe();
+    studio_->probe();
     servers_->load();
     links_->Recheck();
     RecheckBlur();
