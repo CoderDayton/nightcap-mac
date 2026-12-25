@@ -2,58 +2,13 @@
   "schema_version": 1,
   "profiles": [
     {
-      "version_name": "0.751.0.7511587",
-      "client_version": "version-946bb971ab374656",
-      "macho_uuid": "ecae42e9942a3d2699afe924d52bc5ee",
-      "executable_sha256": "acd797aef46240fa4a7818dd925a1b91c6ec69e714dbccbfec0658b8ed8b4699",
+      "version_name": "0.751.0.7511605",
+      "client_version": "version-9949074535e54a0f",
+      "macho_uuid": "753263f71b9a32e6a2f43a04ce385133",
+      "executable_sha256": "30bb8fd6c40c4ec1719184cd3a4eb775f0f09917ea830e49fa5d9cc99fe881c2",
       "status": "supported",
       "default_allowed": true,
-      "reason": "Adds no imports Nightcap lacks over 0.750; installs through the update test launch and plays."
-    },
-    {
-      "version_name": "0.750.0.7502041",
-      "client_version": "version-9dfb6a41b3924b16",
-      "macho_uuid": "98d2c4e692fd39d1a917e1590a4e084b",
-      "executable_sha256": "f38deb6d00040b9fd589b1ccde028b6909975072dc3ceade782ec24dc1ae7d9a",
-      "status": "supported",
-      "default_allowed": true,
-      "reason": "Every client patch finds its byte pattern in this build once the FRM profile setup allows another register and stack slot; passes the update test launch."
-    },
-    {
-      "version_name": "0.749.0.7491426",
-      "client_version": "version-b1d67a8b6a484cff",
-      "macho_uuid": "2ca25a45d06532b1a1e585efdf130b3c",
-      "executable_sha256": "5be1b1384dea78bc796aec209fdecc299a872cd545ff5bf6b632faecc0420520",
-      "status": "supported",
-      "default_allowed": true,
-      "reason": "Every client patch finds its byte pattern in this build; IsVRAppBuild is found where 0.749 now stores it in its descriptor."
-    },
-    {
-      "version_name": "0.748.0.7481526",
-      "client_version": "version-445548190fe44ee2",
-      "macho_uuid": "cb0e22d7b43d3979832a716d95b723f3",
-      "executable_sha256": "0f99d343126243a5dec76ab5e2825b708d4aa2f3bc687ee2e7e140ab96266da1",
-      "status": "supported",
-      "default_allowed": true,
-      "reason": "Played on the current Darwin layer; every client patch finds its byte pattern in this build."
-    },
-    {
-      "version_name": "0.747.0.7471481",
-      "client_version": "version-8001f8762ae44efe",
-      "macho_uuid": "d0b0a245483036089aeb584db58820ad",
-      "executable_sha256": "ee09f6cda5362ad9829396ab4e57cb5382401ed1532c2270e01cbb18ab7719dc",
-      "status": "supported",
-      "default_allowed": true,
-      "reason": "Played on the current Darwin layer; every client patch but the FFlags trace finds its byte pattern in this build, as on 0.746."
-    },
-    {
-      "version_name": "0.746.0.7461264",
-      "client_version": "version-2fc79d515be6449d",
-      "macho_uuid": "ff9b7c5cd0cf326294d4584ff97c39ee",
-      "executable_sha256": "c05e82284f5b30eeb8b88d08a5b0efc093ce0749b700b3b07ea420a1c88ab811",
-      "status": "supported",
-      "default_allowed": true,
-      "reason": "The build the Darwin layer was written against; the client patches match its code exactly."
+      "reason": "Adds no imports Nightcap lacks over 0.751.0.7511587; installs through the update test launch and plays."
     }
   ]
 }
