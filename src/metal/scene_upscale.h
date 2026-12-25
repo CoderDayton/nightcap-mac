@@ -8,6 +8,7 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <functional>
 #include <memory>
@@ -258,6 +259,8 @@ private:
     upscale::CameraHistory history_;
     std::vector<CharacterDraw> characters_;
     CharacterTracker tracker_;
+    upscale::MotionBudget pose_budget_{upscale::MotionBudget::kCpuPoses};
+    std::chrono::steady_clock::time_point last_follow_;
     PartUploads part_uploads_;
     std::vector<PartDraw> parts_;
     PartTracker part_tracker_;

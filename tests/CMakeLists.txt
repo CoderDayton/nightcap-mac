@@ -795,7 +795,7 @@ if(TARGET Nightcap::VulkanGpus)
   gtest_discover_tests(host_vulkan_drivers_test)
 endif()
 
-add_executable(upscale_test upscale/camera_test.cc)
+add_executable(upscale_test upscale/camera_test.cc upscale/motion_budget_test.cc)
 target_link_libraries(upscale_test PRIVATE Nightcap::UpscaleCamera Nightcap::CompileOptions GTest::gtest_main)
 gtest_discover_tests(upscale_test)
 if(TARGET Nightcap::Upscale)

@@ -43,6 +43,8 @@ constexpr std::uint32_t kScreen = 192;
 constexpr std::uint32_t kMeshSlot = 20;
 constexpr std::uint32_t kOtherSlot = 21;
 constexpr std::uint32_t kTriangles = 16;
+constexpr std::uint32_t kAll = upscale::MotionBudget::kGpuTriangles.most;
+constexpr std::uint32_t kAllPoses = CharacterMotion::kMostPoses;
 constexpr std::array<std::uint8_t, 4> kWeights{100, 80, 50, 25};
 
 struct Vertex {
@@ -445,12 +447,14 @@ TEST_F(CharacterMotionTest, FollowsWhatTheClientsShadersDrew) {
         CharacterTracker tracker;
         const std::array draws{Drawn(kind, depth.get())};
         std::memcpy(pose_->contents(), before.data(), sizeof before);
-        EXPECT_TRUE(tracker.Follow(draws, depth.get(), camera_before, std::nullopt, {kSize, kSize}, (*motion)->Begin())
-                        .empty());
+        EXPECT_TRUE(
+            tracker.Follow(draws, depth.get(), camera_before, std::nullopt, {kSize, kSize}, **motion, kAllPoses, kAll)
+                .empty());
         tracker.Advance();
         std::memcpy(pose_->contents(), now.data(), sizeof now);
         ASSERT_EQ(
-            tracker.Follow(draws, depth.get(), camera_now, camera_before, {kSize, kSize}, (*motion)->Begin()).size(),
+            tracker.Follow(draws, depth.get(), camera_now, camera_before, {kSize, kSize}, **motion, kAllPoses, kAll)
+                .size(),
             1U);
         Submit([&](VkCommandBuffer commands) {
             Move(commands, depth->image(), VK_IMAGE_ASPECT_DEPTH_BIT, depth->submitted_layout(),
@@ -801,7 +805,7 @@ TEST_F(CharacterMotionTest, CostOfMovedParts) {
             buffer->EndRenderPass();
             Run(*buffer);
             // The characters need this each frame too.
-            const CharacterMotion::Rows rows = (*motion)->Begin();
+            const CharacterMotion::Rows rows = (*motion)->Begin(0);
             const Clock::time_point begin = Clock::now();
             uploads.Note(kernel, moving);
             const Clock::time_point noted = Clock::now();
@@ -817,7 +821,7 @@ TEST_F(CharacterMotionTest, CostOfMovedParts) {
                 uploads.Collect(vertices, vertex, 0, kInstances, draw, parts);
             }
             const Clock::time_point collected = Clock::now();
-            picked = tracker.Follow(parts, depth.get(), camera, camera, kRender).size();
+            picked = tracker.Follow(parts, depth.get(), camera, camera, kRender, kAll).size();
             std::vector<upscale::CharacterMesh> meshes;
             tracker.AddMeshes(rows, meshes);
             const Clock::time_point followed = Clock::now();
@@ -856,11 +860,11 @@ TEST_F(CharacterMotionTest, CostOfMovedParts) {
     vkDestroyQueryPool(device, pool, nullptr);
 }
 
-// The crowd a recorded session had: 180 draws of 4,100 triangles at 2304x912.
+// The largest crowd a recorded session had: 288 draws, of 4,100 triangles here, at 2304x912.
 // Runs only with NIGHTCAP_ENCODE_BENCH=1, and means something only in Release.
 TEST_F(CharacterMotionTest, CostOfACrowd) {
     if (std::getenv("NIGHTCAP_ENCODE_BENCH") == nullptr) GTEST_SKIP() << "set NIGHTCAP_ENCODE_BENCH=1 to benchmark";
-    constexpr std::uint32_t kDraws = 180, kAround = 50, kTall = 41, kVertices = (kAround + 1) * (kTall + 1);
+    constexpr std::uint32_t kDraws = 288, kAround = 50, kTall = 41, kVertices = (kAround + 1) * (kTall + 1);
     constexpr std::uint32_t kIndices = kAround * kTall * 6;
     constexpr VkExtent2D kRender{2304, 912};
     std::shared_ptr<RenderPipeline> scene;
@@ -946,7 +950,7 @@ TEST_F(CharacterMotionTest, CostOfACrowd) {
     const auto drawn = Shared(std::uint64_t{kRender.width} * kRender.height * 8);
     std::vector<std::byte> untested(drawn->length());
     for (const auto& [moving, tested] :
-         {std::pair{0U, false}, {48U, false}, {48U, true}, {100U, false}, {100U, true}, {180U, false}, {180U, true}}) {
+         {std::pair{0U, false}, {48U, false}, {48U, true}, {144U, false}, {144U, true}, {288U, false}, {288U, true}}) {
         CharacterTracker tracker;
         std::vector<double> note, follow, record, gpu;
         std::size_t picked = 0;
@@ -978,7 +982,7 @@ TEST_F(CharacterMotionTest, CostOfACrowd) {
             for (std::uint32_t i = 0; i < kDraws; ++i)
                 noted.push_back(*NoteCharacter(*scene->character(), scene->vertex_buffers(), bound));
             const Clock::time_point start = Clock::now();
-            picked = tracker.Follow(draws, depth.get(), camera, camera, kRender, (*motion)->Begin()).size();
+            picked = tracker.Follow(draws, depth.get(), camera, camera, kRender, **motion, kAllPoses, kAll).size();
             const Clock::time_point chosen = Clock::now();
             double recorded = 0.0;
             if (picked != 0) {
@@ -998,7 +1002,7 @@ TEST_F(CharacterMotionTest, CostOfACrowd) {
                     }
                     const Clock::time_point before = Clock::now();
                     EXPECT_TRUE((*motion)->Record(commands, tracker.Meshes(), camera.view_projection,
-                                                  camera.view_projection, inputs));
+                                                  camera.view_projection, inputs, true));
                     recorded = micros(Clock::now() - before);
                     vkCmdWriteTimestamp2(commands, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, pool, 1);
                     Move(commands, depth->image(), VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
@@ -1032,9 +1036,10 @@ TEST_F(CharacterMotionTest, CostOfACrowd) {
             }
         }
         std::printf(
-            "%3u of %u draws moving, %3zu followed%s: CPU note %5.1f, pick %5.1f, record %5.1f us; GPU %5.1f us\n",
+            "%3u of %u draws moving, %3zu followed%s: CPU note %5.1f, pick %5.1f, record %5.1f us; GPU %5.1f us; "
+            "budget %u triangles\n",
             moving, kDraws, picked, tested ? ", depth tested" : "", median(note), median(follow), median(record),
-            gpu.empty() ? 0.0 : median(gpu));
+            gpu.empty() ? 0.0 : median(gpu), (*motion)->triangles());
     }
     vkDestroyQueryPool(device, pool, nullptr);
 }
@@ -1052,7 +1057,8 @@ TEST_F(CharacterMotionTest, PicksOnlyCharactersWorthDrawing) {
         const Bones pose = PoseAt(time);
         std::memcpy(pose_->contents(), pose.data(), sizeof pose);
         const upscale::Camera camera = CameraAt(0, 0, distance);
-        const std::size_t count = tracker.Follow(draws, scene, camera, camera, render, (*motion)->Begin()).size();
+        const std::size_t count =
+            tracker.Follow(draws, scene, camera, camera, render, **motion, kAllPoses, kAll).size();
         tracker.Advance();
         return count;
     };
@@ -1071,7 +1077,7 @@ TEST_F(CharacterMotionTest, PicksOnlyCharactersWorthDrawing) {
     std::memcpy(pose_->contents(), pose.data(), sizeof pose);
     static_cast<float*>(pose_->contents())[71 * 12 + 3] += 0.05F;
     const upscale::Camera camera = CameraAt(0, 0, 12);
-    EXPECT_EQ(tracker.Follow(draws, depth, camera, camera, render, (*motion)->Begin()).size(), 1U);
+    EXPECT_EQ(tracker.Follow(draws, depth, camera, camera, render, **motion, kAllPoses, kAll).size(), 1U);
 }
 
 // Characters can share the buffer of positions and differ in another alone.
@@ -1095,12 +1101,103 @@ TEST_F(CharacterMotionTest, FollowsCharactersThatShareABuffer) {
             draws.back().bones.offset = i * sizeof(Bones);
         }
         const std::size_t count =
-            tracker.Follow(draws, nullptr, camera, camera, {2304, 912}, (*motion)->Begin()).size();
+            tracker.Follow(draws, nullptr, camera, camera, {2304, 912}, **motion, kAllPoses, kAll).size();
         tracker.Advance();
         return count;
     };
     EXPECT_EQ(followed(0), 0U) << "new";
     EXPECT_EQ(followed(1), kDraws);
+}
+
+TEST_F(CharacterMotionTest, FollowsYouThenTheLargestNearYouOrTheCamera) {
+    struct Someone {
+        float x, z;
+        std::uint32_t triangles;
+    };
+    CharacterVertices kind;
+    kind.table = true;
+    kind.streams[0] = {kMeshSlot, 0, sizeof(Vertex), VK_FORMAT_R32G32B32A32_SFLOAT};
+    kind.streams[1] = {kMeshSlot, offsetof(Vertex, part), sizeof(Vertex), VK_FORMAT_R8G8B8A8_UINT};
+    // Who is followed, in order, when there is time for `triangles`.
+    const auto followed = [&](const std::vector<Someone>& crowd, bool relative, std::uint32_t triangles) {
+        pose_ = Shared(crowd.size() * sizeof(Bones));
+        auto motion = CharacterMotion::Create(device_->vulkan(), device_->queue_lock());
+        EXPECT_TRUE(motion);
+        upscale::Camera camera = CameraAt(0, 0, 60);
+        if (relative) camera.view_projection = CameraAt(0, 0, 0).view_projection;
+        CharacterTracker tracker;
+        std::vector<std::size_t> out;
+        for (int frame = 0; frame < 2; ++frame) {
+            std::vector<CharacterDraw> draws;
+            for (std::size_t i = 0; i < crowd.size(); ++i) {
+                Bones pose = PoseAt(0.1F * static_cast<float>(frame));
+                for (std::uint32_t bone = 0; bone < 72; ++bone) {
+                    pose[bone * 3][3] += crowd[i].x;
+                    pose[bone * 3 + 2][3] += crowd[i].z - (relative ? 60.0F : 0.0F);
+                }
+                std::memcpy(static_cast<std::byte*>(pose_->contents()) + i * sizeof(Bones), pose.data(), sizeof pose);
+                draws.push_back(Drawn(kind, nullptr, i * 256));
+                draws.back().bones.offset = i * sizeof(Bones);
+                draws.back().index_count = crowd[i].triangles * 3;
+            }
+            out.clear();
+            for (const CharacterTracker::Chosen& chosen :
+                 tracker.Follow(draws, nullptr, camera, camera, {2304, 912}, **motion, kAllPoses, triangles)) {
+                out.push_back(static_cast<std::size_t>(chosen.draw - draws.data()));
+            }
+            tracker.Advance();
+        }
+        return out;
+    };
+    using Order = std::vector<std::size_t>;
+    for (const bool relative : {false, true}) {
+        SCOPED_TRACE(relative ? "positions relative to the camera" : "world positions");
+        // Zoomed out, others stand between the camera and you.
+        EXPECT_EQ(followed({{12, 30, 16}, {-12, 30, 16}, {0, 0, 16}}, relative, 1), Order{2});
+        // Nobody is you for standing at the world's origin.
+        EXPECT_EQ(followed({{2, 0, 16}, {0, -20, 16}}, relative, 1), Order{1});
+        // Beside you, before one nearer the camera but far from both.
+        EXPECT_EQ(followed({{20, 25, 16}, {-8, 0, 16}, {0, 0, 16}}, relative, 17), (Order{2, 1}));
+        // Up close to the camera, before one a little nearer to you.
+        EXPECT_EQ(followed({{-20, 0, 16}, {4.5F, 52, 16}, {0, 0, 16}}, relative, 17), (Order{2, 1}));
+        // As near as each other: a body before an earring.
+        EXPECT_EQ(followed({{-12, 0, 1}, {12, 0, 16}, {0, 0, 16}}, relative, 17), (Order{2, 1}));
+    }
+}
+
+TEST_F(CharacterMotionTest, FollowsACrowdUpToItsLimits) {
+    constexpr std::uint32_t kDraws = 300, kEach = 4000;
+    CharacterVertices kind;
+    kind.table = true;
+    kind.streams[0] = kind.streams[1] = {kMeshSlot, 0, sizeof(Vertex), VK_FORMAT_R32G32B32A32_SFLOAT};
+    pose_ = Shared(std::uint64_t{kDraws} * sizeof(Bones));
+    const auto tables = Shared(std::uint64_t{kDraws} * CharacterVertices::kTableBytes);
+    auto motion = CharacterMotion::Create(device_->vulkan(), device_->queue_lock());
+    ASSERT_TRUE(motion) << motion.error().message;
+    const upscale::Camera camera = CameraAt(0, 0, 14);
+    CharacterTracker tracker;
+    const auto followed = [&](int frame, std::uint32_t triangles) {
+        std::vector<CharacterDraw> draws;
+        for (std::uint32_t i = 0; i < kDraws; ++i) {
+            const Bones pose = PoseAt(0.1F * static_cast<float>(frame));
+            std::memcpy(static_cast<std::byte*>(pose_->contents()) + i * sizeof(Bones), pose.data(), sizeof pose);
+            draws.push_back(Drawn(kind, nullptr, i * 256));
+            draws.back().bones.offset = i * sizeof(Bones);
+            draws.back().table = {tables, i * CharacterVertices::kTableBytes};
+            draws.back().index_count = kEach * 3;
+        }
+        const std::size_t count =
+            tracker.Follow(draws, nullptr, camera, camera, {2304, 912}, **motion, kAllPoses, triangles).size();
+        EXPECT_EQ(tracker.Meshes().size(), count);
+        tracker.Advance();
+        return count;
+    };
+    EXPECT_EQ(followed(0, kAll), 0U) << "new";
+    EXPECT_EQ(followed(1, kAll), 200U);
+    EXPECT_TRUE(tracker.short_of_poses());
+    EXPECT_FALSE(tracker.short_of_triangles());
+    EXPECT_EQ(followed(2, 10 * kEach), 10U);
+    EXPECT_TRUE(tracker.short_of_triangles());
 }
 
 // Nothing but a guess tells apart characters that share every buffer.
@@ -1121,7 +1218,7 @@ TEST_F(CharacterMotionTest, SkipsClonesInDifferentPoses) {
             draws.back().bones.offset = i * sizeof(Bones);
         }
         const std::size_t count =
-            tracker.Follow(draws, nullptr, camera, camera, {2304, 912}, (*motion)->Begin()).size();
+            tracker.Follow(draws, nullptr, camera, camera, {2304, 912}, **motion, kAllPoses, kAll).size();
         tracker.Advance();
         return count;
     };
@@ -1131,6 +1228,34 @@ TEST_F(CharacterMotionTest, SkipsClonesInDifferentPoses) {
     // One character drawn twice in one pose is followed once.
     EXPECT_EQ(followed(0, 0.0F), 0U) << "new";
     EXPECT_EQ(followed(1, 0.0F), 1U);
+}
+
+// A clone the limit left out last frame has no motion yet, and the other's isn't its own.
+TEST_F(CharacterMotionTest, KeepsClonesPastTheLimitApart) {
+    CharacterVertices kind;
+    kind.streams[0] = kind.streams[1] = {kMeshSlot, 0, sizeof(Vertex), VK_FORMAT_R32G32B32A32_SFLOAT};
+    pose_ = Shared(3 * sizeof(Bones));
+    auto motion = CharacterMotion::Create(device_->vulkan(), device_->queue_lock());
+    ASSERT_TRUE(motion) << motion.error().message;
+    const upscale::Camera camera = CameraAt(0, 0, 60);
+    CharacterTracker tracker;
+    // You, then two clones, with time for two poses.
+    const auto followed = [&](const std::array<float, 3>& across) {
+        std::vector<CharacterDraw> draws;
+        for (std::uint32_t i = 0; i < 3; ++i) {
+            Bones pose = PoseAt(0.0F);
+            for (std::uint32_t bone = 0; bone < 72; ++bone) pose[bone * 3][3] += across[i];
+            std::memcpy(static_cast<std::byte*>(pose_->contents()) + i * sizeof(Bones), pose.data(), sizeof pose);
+            draws.push_back(Drawn(kind, nullptr, i == 0 ? 0 : 256));
+            draws.back().bones.offset = i * sizeof(Bones);
+        }
+        const std::size_t count = tracker.Follow(draws, nullptr, camera, camera, {2304, 912}, **motion, 2, kAll).size();
+        tracker.Advance();
+        return count;
+    };
+    EXPECT_EQ(followed({0.0F, 10.0F, 11.5F}), 0U) << "new";
+    EXPECT_EQ(followed({0.1F, 11.6F, 11.4F}), 1U) << "the clones changed places";
+    EXPECT_EQ(followed({0.2F, 11.7F, 11.3F}), 2U);
 }
 
 }  // namespace

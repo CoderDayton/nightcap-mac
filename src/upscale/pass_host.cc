@@ -21,24 +21,8 @@ Result<void> PassHost::InitHost(std::span<const VkDescriptorPoolSize> pool_sizes
     NIGHTCAP_TRY(nearest, parts::Sampler(device, VK_FILTER_NEAREST));
     nearest_ = nearest;
 
-    slot_bytes_ = slot_bytes;
-    VkBufferCreateInfo buffer{};
-    buffer.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-    buffer.size = kSlots * slot_bytes;
-    buffer.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
-    VmaAllocationCreateInfo host{};
-    host.usage = VMA_MEMORY_USAGE_AUTO;
-    host.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT |
-                 (memory == HostMemory::kReadBack ? VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT
-                                                  : VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT);
-    host.requiredFlags = VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-    VmaAllocationInfo mapped{};
-    if (const VkResult result =
-            vmaCreateBuffer(device_.allocator(), &buffer, &host, &params_, &params_memory_, &mapped);
-        result != VK_SUCCESS) {
-        return VulkanFail("vmaCreateBuffer", result);
-    }
-    params_mapped_ = mapped.pMappedData;
+    params_kind_ = memory;
+    NIGHTCAP_TRY_VOID(ResizeSlots(slot_bytes));
 
     VkDescriptorPoolCreateInfo pool{};
     pool.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
@@ -51,6 +35,32 @@ Result<void> PassHost::InitHost(std::span<const VkDescriptorPoolSize> pool_sizes
             return VulkanFail("vkCreateDescriptorPool", result);
         }
     }
+    return {};
+}
+
+Result<void> PassHost::ResizeSlots(VkDeviceSize slot_bytes) {
+    VkBufferCreateInfo buffer{};
+    buffer.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    buffer.size = kSlots * slot_bytes;
+    buffer.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+    VmaAllocationCreateInfo host{};
+    host.usage = VMA_MEMORY_USAGE_AUTO;
+    host.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT |
+                 (params_kind_ == HostMemory::kReadBack ? VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT
+                                                        : VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT);
+    host.requiredFlags = VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    VkBuffer made = VK_NULL_HANDLE;
+    VmaAllocation_T* memory = nullptr;
+    VmaAllocationInfo mapped{};
+    if (const VkResult result = vmaCreateBuffer(device_.allocator(), &buffer, &host, &made, &memory, &mapped);
+        result != VK_SUCCESS) {
+        return VulkanFail("vmaCreateBuffer", result);
+    }
+    if (params_ != VK_NULL_HANDLE) retired_.push_back({{}, frame_, params_, params_memory_});
+    params_ = made;
+    params_memory_ = memory;
+    params_mapped_ = mapped.pMappedData;
+    slot_bytes_ = slot_bytes;
     return {};
 }
 
@@ -146,13 +156,14 @@ PassHost::Slot PassHost::NextSlot() {
 }
 
 void PassHost::Retire(std::vector<Image> images) {
-    if (!images.empty()) retired_.push_back({std::move(images), frame_});
+    if (!images.empty()) retired_.push_back({std::move(images), frame_, VK_NULL_HANDLE, nullptr});
 }
 
 void PassHost::FreeRetired(bool all) {
     std::erase_if(retired_, [&](Retired& retired) {
         if (!all && frame_ < retired.frame + kSlots) return false;
         for (Image& image : retired.images) Destroy(image);
+        if (retired.buffer != VK_NULL_HANDLE) vmaDestroyBuffer(device_.allocator(), retired.buffer, retired.memory);
         return true;
     });
 }
