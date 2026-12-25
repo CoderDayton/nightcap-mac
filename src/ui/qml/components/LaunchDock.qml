@@ -19,6 +19,9 @@ Rectangle {
     property string side: "player"
     readonly property bool player: dock.side === "player"
     readonly property StudioController studio: dock.backend.studio
+    readonly property UpdatesController studioUpdates: dock.studio.updates
+    readonly property UpdatesController shownUpdates: dock.player ? dock.updates : dock.studioUpdates
+    readonly property SettingItem autoUpdate: dock.backend.config.ready ? dock.backend.config.item("updates.automatic") : null
     property bool narrow: false
     // The open sidebar's width, which the app switch lines up with.
     property real sideWidth: Style.px(248)
@@ -65,7 +68,7 @@ Rectangle {
         case "restarting": return [qsTr("Restarting Nightcap…"), "", "busy"]
         case "running":
             return [dock.restart.pending > 0 ? dock.restart.text : qsTr("Nightcap is running"),
-                    dock.tooOld || roblox !== "" && !dock.backend.robloxWaits
+                    dock.tooOld || roblox !== "" && !dock.updates.waits
                         ? qsTr("It installs once the game closes") : "",
                     "busy"]
         case "noGame": return [qsTr("Nightcap's game program wasn't found"), "", "bad"]
@@ -83,22 +86,45 @@ Rectangle {
             : qsTr("Updating Roblox, then joining…"))
         : dock.updates.percent >= 0 ? qsTr("Downloading Roblox… %1%").arg(dock.updates.percent)
         : qsTr("Downloading Roblox…")
-    readonly property string studioError: dock.studio.installError !== "" ? dock.studio.installError
+    readonly property string studioError: dock.studioUpdates.downloadError !== "" ? dock.studioUpdates.downloadError
         : dock.studio.launchError
     readonly property bool studioMissing: dock.studio.known && dock.studio.installed === ""
     readonly property bool canLaunch: dock.studio.installed !== "" && !dock.studio.starting && !dock.studio.running
-        && !dock.studio.installing
+        && !dock.studioUpdates.downloading
     readonly property string studioVersion: dock.studio.installed === "" ? ""
         : qsTr("Studio %1").arg(dock.short(dock.studio.installed))
+    // What Studio reports, as `status` does for the game.
+    readonly property string studioStatus: dock.studioError !== "" ? "error"
+        : dock.studioUpdates.downloading ? "downloading"
+        : dock.studio.starting ? "starting"
+        : dock.studio.running ? "running"
+        : !dock.studio.known ? "looking"
+        : dock.studioMissing ? "missing"
+        : dock.studioUpdates.required ? "damaged"
+        : dock.studioUpdates.newer !== "" ? "studioNew"
+        : "ready"
     // Studio's [headline, second line, dot], as `view` is the game's.
-    readonly property var studioView: dock.studioError !== "" ? [dock.studioError, "", "bad"]
-        : dock.studio.installing ? [dock.studio.percent >= 0
-            ? qsTr("Installing Roblox Studio… %1%").arg(dock.studio.percent) : qsTr("Installing Roblox Studio…"), "", "busy"]
-        : dock.studio.starting ? [qsTr("Starting Roblox Studio…"), "", "busy"]
-        : dock.studio.running ? [qsTr("Running"), dock.studioVersion, "busy"]
-        : !dock.studio.known ? [qsTr("Looking for Roblox Studio…"), "", "plain"]
-        : dock.studioMissing ? [qsTr("Not installed"), "", "plain"]
-        : [qsTr("Ready"), dock.studioVersion, "good"]
+    readonly property var studioView: {
+        const updates = dock.studioUpdates
+        switch (dock.studioStatus) {
+        case "error": return [dock.studioError, "", "bad"]
+        case "downloading":
+            return [updates.percent >= 0 ? qsTr("Downloading Studio… %1%").arg(updates.percent)
+                : qsTr("Downloading Studio…"), updates.progress, "busy"]
+        case "starting": return [qsTr("Starting Roblox Studio…"), "", "busy"]
+        case "running":
+            return [qsTr("Running"), updates.newer !== "" && !updates.waits && dock.autoUpdate?.value === true
+                ? qsTr("%1 installs once Studio closes").arg(updates.newer) : dock.studioVersion, "busy"]
+        case "looking": return [qsTr("Looking for Roblox Studio…"), "", "plain"]
+        case "missing": return [qsTr("Not installed"), "", "plain"]
+        // Recorded as installed, but its files don't check out.
+        case "damaged": return [qsTr("Studio's files are damaged"), qsTr("Download it again"), "bad"]
+        case "studioNew":
+            // The version last: a narrow dock cuts the end off.
+            return [qsTr("New Studio is out"), qsTr("%1, you have %2").arg(updates.newer).arg(dock.studio.installed), "warn"]
+        default: return [qsTr("Ready"), dock.studioVersion, "good"]
+        }
+    }
     readonly property var shown: dock.player ? dock.view : dock.studioView
     readonly property string tone: dock.shown[2]
     readonly property bool failed: dock.player ? dock.error !== "" : dock.studioError !== ""
@@ -290,10 +316,11 @@ Rectangle {
 
             LinkButton {
                 objectName: "downloadNow"
-                visible: dock.player && ["missing", "tooOld", "robloxNew"].includes(dock.status)
-                enabled: dock.updates.canDownload
+                visible: dock.player ? ["missing", "tooOld", "robloxNew"].includes(dock.status)
+                    : ["damaged", "studioNew"].includes(dock.studioStatus)
+                enabled: dock.shownUpdates.canDownload
                 text: qsTr("Download")
-                onClicked: dock.updates.download()
+                onClicked: dock.shownUpdates.download()
             }
             LinkButton {
                 objectName: "dismissError"
@@ -306,11 +333,11 @@ Rectangle {
         // The download's meter, where Home doesn't show its own.
         Meter {
             objectName: "dockMeter"
-            visible: dock.player && dock.downloading && !dock.home
+            visible: dock.shownUpdates.downloading && !dock.home
             Layout.fillWidth: true
             Layout.maximumWidth: dock.narrow ? Style.px(120) : Style.px(240)
-            percent: dock.updates.percent
-            name: qsTr("Roblox download")
+            percent: dock.shownUpdates.percent
+            name: dock.player ? qsTr("Roblox download") : qsTr("Roblox Studio download")
         }
         Item {
             Layout.fillWidth: true
@@ -440,7 +467,7 @@ Rectangle {
                     required property var modelData
                     readonly property bool here: dock.side === app.modelData.id
                     readonly property bool installable: app.modelData.id === "studio" && dock.studioMissing
-                        && !dock.studio.installing
+                        && !dock.studioUpdates.downloading
 
                     objectName: app.modelData.id === "player" ? "pickPlayer" : "pickStudio"
                     Layout.fillWidth: true
@@ -523,10 +550,10 @@ Rectangle {
                                 anchors.right: parent.right
                                 anchors.verticalCenter: parent.verticalCenter
                                 visible: app.installable && !app.here
-                                enabled: dock.studio.canInstall
+                                enabled: dock.studioUpdates.canDownload
                                 text: qsTr("Install")
                                 onClicked: {
-                                    dock.studio.install()
+                                    dock.studioUpdates.download()
                                     dock.sideRequested("studio")
                                     menu.close()
                                 }

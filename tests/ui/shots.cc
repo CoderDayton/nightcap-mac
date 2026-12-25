@@ -331,12 +331,22 @@ bool ShootLauncher(const QString& out, const QString& theme) {
         updater,
         "#!/bin/sh\n"
         "case \"$*\" in *\"--product nightcap\"*) cat \"$(dirname \"$0\")/nightcap-latest.json\"; exit 0;; esac\n"
+        // Studio's download runs until its answer says it is current.
+        "case \"$*\" in\n"
+        "'assess --product studio'*) cat \"$(dirname \"$0\")/studio-assess\"; exit 0;;\n"
+        "'update --product studio'*) /usr/bin/python3 -I -c 'import os, socket\n"
+        "s = socket.socket(fileno=int(os.environ[\"NIGHTCAP_UPDATE_PROGRESS_FD\"]))\n"
+        "s.send(b\"PDownloading RobloxStudioApp.zip... 161 of 384 MiB at 18.4 MiB/s\")\n"
+        "s.send(b\"%42\")'\n"
+        "while ! grep -q ^current \"$(dirname \"$0\")/studio-assess\"; do sleep 0.1; done; exit 0;;\n"
+        "esac\n"
         "[ \"$1\" = assess ] && [ -e \"$(dirname \"$0\")/assess\" ] && "
         "{ cat \"$(dirname \"$0\")/assess\"; exit 0; }\n"
         "[ \"$1\" = assess ] && [ ! -e '" +
             installed.string() +
             "' ] && "
             "{ echo 'missing - 0.749.0.1 size=160396112'; exit 0; }\n"
+            "[ \"$1\" = assess ] && { echo 'current 0.748.0.1 0.748.0.1'; exit 0; }\n"
             "/usr/bin/python3 -I -c 'import os, socket\n"
             "s = socket.socket(fileno=int(os.environ[\"NIGHTCAP_UPDATE_PROGRESS_FD\"]))\n"
             "s.send(b\"PDownloading RobloxPlayer.zip... 47 of 112 MiB at 18.4 MiB/s\")\n"
@@ -417,10 +427,31 @@ bool ShootLauncher(const QString& out, const QString& theme) {
             studio_shot("studio-menu");
             QMetaObject::invokeMethod(menu, "close");
         }
+        const std::filesystem::path studio_answer = root / "bin" / "studio-assess";
+        test_support::WriteFile(studio_answer, "current 0.751.0.7511598 0.751.0.7511598\n");
         test_support::WriteFile(root / "data" / "studio" / "current.json",
                                 R"({"version_name":"0.751.0.7511598","client_version":"version-f8"})");
-        backend.studio()->load();
+        backend.studio()->updates()->load();
         studio_shot("studio-ready");
+        // Set off by hand, so the shot shows the update before anything installs it.
+        SettingItem* automatic = backend.config()->item(QStringLiteral("updates.automatic"));
+        ok = automatic != nullptr && automatic->set(false) && ok;
+        test_support::WriteFile(studio_answer, "available 0.751.0.7511598 0.752.0.7520321\n");
+        backend.studio()->updates()->Assess(false);
+        studio_shot("studio-update");
+        window->setProperty("view", QStringLiteral("servers"));
+        studio_shot("studio-update-dock");
+        backend.studio()->updates()->check();
+        QMetaObject::invokeMethod(window, "revealCard", Q_ARG(QString, QStringLiteral("updates")));
+        studio_shot("studio-updates-card");
+        window->setProperty("view", QStringLiteral("servers"));
+        backend.studio()->updates()->download();
+        studio_shot("studio-downloading");
+        window->setProperty("view", QStringLiteral("home"));
+        studio_shot("studio-downloading-home");
+        test_support::WriteFile(studio_answer, "current 0.752.0.7520321 0.752.0.7520321\n");
+        ok = QTest::qWaitFor([&] { return !backend.studio()->updates()->downloading(); }, 5000) && ok;
+        ok = automatic != nullptr && automatic->set(true) && ok;
         QMetaObject::invokeMethod(window, "reveal", Q_ARG(int, PageIndex(backend, QStringLiteral("system"))),
                                   Q_ARG(QString, QStringLiteral("app_icon")), Q_ARG(QString, QString()));
         studio_shot("studio-system");

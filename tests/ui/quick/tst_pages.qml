@@ -992,12 +992,53 @@ TestCase {
         tryVerify(() => harness.backend.studio.installed === "", 5000)
     }
 
+    function test_a_newer_studio_shows_in_the_dock_and_on_its_home() {
+        const side = window.side
+        const dock = findChild(window.contentItem, "dock")
+        const headline = findChild(dock, "dockHeadline")
+        const banner = findChild(window.contentItem, "updateBanner")
+        window.switchSide("studio")
+        window.show("home")
+        harness.offerStudio("available 0.751.0.1 0.751.0.2")
+        try {
+            tryCompare(headline, "text", "New Studio is out · 0.751.0.2, you have 0.751.0.1", 5000)
+            verify(findChild(dock, "downloadNow").visible)
+            verify(findChild(dock, "launchStudio").enabled, "the installed one still starts")
+            compare(findChild(banner, "bannerHeadline").text, "Roblox Studio 0.751.0.2 is out")
+            window.switchSide("player")
+            verify(findChild(banner, "bannerHeadline").text.indexOf("Studio") < 0)
+        } finally {
+            harness.offerStudio("current 0.751.0.2 0.751.0.2")
+            tryCompare(harness.backend.studio.updates, "newer", "", 5000)
+            harness.removeStudio()
+            window.switchSide(side)
+        }
+        tryVerify(() => harness.backend.studio.installed === "", 5000)
+    }
+
+    function test_a_damaged_studio_offers_its_download() {
+        const side = window.side
+        const dock = findChild(window.contentItem, "dock")
+        window.switchSide("studio")
+        harness.offerStudio("missing - 0.751.0.1")
+        try {
+            tryCompare(findChild(dock, "dockHeadline"), "text", "Studio's files are damaged · Download it again", 5000)
+            verify(findChild(dock, "downloadNow").visible)
+        } finally {
+            harness.offerStudio("current 0.751.0.1 0.751.0.1")
+            tryCompare(harness.backend.studio.updates, "required", false, 5000)
+            harness.removeStudio()
+            window.switchSide(side)
+        }
+        tryVerify(() => harness.backend.studio.installed === "", 5000)
+    }
+
     // Closing the launcher ends the updater it started.
     function test_closing_asks_while_studio_installs() {
         const fresh = createTemporaryObject(mainComponent, testCase)
         harness.settle()
         harness.installStudio()
-        verify(harness.backend.studio.installing)
+        verify(harness.backend.studio.updates.downloading)
         try {
             verify(!fresh.canReopen)
             fresh.close()
@@ -1010,7 +1051,7 @@ TestCase {
         } finally {
             harness.finishStudio()
         }
-        tryVerify(() => !harness.backend.studio.installing, 5000)
+        tryVerify(() => !harness.backend.studio.updates.downloading, 5000)
     }
 
     function test_unsaved_flags_hold_the_page() {

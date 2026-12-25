@@ -74,7 +74,7 @@ QQC2.ApplicationWindow {
             && GraphicsInfo.api === GraphicsInfo.Software && !window.backend.gpuFailed
     }
     readonly property bool canReopen: !window.backend.updates.downloading
-        && !window.backend.nightcapUpdates.installing && !window.backend.studio.installing
+        && !window.backend.nightcapUpdates.installing && !window.backend.studio.updates.downloading
         && !window.backend.launch.starting
         && !window.backend.pendingJoin
     // The card a reopened launcher shows again, once the pages are ready.
@@ -248,7 +248,7 @@ QQC2.ApplicationWindow {
             window.closeWhileUpdating = false
             return
         }
-        if (window.backend.updates.downloading || window.backend.studio.installing
+        if (window.backend.updates.downloading || window.backend.studio.updates.downloading
                 || window.backend.nightcapUpdates.installing) {
             close.accepted = false
             updatingGuard.open()
@@ -346,8 +346,9 @@ QQC2.ApplicationWindow {
         heading: qsTr("Stop the update?")
         text: window.backend.updates.downloading
             ? qsTr("Closing stops the Roblox download. It starts again the next time the launcher opens.")
-            : window.backend.studio.installing
-            ? qsTr("Closing stops the Roblox Studio download.")
+            : window.backend.studio.updates.downloading
+            ? (window.backend.studio.installed === "" ? qsTr("Closing stops the Roblox Studio download.")
+                : qsTr("Closing stops the Roblox Studio download. It starts again the next time the launcher opens."))
             : qsTr("Closing stops the Nightcap update. It starts again the next time the launcher opens.")
         acceptText: qsTr("Close Anyway")
         rejectText: qsTr("Keep Updating")
@@ -552,7 +553,8 @@ QQC2.ApplicationWindow {
                         anchors.right: parent.right
                         y: window.ownTitleBar ? titleBar.height : 0
                         backend: window.backend
-                        roblox: window.view === "home" && window.side === "player"
+                        side: window.side
+                        roblox: window.view === "home"
                         narrow: window.width < Style.px(820)
                         onOpenUpdates: window.revealCard("updates")
                     }

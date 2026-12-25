@@ -7,18 +7,23 @@ import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 
-// A strip across the top of every page while Nightcap is out of date, the only place that says so. Roblox's own
-// Home shows a Roblox update in it first; Nightcap follows once Roblox is current.
+// A strip across the top of every page while Nightcap is out of date, the only place that says so. Each app's
+// Home shows that app's update in it first; Nightcap follows once the app is current.
 Rectangle {
     id: banner
 
     required property Backend backend
-    // True on Roblox's Home, where a Roblox update shows here too. The dock has it everywhere on Roblox's side.
+    // "player" or "studio".
+    property string side: "player"
+    readonly property bool player: banner.side === "player"
+    // True on Home, where the app's own update shows here too. The dock has it on every page.
     property bool roblox: true
     property bool narrow: false
-    readonly property UpdatesController updates: banner.backend.updates
+    readonly property StudioController studio: banner.backend.studio
+    readonly property UpdatesController updates: banner.player ? banner.backend.updates : banner.studio.updates
     readonly property NightcapUpdatesController nightcap: banner.backend.nightcapUpdates
     readonly property bool playing: banner.backend.restart.running || banner.backend.launch.starting
+    readonly property bool inUse: banner.player ? banner.playing : banner.studio.running || banner.studio.starting
 
     readonly property bool installed: banner.updates.known && !banner.updates.notInstalled
 
@@ -33,11 +38,11 @@ Rectangle {
     readonly property bool forRoblox: banner.status === "roblox" || banner.status === "tooOld"
     readonly property bool forNightcap: banner.status === "nightcap"
     // The button would install something, which waits for the game to close.
-    readonly property bool waiting: banner.playing
-        && (banner.forRoblox || banner.forNightcap && banner.nightcap.canInstall)
+    readonly property bool waiting: banner.forRoblox ? banner.inUse
+        : banner.playing && banner.forNightcap && banner.nightcap.canInstall
     readonly property string headline: {
         switch (banner.status) {
-        case "roblox": return qsTr("Roblox %1 is out").arg(banner.updates.newer)
+        case "roblox": return (banner.player ? qsTr("Roblox %1 is out") : qsTr("Roblox Studio %1 is out")).arg(banner.updates.newer)
         case "tooOld": return qsTr("Roblox %1 is too old to join games").arg(banner.updates.installedName)
         case "restart": return qsTr("Restart Nightcap to use %1").arg(banner.nightcap.latest)
         case "installing": return qsTr("Updating Nightcap…")
@@ -46,7 +51,8 @@ Rectangle {
         }
     }
     readonly property string detail: banner.status === "installing" ? banner.nightcap.progress
-        : banner.waiting ? qsTr("Update once the game closes")
+        : banner.waiting ? (banner.forRoblox && !banner.player ? qsTr("Update once Studio closes")
+            : qsTr("Update once the game closes"))
         : banner.forNightcap && banner.nightcap.installFailed ? qsTr("The update failed")
         : banner.status === "roblox" ? qsTr("You have %1").arg(banner.updates.installedName)
         : banner.status === "tooOld" ? qsTr("Roblox %1 is out").arg(banner.updates.newer)

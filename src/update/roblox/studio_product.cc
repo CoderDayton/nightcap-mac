@@ -30,6 +30,7 @@ StudioProduct::StudioProduct(StudioEnvironment environment) : env_(std::move(env
             return DownloadRelease(context, candidate, destination, std::string(kStudioClient.display));
         };
     }
+    if (!env_.measure) env_.measure = MeasureRelease;
 }
 
 bool StudioProduct::IsPayloadId(std::string_view id) const { return IsRobloxPayloadId(id); }
@@ -66,12 +67,23 @@ Result<PayloadSummary> StudioProduct::VerifyCurrent(const Store& store) const {
     return PayloadSummary{id, metadata.version_name, metadata.client_version};
 }
 
+Assessment StudioProduct::Assess(const Store& store, bool online) const {
+    const auto installed = VerifyCurrent(store);
+    return AssessStore(store, {.installed = installed ? installed->version_name : std::string(),
+                               .online = online,
+                               .required_after = std::nullopt,
+                               .kind = &kStudioClient,
+                               .discover = env_.discover,
+                               .measure = env_.measure});
+}
+
 Result<Plan> StudioProduct::MakePlan(RunContext& context) {
     Plan plan;
     if (auto installed = VerifyCurrent(*context.store)) plan.current = *installed;
-    if (context.options.startup_preflight || context.options.automatic) {
+    if (context.options.startup_preflight || (context.options.automatic && !context.config.automatic)) {
         plan.finished = true;
-        plan.message = "Roblox Studio only updates when asked";
+        plan.message = context.options.startup_preflight ? "starting Roblox Studio never updates it"
+                                                         : "automatic Roblox updates are disabled";
         return plan;
     }
     if (!context.options.no_latest_check) {

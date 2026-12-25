@@ -13,21 +13,26 @@
 namespace nightcap::ui {
 
 UpdatesController::UpdatesController(std::filesystem::path data_root, std::optional<std::filesystem::path> updater,
-                                     Worker* worker, QObject* parent)
+                                     Worker* worker, QObject* parent, settings::RobloxApp app)
     : QObject(parent),
       data_root_(std::move(data_root)),
       updater_(std::move(updater)),
       worker_(worker),
+      app_(app),
       job_(new UpdaterJob(this)) {
     connect(job_, &UpdaterJob::changed, this, &UpdatesController::changed);
     connect(job_, &UpdaterJob::finished, this, &UpdatesController::OnFinished);
+}
+
+QString UpdatesController::Name() const {
+    return app_ == settings::RobloxApp::kStudio ? QStringLiteral("Roblox Studio") : QStringLiteral("Roblox");
 }
 
 QString UpdatesController::installed() const {
     if (!read_error_.isEmpty()) return tr("Unknown: %1").arg(read_error_);
     if (!state_) return tr("Reading…");
     if (!state_->installed) return tr("Not installed yet");
-    return tr("Roblox %1").arg(ToQString(state_->installed->version_name));
+    return tr("%1 %2").arg(Name(), ToQString(state_->installed->version_name));
 }
 
 QString UpdatesController::installedName() const {
@@ -40,7 +45,11 @@ QString UpdatesController::downloadSize() const {
 }
 
 void UpdatesController::load() {
-    if (loading_) return;
+    // A change during a read reads again once it lands, so the last word is the newest.
+    if (loading_) {
+        reload_ = true;
+        return;
+    }
     loading_ = true;
     worker_->Run(
         this, [root = data_root_](std::stop_token) { return settings::ReadRobloxUpdates(root); },
@@ -53,6 +62,7 @@ void UpdatesController::load() {
                 read_error_ = ToQString(read.error().message);
             }
             emit changed();
+            if (std::exchange(reload_, false)) load();
         },
         OnQuit::kCancel);
 }
@@ -80,8 +90,8 @@ void UpdatesController::Ask(bool online, bool report) {
     emit changed();
     worker_->Run(
         this,
-        [updater = *updater_, online](std::stop_token stop) {
-            return settings::AssessInstalledRoblox(updater, online, stop);
+        [updater = *updater_, online, app = app_](std::stop_token stop) {
+            return settings::AssessInstalledRoblox(updater, online, stop, app);
         },
         [this, report](Result<settings::RobloxAssessment> answer) {
             checking_ = false;
@@ -94,13 +104,13 @@ void UpdatesController::Ask(bool online, bool report) {
                 assessment_ = std::move(*answer);
                 newer_ = behind() ? ToQString(assessment_->newest) : QString();
                 if (report && assessment_->stale) {
-                    error_ = tr("Cannot check for a new Roblox: Roblox didn't answer");
+                    error_ = tr("Cannot check for a new %1: Roblox didn't answer").arg(Name());
                 } else if (report && !assessment_->newest.empty()) {
-                    message_ = behind() ? tr("Roblox %1 is out").arg(newer_)
-                                        : tr("Roblox %1 is the newest build").arg(ToQString(assessment_->newest));
+                    message_ = behind() ? tr("%1 %2 is out").arg(Name(), newer_)
+                                        : tr("%1 %2 is the newest build").arg(Name(), ToQString(assessment_->newest));
                 }
             } else if (report) {
-                error_ = tr("Cannot check for a new Roblox: %1").arg(ToQString(answer.error().message));
+                error_ = tr("Cannot check for a new %1: %2").arg(Name(), ToQString(answer.error().message));
             }
             emit changed();
             if (answer) emit assessed();
@@ -119,13 +129,26 @@ void UpdatesController::download() { StartDownload(false); }
 
 void UpdatesController::DownloadAutomatically() { StartDownload(true); }
 
+bool UpdatesController::TryAutomatic() {
+    if (!behind() || waits() || !tried_.insert(newest()).second) return false;
+    DownloadAutomatically();
+    return true;
+}
+
+void UpdatesController::NoteClosed() {
+    if (known_at_close_) return;
+    known_at_close_ = newest();
+    emit changed();
+}
+
 void UpdatesController::StartDownload(bool automatic) {
     if (!canDownload()) return;
     download_error_.clear();
     QString error;
     QStringList arguments{QStringLiteral("update")};
+    if (app_ == settings::RobloxApp::kStudio) arguments << QStringLiteral("--product") << QStringLiteral("studio");
     if (automatic) arguments << QStringLiteral("--automatic");
-    if (!job_->Start(*updater_, arguments, tr("Checking Roblox…"), &error)) download_error_ = error;
+    if (!job_->Start(*updater_, arguments, tr("Checking %1…").arg(Name()), &error)) download_error_ = error;
     emit changed();
     if (!download_error_.isEmpty()) emit downloadFailed();
 }

@@ -1442,7 +1442,7 @@ std::filesystem::path installed_client(const nightcap::runtime::Environment& env
     return executable;
 }
 
-// Studio updates only when asked (nightcap-updater update --product studio), so a start never updates it.
+// The launcher and nightcap-updater update Studio; a start never does.
 std::filesystem::path installed_studio(const nightcap::runtime::Paths& paths) {
     std::filesystem::path executable = nightcap::update::active_studio_executable(paths);
     if (executable.empty()) {

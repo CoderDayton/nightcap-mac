@@ -89,26 +89,26 @@ Flickable {
 
         ColumnLayout {
             objectName: "studioInstalling"
-            visible: !home.player && home.studio.installing
+            visible: !home.player && home.studio.updates.downloading
             Layout.fillWidth: true
             Layout.topMargin: Style.unit * (home.roomy ? 6 : 3)
             spacing: Style.unit * 1.5
 
             Meter {
                 Layout.fillWidth: true
-                percent: home.studio.percent
+                percent: home.studio.updates.percent
                 name: qsTr("Roblox Studio download")
             }
             Words {
                 Layout.alignment: Qt.AlignHCenter
-                text: home.studio.progress
+                text: home.studio.updates.progress
                 font.pixelSize: Style.textSmall
                 color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
             }
         }
         DockButton {
             objectName: "installStudio"
-            visible: !home.player && home.studioMissing && !home.studio.installing
+            visible: !home.player && home.studioMissing && !home.studio.updates.downloading
             Layout.alignment: Qt.AlignHCenter
             Layout.topMargin: Style.unit * (home.roomy ? 6 : 3)
             Layout.preferredWidth: Style.px(220)
@@ -116,11 +116,11 @@ Flickable {
             primary: true
             glyph: "download"
             text: qsTr("Install Studio")
-            enabled: home.studio.canInstall
-            onClicked: home.studio.install()
+            enabled: home.studio.updates.canDownload
+            onClicked: home.studio.updates.download()
         }
         Words {
-            visible: !home.player && home.studioMissing && !home.studio.installing
+            visible: !home.player && home.studioMissing && !home.studio.updates.downloading
             Layout.alignment: Qt.AlignHCenter
             Layout.topMargin: Style.unit * (home.roomy ? 6 : 3)
             text: qsTr("Nightcap downloads Roblox Studio for Mac from Roblox")

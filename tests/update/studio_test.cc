@@ -183,11 +183,16 @@ protected:
         StudioTest::TearDown();
     }
 
-    RunOutcome Run() {
+    RunOutcome Run(const RunOptions& options = {}) {
         StudioProduct product(env_);
         RunServices services;
         services.cache_dir = dir_ / "cache" / "update";
-        return RunUpdate(product, {}, services);
+        return RunUpdate(product, options, services);
+    }
+
+    Assessment Assess(bool online) {
+        StudioProduct product(env_);
+        return product.Assess(product.OpenStore(std::chrono::milliseconds(0)), online);
     }
 
     std::vector<std::string> Payloads() const {
@@ -251,6 +256,50 @@ TEST_F(StudioFlowTest, ANewerStudioDoesNotBlock) {
     const nlohmann::json state = LoadStateOrEmpty(env_.data_root / "update.json");
     EXPECT_EQ(state["stale"], true);
     EXPECT_NE(state["phase"], "blocked");
+}
+
+TEST_F(StudioFlowTest, AssessNamesANewerStudioButNeverRequiresIt) {
+    env_.measure = [](const ReleaseInfo& release) -> Result<std::uint64_t> {
+        EXPECT_TRUE(release.url.ends_with("-RobloxStudioApp.zip")) << release.url;
+        return std::uint64_t{42};
+    };
+    const Assessment missing = Assess(true);
+    EXPECT_EQ(missing.state, RobloxState::kMissing);
+    EXPECT_EQ(missing.download_size, std::optional<std::uint64_t>(42));
+
+    ASSERT_EQ(Run().exit_code, 0);
+    EXPECT_EQ(Assess(true).state, RobloxState::kCurrent);
+    version_ = "1.900.0.1";
+    digit_ = 'b';
+    const Assessment behind = Assess(true);
+    EXPECT_EQ(behind.state, RobloxState::kAvailable) << "far enough behind to block the Player";
+    EXPECT_EQ(behind.installed, "0.750.0.1");
+    EXPECT_EQ(behind.newest, "1.900.0.1");
+    const int asked = discovers_;
+    EXPECT_EQ(Assess(false).newest, "1.900.0.1");
+    EXPECT_EQ(discovers_, asked);
+    EXPECT_EQ(downloads_, 1);
+}
+
+TEST_F(StudioFlowTest, AnAutomaticUpdateFollowsTheSetting) {
+    ASSERT_EQ(Run().exit_code, 0);
+    version_ = "0.751.0.1";
+    digit_ = 'b';
+    RunOptions automatic;
+    automatic.automatic = true;
+    testing::WriteText(env_.config_file, "version: 1\nupdates:\n  automatic: false\n");
+    ASSERT_EQ(Run(automatic).exit_code, 0);
+    EXPECT_EQ(downloads_, 1);
+    testing::WriteText(env_.config_file, "version: 1\nupdates:\n  automatic: true\n");
+    const RunOutcome updated = Run(automatic);
+    ASSERT_EQ(updated.exit_code, 0) << updated.message;
+    EXPECT_EQ(updated.installed_version, "0.751.0.1");
+    RunOptions start;
+    start.startup_preflight = true;
+    version_ = "0.752.0.1";
+    digit_ = 'c';
+    ASSERT_EQ(Run(start).exit_code, 0);
+    EXPECT_EQ(downloads_, 2) << "starting Studio updated it";
 }
 
 TEST_F(StudioFlowTest, AnUpdateKeepsNoRollback) {

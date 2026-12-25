@@ -155,7 +155,7 @@ Backend::Backend(BackendOptions options, QObject* parent)
       restart_(new RestartController(settings::RunningNightcap(options_.running), &worker_, this)),
       launch_(new LaunchController(options_.game_program, this)),
       studio_(new StudioController(options_.data_root / "studio", options_.cache.studio_lock, options_.updater,
-                                   options_.game_program, &worker_, this)),
+                                   options_.game_program, &network_worker_, this)),
       servers_(
           new ServersController(options_.server_history, options_.config.config_file, launch_, options_.online, this)),
       search_(new SearchIndex(this, options_.appimage)),
@@ -227,7 +227,10 @@ Backend::Backend(BackendOptions options, QObject* parent)
         // The folder itself too, so a Studio installed after the launcher opened is seen.
         auto* studio_watch =
             new FileWatch({options_.data_root / "studio", options_.data_root / "studio" / "current.json"}, this);
-        connect(studio_watch, &FileWatch::changed, studio_, &StudioController::load);
+        connect(studio_watch, &FileWatch::changed, this, [this] {
+            studio_->updates()->load();
+            if (!studio_->updates()->downloading()) studio_->updates()->Assess(false);
+        });
     }
     if (QFile saved(QString::fromStdString((options_.data_root / "launcher-side").string()));
         saved.open(QIODevice::ReadOnly) && saved.readAll().trimmed() == "studio") {
@@ -239,7 +242,15 @@ Backend::Backend(BackendOptions options, QObject* parent)
         AutoUpdate();
     });
     connect(updates_, &UpdatesController::downloadFailed, this, &Backend::AutoUpdate);
-    connect(updates_, &UpdatesController::changed, this, &Backend::robloxWaitsChanged);
+    connect(studio_->updates(), &UpdatesController::assessed, this, &Backend::AutoUpdate);
+    connect(studio_->updates(), &UpdatesController::downloadFailed, this, &Backend::AutoUpdate);
+    connect(studio_, &StudioController::closed, this, [this] {
+        studio_->updates()->NoteClosed();
+        studio_->updates()->Assess(options_.online);
+    });
+    connect(studio_, &StudioController::changed, this, [this] {
+        if (waiting_for_studio_ && !studio_->running() && !studio_->starting()) AutoUpdate();
+    });
     connect(nightcap_updates_, &NightcapUpdatesController::answered, this, &Backend::AutoUpdate);
     connect(nightcap_updates_, &NightcapUpdatesController::installed, this, &Backend::AutoUpdate);
     // Nothing else probes the game once it is up, so its exit would go unseen.
@@ -285,10 +296,15 @@ void Backend::start() {
     restart_->probe();
     fflags_->load();
     updates_->load();
-    studio_->load();
+    studio_->updates()->load();
     studio_->probe();
     // Every launcher start asks Roblox and GitHub; the toggles only decide whether an update installs by itself.
     if (options_.online) updates_->Assess(true);
+    // Without Studio there is nothing to compare, so Roblox isn't asked.
+    std::error_code ignored;
+    if (options_.online && std::filesystem::exists(options_.data_root / "studio" / "current.json", ignored)) {
+        studio_->updates()->Assess(true);
+    }
     nightcap_updates_->load();
     servers_->load();
 }
@@ -313,6 +329,16 @@ bool Backend::TryInstallNightcap() {
     return true;
 }
 
+bool Backend::TryUpdateStudio() {
+    // Cleared first: the probe can report Studio closed and come back here.
+    waiting_for_studio_ = false;
+    if (!studio_->updates()->behind() || !StoredBool("updates.automatic")) return false;
+    studio_->probe();
+    if (studio_->updates()->downloading()) return true;
+    waiting_for_studio_ = studio_->running() || studio_->starting();
+    return !waiting_for_studio_ && studio_->updates()->TryAutomatic();
+}
+
 void Backend::AutoUpdate() {
     if (updates_->downloading() || nightcap_updates_->installing()) return;
     // Nothing installs under a running game, nor one on its way up.
@@ -323,11 +349,9 @@ void Backend::AutoUpdate() {
     }
     game_watch_->stop();
     // behind() leaves out a missing Roblox: the first install always waits for Download.
-    if (updates_->behind() && !robloxWaits() && StoredBool("updates.automatic") &&
-        roblox_tried_.insert(updates_->newest()).second) {
-        updates_->DownloadAutomatically();
-        return;
-    }
+    if (StoredBool("updates.automatic") && updates_->TryAutomatic()) return;
+    // Studio's download is long, so it never holds up the Player's; Nightcap's own update waits for both.
+    if (studio_->updates()->downloading() || TryUpdateStudio()) return;
     (void)TryInstallNightcap();
 }
 
@@ -385,6 +409,8 @@ void Backend::RecheckBlur() {
 void Backend::OnGameShown() {
     QString action = Stored("launcher.after_play");
     raise_on_game_end_ = false;
+    // Closing would stop Studio's download, so the window would stay to ask about it.
+    if (action == QLatin1String("close") && studio_->updates()->downloading()) action = QStringLiteral("minimize");
     if (action != QLatin1String("keep") && StoredBool("launcher.reopen_after_game") && options_.running) {
         // Without a launcher left waiting, a minimized one is still the way back.
         if (action == QLatin1String("close") && !LeaveLauncherWaiting()) action = QStringLiteral("minimize");
@@ -405,8 +431,7 @@ void Backend::CheckGameEnd() {
     if (game_end_quiet_ < instance::kGameEndQuietPolls) return;
     game_end_watch_->stop();
     restart_->probe();
-    // A long session can outlast a release. One found now mustn't hold up the next Play (robloxWaits).
-    if (!known_at_game_end_) known_at_game_end_ = updates_->newest();
+    updates_->NoteClosed();
     updates_->Assess(options_.online);
     nightcap_updates_->Refresh();
     if (std::exchange(raise_on_game_end_, false)) emit gameEnded();

@@ -155,18 +155,30 @@ void Harness::installStudio() {
     test_support::WriteFile(busy, "");
     test_support::WriteFile(updater, "#!/bin/sh\nwhile [ -e '" + busy.string() + "' ]; do sleep 0.05; done\n");
     std::filesystem::permissions(updater, std::filesystem::perms::owner_all);
-    backend_->studio()->set_updater(updater);
-    backend_->studio()->install();
+    backend_->studio()->updates()->set_updater(updater);
+    backend_->studio()->updates()->download();
 }
 
 void Harness::finishStudio() { std::filesystem::remove(scratch_.path() / "studio-installing"); }
+
+void Harness::offerStudio(const QString& answer) {
+    test_support::WriteFile(scratch_.path() / "data" / "studio" / "current.json",
+                            R"({"version_name":"0.751.0.1","client_version":"version-bb"})");
+    const std::filesystem::path updater = scratch_.path() / "studio-updater";
+    test_support::WriteFile(updater, "#!/bin/sh\necho '" + answer.toStdString() + "'\n");
+    std::filesystem::permissions(updater, std::filesystem::perms::owner_all);
+    UpdatesController* updates = backend_->studio()->updates();
+    updates->set_updater(updater);
+    updates->load();
+    updates->Assess(false);
+}
 
 void Harness::openStudio() {
     test_support::WriteFile(scratch_.path() / "data" / "studio" / "current.json",
                             R"({"version_name":"0.751.0.1","client_version":"version-bb"})");
     auto lock = instance::InstanceLock::acquire(scratch_.path() / "studio.lock");
     if (lock && lock->owned()) studio_lock_.emplace(std::move(*lock));
-    backend_->studio()->load();
+    backend_->studio()->updates()->load();
     backend_->activate();
 }
 
@@ -174,7 +186,7 @@ void Harness::closeStudio() { studio_lock_.reset(); }
 
 void Harness::removeStudio() {
     std::filesystem::remove(scratch_.path() / "data" / "studio" / "current.json");
-    backend_->studio()->load();
+    backend_->studio()->updates()->load();
 }
 
 void Setup::qmlEngineAvailable(QQmlEngine* engine) {

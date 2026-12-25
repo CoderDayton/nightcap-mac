@@ -10,7 +10,8 @@ What Nightcap stores and what it connects to.
   network, so its crash reports stay in `~/Library/Logs/Roblox/crashes/`.
 - **Roblox updates** are checked with Roblox each time the launcher opens,
   when a game started from it closes, and when the game starts without it.
-  Nothing is checked while you play.
+  Nothing is checked while you play. An installed Roblox Studio is checked when
+  the launcher opens and when Studio closes.
   `updates.automatic: false` keeps the check but waits for you to press
   Download.
 - **Nightcap's own updates** are looked up on GitHub's public releases

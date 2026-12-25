@@ -48,6 +48,8 @@ public:
     // A stand-in updater installs Studio until finishStudio.
     Q_INVOKABLE void installStudio();
     Q_INVOKABLE void finishStudio();
+    // Studio installed as 0.751.0.1, and `answer` from its stand-in updater.
+    Q_INVOKABLE void offerStudio(const QString& answer);
     // Studio installed as 0.751.0.1 and its lock held as a running Studio holds it, until closeStudio.
     Q_INVOKABLE void openStudio();
     Q_INVOKABLE void closeStudio();

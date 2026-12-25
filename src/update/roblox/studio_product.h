@@ -21,12 +21,13 @@ struct StudioEnvironment {
     Path digest_cache;
     std::function<Result<ReleaseInfo>()> discover;
     std::function<Result<void>(RunContext& context, const Candidate& candidate, const Path& destination)> download;
+    std::function<Result<std::uint64_t>(const ReleaseInfo& release)> measure;
     // True while Roblox Studio runs; its build then stays until an update after it closes.
     std::function<bool()> in_use;
 };
 
 // Roblox Studio for Mac. It has no compatibility catalog or test launch yet: a download that unpacks and verifies
-// becomes current, it only updates when asked, and at 1.1 GB a build it keeps no rollback.
+// becomes current, starting it never updates it, and at 1.1 GB a build it keeps no rollback.
 class StudioProduct final : public Product {
 public:
     explicit StudioProduct(StudioEnvironment environment);
@@ -60,6 +61,8 @@ public:
 
     Store OpenStore(std::chrono::milliseconds lock_wait, std::function<void()> on_busy = {}) const;
     Result<PayloadSummary> VerifyCurrent(const Store& store) const;
+    // Never kRequired.
+    Assessment Assess(const Store& store, bool online) const;
 
 private:
     StudioEnvironment env_;

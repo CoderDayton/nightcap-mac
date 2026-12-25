@@ -49,8 +49,10 @@ constexpr char kUsage[] =
     "  update --product nightcap\n"
     "  check-latest\n"
     "  check-latest --product nightcap [--force]\n"
-    "  update|check-latest|verify-current --product studio\n"
-    "  assess [--offline]   prints <state> <installed> <newest> [stale] [size=<bytes>]\n"
+    "  update --product studio [--automatic]\n"
+    "  check-latest|verify-current --product studio\n"
+    "  assess [--product studio] [--offline]\n"
+    "                       prints <state> <installed> <newest> [stale] [size=<bytes>]\n"
     "  verify-current\n"
     "  status\n"
     "  prepare-client OUTPUT ZIP CLIENT_VERSION\n";
@@ -211,15 +213,32 @@ nightcap::update::StudioProduct StudioSetup() {
     return nightcap::update::StudioProduct(std::move(env));
 }
 
-int RunStudio(const std::string& command) {
+void PrintAssessment(const nightcap::update::Assessment& assessed) {
+    const auto shown = [](const std::string& name) { return name.empty() ? std::string("-") : name; };
+    const std::string size =
+        assessed.download_size ? " size=" + std::to_string(*assessed.download_size) : std::string();
+    std::printf("%s %s %s%s%s\n", std::string(nightcap::update::StateName(assessed.state)).c_str(),
+                shown(assessed.installed).c_str(), shown(assessed.newest).c_str(), assessed.stale ? " stale" : "",
+                size.c_str());
+}
+
+int RunStudio(const std::string& command, const std::vector<std::string>& args) {
+    const std::string option = command == "update" ? "--automatic" : command == "assess" ? "--offline" : "";
+    const bool given = args.size() == 1 && args.front() == option;
+    if (!args.empty() && !given) return UsageError("unknown option: " + args.front());
     nightcap::update::StudioProduct product = StudioSetup();
+    if (command == "assess") {
+        PrintAssessment(product.Assess(product.OpenStore(std::chrono::milliseconds(0)), !given));
+        return 0;
+    }
     if (command == "update") {
+        nightcap::update::RunOptions options;
+        options.automatic = given;
         nightcap::update::RunServices services;
         services.progress = nightcap::update::Progress::FromEnvironment();
         services.cache_dir =
             nightcap::runtime::Paths::FromEnvironment(nightcap::runtime::ProcessEnvironment()).cache_root() / "update";
-        const nightcap::update::RunOutcome outcome =
-            nightcap::update::RunUpdate(product, nightcap::update::RunOptions{}, services);
+        const nightcap::update::RunOutcome outcome = nightcap::update::RunUpdate(product, options, services);
         if (outcome.exit_code == 0 && !outcome.active_payload_id.empty()) {
             std::printf("%s\n", outcome.active_payload_id.c_str());
         }
@@ -273,15 +292,15 @@ int Run(int argc, char** argv) {
     const std::string command = argv[1];
     std::vector<std::string> args(argv + 2, argv + argc);
     std::string product_error;
-    const bool takes_product = command == "update" || command == "check-latest" || command == "verify-current";
+    const bool takes_product =
+        command == "update" || command == "check-latest" || command == "verify-current" || command == "assess";
     const ProductChoice chosen = takes_product ? TakeProduct(args, product_error) : ProductChoice::kRoblox;
     if (!product_error.empty()) return UsageError(product_error);
-    if (chosen == ProductChoice::kStudio) {
-        if (!args.empty()) return UsageError("unknown option: " + args.front());
-        return RunStudio(command);
-    }
+    if (chosen == ProductChoice::kStudio) return RunStudio(command, args);
     if (chosen == ProductChoice::kNightcap) {
-        if (command == "verify-current") return UsageError("verify-current takes --product roblox or studio");
+        if (command == "verify-current" || command == "assess") {
+            return UsageError(command + " takes --product roblox or studio");
+        }
         if (command == "update") {
             if (!args.empty()) return UsageError("unknown option: " + args.front());
             return RunNightcapUpdate();
@@ -302,12 +321,7 @@ int Run(int argc, char** argv) {
         // Never waits for the store: a download running in the launcher doesn't hold it up.
         auto assessed = product.Assess(product.OpenStore(std::chrono::milliseconds(0)), !offline);
         if (!assessed) return Failure(assessed.error().message);
-        const auto shown = [](const std::string& name) { return name.empty() ? std::string("-") : name; };
-        const std::string size =
-            assessed->download_size ? " size=" + std::to_string(*assessed->download_size) : std::string();
-        std::printf("%s %s %s%s%s\n", std::string(nightcap::update::StateName(assessed->state)).c_str(),
-                    shown(assessed->installed).c_str(), shown(assessed->newest).c_str(),
-                    assessed->stale ? " stale" : "", size.c_str());
+        PrintAssessment(*assessed);
         return 0;
     }
     if (command == "check-latest" || command == "verify-current" || command == "status") {
