@@ -3,8 +3,12 @@
 
 #include "nightcap/upscale/character_motion.h"
 
+#include <algorithm>
+#include <bit>
+#include <cstdio>
 #include <cstring>
 #include <utility>
+#include <vector>
 
 #include "shaders.inc"
 #include "vulkan_parts.h"
@@ -23,8 +27,14 @@ constexpr VkDescriptorPoolSize kPoolSizes[] = {
     {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1}, {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1}};
 // The most a device may ask storage buffer offsets to be aligned to.
 constexpr VkDeviceSize kAlignment = 256;
-constexpr VkDeviceSize kRowBytes = CharacterMotion::kRows * sizeof(CharacterMotion::Row);
-constexpr VkDeviceSize kSlotBytes = (kRowBytes + kAlignment - 1) / kAlignment * kAlignment;
+
+constexpr VkDeviceSize SlotBytes(std::uint32_t poses) {
+    const VkDeviceSize rows =
+        CharacterMotion::kPosesAt + VkDeviceSize{poses} * (CharacterMotion::kPoseRows + CharacterMotion::kTableRows);
+    return (rows * sizeof(CharacterMotion::Row) + kAlignment - 1) / kAlignment * kAlignment;
+}
+// What every device can bind at once, for the 8 slots together.
+static_assert(8 * SlotBytes(CharacterMotion::kMostPoses) <= VkDeviceSize{1} << 27);
 
 struct Push {
     std::uint32_t now;
@@ -76,7 +86,9 @@ Result<std::unique_ptr<CharacterMotion>> CharacterMotion::Create(const graphics:
 
 Result<void> CharacterMotion::Init() {
     const VkDevice device = device_.device();
-    NIGHTCAP_TRY_VOID(InitHost(kPoolSizes, 1, kSlotBytes, HostMemory::kReadBack));
+    NIGHTCAP_TRY_VOID(InitHost(kPoolSizes, 1, SlotBytes(kFewestPoses), HostMemory::kReadBack));
+    poses_ = kFewestPoses;
+    InitTiming();
     NIGHTCAP_TRY(set_layout, parts::SetLayout(device, kBindings, kStages));
     set_layout_ = set_layout;
     NIGHTCAP_TRY(pipeline_layout, parts::PipelineLayout(device, set_layout_, sizeof(Push), VK_SHADER_STAGE_VERTEX_BIT));
@@ -92,9 +104,29 @@ Result<void> CharacterMotion::Init() {
     return {};
 }
 
+void CharacterMotion::InitTiming() {
+    std::uint32_t count = 0;
+    vkGetPhysicalDeviceQueueFamilyProperties(device_.physical_device(), &count, nullptr);
+    std::vector<VkQueueFamilyProperties> families(count);
+    vkGetPhysicalDeviceQueueFamilyProperties(device_.physical_device(), &count, families.data());
+    const std::uint32_t bits = device_.queue_family() < count ? families[device_.queue_family()].timestampValidBits : 0;
+    if (bits == 0) return;
+    VkPhysicalDeviceProperties properties{};
+    vkGetPhysicalDeviceProperties(device_.physical_device(), &properties);
+    ns_per_tick_ = static_cast<double>(properties.limits.timestampPeriod);
+    tick_mask_ = bits >= 64 ? ~0ULL : (1ULL << bits) - 1;
+    VkQueryPoolCreateInfo info{};
+    info.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
+    info.queryType = VK_QUERY_TYPE_TIMESTAMP;
+    info.queryCount = 2 * kSlots;
+    // Without it the budget stays where it starts.
+    if (vkCreateQueryPool(device_.device(), &info, nullptr, &times_) != VK_SUCCESS) times_ = VK_NULL_HANDLE;
+}
+
 CharacterMotion::~CharacterMotion() {
     const VkDevice device = device_.device();
     WaitIdle();
+    if (times_ != VK_NULL_HANDLE) vkDestroyQueryPool(device, times_, nullptr);
     Destroy(motion_);
     FreeRetired(true);
     for (const Pipeline& made : pipelines_) vkDestroyPipeline(device, made.pipeline, nullptr);
@@ -105,11 +137,46 @@ CharacterMotion::~CharacterMotion() {
     if (set_layout_ != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(device, set_layout_, nullptr);
 }
 
-CharacterMotion::Rows CharacterMotion::Begin() {
+CharacterMotion::Rows CharacterMotion::Begin(std::size_t poses) {
+    bool fresh = false;
+    if (poses > poses_ && poses_ < kMostPoses && !full_) {
+        const auto wanted = static_cast<std::uint32_t>(std::min<std::size_t>(std::bit_ceil(poses), kMostPoses));
+        if (const Result<void> grown = ResizeSlots(SlotBytes(wanted)); grown) {
+            poses_ = wanted;
+            fresh = true;
+        } else {
+            full_ = true;
+            std::fprintf(stderr, "[upscale] character motion stays at %u draws: %s\n", poses_,
+                         grown.error().message.c_str());
+        }
+    }
     slot_ = NextSlot();
     FreeRetired(false);
+    Learn();
     const auto first = static_cast<std::uint32_t>(slot_.offset / sizeof(Row));
-    return {static_cast<Row*>(slot_.mapped) - first, first};
+    rows_ = {static_cast<Row*>(slot_.mapped) - first, first, poses_, fresh};
+    return rows_;
+}
+
+// The slot's last Record is kSlots frames old, so the GPU is done with it and
+// nothing waits here. A frame lasts from one Record to the next.
+void CharacterMotion::Learn() {
+    const Timed timed = std::exchange(timed_[slot_.index], {});
+    if (timed.triangles == 0) return;
+    std::array<std::uint64_t, 2> ticks{};
+    if (vkGetQueryPoolResults(device_.device(), times_, static_cast<std::uint32_t>(slot_.index * 2), 2, sizeof ticks,
+                              ticks.data(), sizeof ticks[0], VK_QUERY_RESULT_64_BIT) != VK_SUCCESS) {
+        return;
+    }
+    const auto nanoseconds = [this](std::uint64_t from, std::uint64_t to) {
+        return static_cast<double>((to - from) & tick_mask_) * ns_per_tick_;
+    };
+    if (last_frame_ != 0 && timed.frame == last_frame_ + 1) {
+        budget_.Learn(nanoseconds(ticks[0], ticks[1]), nanoseconds(last_start_, ticks[0]), timed.triangles,
+                      timed.short_of);
+    }
+    last_start_ = ticks[0];
+    last_frame_ = timed.frame;
 }
 
 Result<VkPipeline> CharacterMotion::PipelineFor(const CharacterMesh& mesh, bool multisampled, VkFormat depth) {
@@ -207,7 +274,7 @@ Result<VkPipeline> CharacterMotion::PipelineFor(const CharacterMesh& mesh, bool 
 }
 
 Result<void> CharacterMotion::Record(VkCommandBuffer commands, std::span<const CharacterMesh> meshes, const Matrix& now,
-                                     const Matrix& before, SceneInputs& inputs) {
+                                     const Matrix& before, SceneInputs& inputs, bool short_of) {
     const bool multisampled = inputs.depth_samples > 1;
     const bool tested = !multisampled && inputs.depth_image != VK_NULL_HANDLE;
     std::vector<VkPipeline> made;
@@ -230,10 +297,18 @@ Result<void> CharacterMotion::Record(VkCommandBuffer commands, std::span<const C
     std::memcpy(static_cast<std::byte*>(slot_.mapped) + sizeof now, before.data(), sizeof before);
     NIGHTCAP_TRY(set, Allocate(slot_.pool, set_layout_));
     parts::Writes writes;
-    writes.Buffer(set, 0, params(), 0, kSlots * kSlotBytes, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
+    writes.Buffer(set, 0, params(), 0, kSlots * slot_bytes(), VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
         .Sampled(set, 1, nearest(), inputs.depth,
                  tested ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL : inputs.depth_layout);
     writes.Send(device_.device());
+
+    const auto stamp = static_cast<std::uint32_t>(slot_.index * 2);
+    if (times_ != VK_NULL_HANDLE) {
+        std::uint32_t triangles = 0;
+        for (const CharacterMesh& mesh : meshes) triangles += mesh.index_count / 3;
+        timed_[slot_.index] = {frame(), triangles, short_of};
+        vkCmdResetQueryPool(commands, times_, stamp, 2);
+    }
 
     // Cleared below, so what last frame's passes read may go.
     Move(commands, motion_.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
@@ -270,6 +345,10 @@ Result<void> CharacterMotion::Record(VkCommandBuffer commands, std::span<const C
     rendering.pColorAttachments = &color;
     if (tested) rendering.pDepthAttachment = &scene;
     vkCmdBeginRendering(commands, &rendering);
+    // After the clear, which fewer triangles wouldn't make cheaper.
+    if (times_ != VK_NULL_HANDLE) {
+        vkCmdWriteTimestamp2(commands, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, times_, stamp);
+    }
     // The client's viewport: Metal's clip space points up, and the jitter moves the image.
     const VkViewport viewport{
         inputs.camera.jitter[0],
@@ -304,6 +383,9 @@ Result<void> CharacterMotion::Record(VkCommandBuffer commands, std::span<const C
         const Push push{mesh.now, mesh.before, mesh.table, static_cast<std::uint32_t>(slot_.offset / sizeof(Row))};
         vkCmdPushConstants(commands, pipeline_layout_, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof push, &push);
         vkCmdDrawIndexed(commands, mesh.index_count, 1, 0, mesh.base_vertex, 0);
+    }
+    if (times_ != VK_NULL_HANDLE) {
+        vkCmdWriteTimestamp2(commands, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, times_, stamp + 1);
     }
     vkCmdEndRendering(commands);
     if (tested) {

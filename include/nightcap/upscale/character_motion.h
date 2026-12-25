@@ -16,6 +16,7 @@
 #include "nightcap/base/result.h"
 #include "nightcap/graphics/vulkan_device.h"
 #include "nightcap/upscale/camera.h"
+#include "nightcap/upscale/motion_budget.h"
 #include "nightcap/upscale/pass_host.h"
 #include "nightcap/upscale/upscaler.h"
 
@@ -52,32 +53,39 @@ public:
     static constexpr std::uint32_t kPoseRows = 216;
     static constexpr std::uint32_t kTableRows = 64;
     static constexpr std::uint32_t kCameraRows = 8;
-    static constexpr std::uint32_t kMostDraws = 96;
-    static constexpr std::uint32_t kMostTables = 32;
-    // Rigid parts have rows of their own after the characters': one table, then
+    // Rigid parts have rows of their own before the characters': one table, then
     // each part's place now and before.
-    static constexpr std::uint32_t kMostParts = 128;
+    static constexpr std::uint32_t kMostParts = 1024;
     static constexpr std::uint32_t kPartRows = 6;
-    static constexpr std::uint32_t kPartsAt = kCameraRows + kMostDraws * kPoseRows + kMostTables * kTableRows;
-    static constexpr std::uint32_t kRows = kPartsAt + kTableRows + kMostParts * kPartRows;
+    static constexpr std::uint32_t kPartsAt = kCameraRows;
+    static constexpr std::uint32_t kPosesAt = kPartsAt + kTableRows + kMostParts * kPartRows;
+    // The memory starts at kFewestPoses and doubles. Every device can bind kMostPoses.
+    static constexpr std::uint32_t kFewestPoses = 64;
+    static constexpr std::uint32_t kMostPoses = MotionBudget::kCpuPoses.most;
 
-    // Every frame's rows, and where this frame's kRows start. The first
-    // kCameraRows of those are Record's. The frame before's are still there, so a
-    // pose is written once and read as both.
+    // Every frame's rows, and where this frame's start. The first kCameraRows of
+    // those are Record's. The frame before's are still there, so a pose is written
+    // once and read as both.
     struct Rows {
         Row* all = nullptr;
         std::uint32_t first = 0;
+        // What there is room for: fewer than asked for only when memory ran out.
+        std::uint32_t poses = 0;
+        // The memory grew, and the frame before's rows are gone.
+        bool fresh = false;
     };
 
     static Result<std::unique_ptr<CharacterMotion>> Create(const graphics::VulkanDevice& device,
                                                            std::mutex& queue_lock);
     ~CharacterMotion() override;
 
-    Rows Begin();
+    Rows Begin(std::size_t poses);
+    const Rows& rows() const { return rows_; }
+    std::uint32_t triangles() const { return budget_.count(); }
     // Outside rendering, at most once after each Begin. Fills `inputs.own_motion` from
-    // its depth, sizes and jitter.
+    // its depth, sizes and jitter. `short_of`: triangles() left some of them out.
     Result<void> Record(VkCommandBuffer commands, std::span<const CharacterMesh> meshes, const Matrix& now,
-                        const Matrix& before, SceneInputs& inputs);
+                        const Matrix& before, SceneInputs& inputs, bool short_of = false);
     VkImage image() const { return motion_.image; }
 
 private:
@@ -94,7 +102,16 @@ private:
     };
 
     CharacterMotion(const graphics::VulkanDevice& device, std::mutex& queue_lock) : PassHost(device, queue_lock) {}
+    // What a slot's Record drew, until its time is read.
+    struct Timed {
+        std::uint64_t frame = 0;
+        std::uint32_t triangles = 0;
+        bool short_of = false;
+    };
+
     Result<void> Init();
+    void InitTiming();
+    void Learn();
     Result<VkPipeline> PipelineFor(const CharacterMesh& mesh, bool multisampled, VkFormat depth);
 
     VkDescriptorSetLayout set_layout_ = VK_NULL_HANDLE;
@@ -103,6 +120,16 @@ private:
     std::array<VkShaderModule, 2> fragment_{};
     std::vector<Pipeline> pipelines_;
     Slot slot_;
+    Rows rows_;
+    std::uint32_t poses_ = 0;
+    bool full_ = false;
+    MotionBudget budget_{MotionBudget::kGpuTriangles};
+    // Null when the queue writes no timestamps. Two for each slot.
+    VkQueryPool times_ = VK_NULL_HANDLE;
+    double ns_per_tick_ = 0.0;
+    std::uint64_t tick_mask_ = 0;
+    std::array<Timed, kSlots> timed_{};
+    std::uint64_t last_start_ = 0, last_frame_ = 0;
     Image motion_;
     VkExtent2D size_{};
 };
