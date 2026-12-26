@@ -342,7 +342,7 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     ENVIRONMENT "XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/run_hello;NIGHTCAP_CONFIG_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_hello/config;NIGHTCAP_STATE_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_hello/state;NIGHTCAP_CACHE_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_hello/cache")
   add_test(NAME nightcap_temporary_directory_is_in_its_cache COMMAND nightcap "${fixture_dir}/hello")
   set_tests_properties(nightcap_temporary_directory_is_in_its_cache PROPERTIES
-    PASS_REGULAR_EXPRESSION "TMPDIR=[^\n]*/run_tmp/cache/tmp/\\.\nNSTemporaryDirectory=[^\n]*/run_tmp/cache/tmp/\\.\n"
+    PASS_REGULAR_EXPRESSION "TMPDIR=[^\n]*/run_tmp/cache/player/\\.\nNSTemporaryDirectory=[^\n]*/run_tmp/cache/player/\\.\n"
     RESOURCE_LOCK nightcap_instance
     ENVIRONMENT "TMPDIR=/tmp;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/run_tmp;NIGHTCAP_CONFIG_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_tmp/config;NIGHTCAP_STATE_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_tmp/state;NIGHTCAP_CACHE_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_tmp/cache")
   add_library(locale_preload MODULE darwin/locale_preload.cc)

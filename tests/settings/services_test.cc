@@ -17,7 +17,7 @@ using test_support::WriteFile;
 class ServicesTest : public ::testing::Test {
 protected:
     CachePaths cache() const {
-        return {scratch_.path() / "roblox", scratch_.path() / "tmp/Roblox", scratch_.path() / "roblox.lock"};
+        return {scratch_.path() / "roblox", scratch_.path() / "player/Roblox", scratch_.path() / "roblox.lock"};
     }
     test_support::ScratchDir scratch_;
 };

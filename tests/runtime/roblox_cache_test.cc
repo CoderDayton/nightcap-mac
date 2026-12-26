@@ -56,7 +56,7 @@ TEST(RobloxDataPathsTest, NamesTheDataRootAndLock) {
     const Paths paths = Paths::FromEnvironment(MapEnvironment({{"HOME", "/home/u"}, {"NIGHTCAP_STATE_ROOT", "/s"}}));
     EXPECT_EQ(RobloxDataRoot(paths), "/home/u/Library/Roblox");
     EXPECT_EQ(RobloxDataLockPath(paths), "/s/in-use.lock");
-    EXPECT_EQ(RobloxTemporaryRoot(paths), "/home/u/.cache/nightcap/tmp");
+    EXPECT_EQ(RobloxTemporaryRoot(paths), "/home/u/.cache/nightcap/player");
 }
 
 TEST_F(RobloxCacheTest, CountsOnlyTheCache) { EXPECT_EQ(RobloxCacheBytes(root()), 210u); }

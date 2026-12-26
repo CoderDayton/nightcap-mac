@@ -77,7 +77,7 @@ absolute paths; a relative one is ignored with a log line.
 | `~/.local/state/nightcap/servers.json` | the servers you played on, newest first, for Home and Servers, with how you joined each and a private server's link or access code so Rejoin can repeat the join, and the server's location when Server location found it (mode 0600; `launcher.server_history` entries) |
 | `~/.local/state/nightcap/play_time.json` | time in game per place and when it was last played, for Servers (mode 0600; the 500 most recently played places; `launcher.play_time`) |
 | `~/.local/state/nightcap/app-menu-asked` | written once the AppImage has asked about the app menu, so it asks only once |
-| `~/.cache/nightcap/` | update downloads, `ca-bundle/cacert.pem` (the CAs handed to Roblox), `font_overlay/` (the client fonts made for your font, rebuilt only when the font or the client changes), `geo.json` (server locations), `tmp/` (the client's `TMPDIR`, with the assets Roblox downloads) |
+| `~/.cache/nightcap/` | update downloads, `ca-bundle/cacert.pem` (the CAs handed to Roblox), `font_overlay/` (the client fonts made for your font, rebuilt only when the font or the client changes), `geo.json` (server locations), `player/` (the assets Roblox downloads; the client's `TMPDIR`) |
 | `~/Library/Roblox`, `~/Library/Logs/Roblox` | the client's own data and logs, under your real `$HOME` |
 
 ## config.yaml
