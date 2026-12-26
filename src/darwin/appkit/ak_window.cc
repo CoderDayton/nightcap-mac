@@ -321,29 +321,40 @@ public:
         const bool popup = w != nullptr && (SDL_GetWindowFlags(w) & (SDL_WINDOW_POPUP_MENU | SDL_WINDOW_TOOLTIP)) != 0;
         return popup ? SDL_Point{0, 0} : desktop_origin();
     }
+    static std::vector<SDL_DisplayID> display_ids() {
+        int count = 0;
+        SDL_DisplayID* const list = SDL_GetDisplays(&count);
+        std::vector<SDL_DisplayID> ids(list, list + (list != nullptr ? count : 0));
+        SDL_free(list);
+        const SDL_DisplayID primary = SDL_GetPrimaryDisplay();
+        if (host_displays()) std::ranges::stable_partition(ids, [primary](SDL_DisplayID id) { return id == primary; });
+        return ids;
+    }
+    std::size_t window_display(int window) override {
+        SDL_Window* const w = find(window);
+        const std::vector<SDL_DisplayID> ids = display_ids();
+        const auto on = std::ranges::find(ids, w != nullptr ? SDL_GetDisplayForWindow(w) : 0);
+        return on != ids.end() ? static_cast<std::size_t>(on - ids.begin()) : 0;
+    }
     std::vector<Display> displays() override {
         std::vector<Display> out;
-        int count = 0;
-        SDL_DisplayID* ids = SDL_GetDisplays(&count);
-        const SDL_DisplayID primary = SDL_GetPrimaryDisplay();
-        if (ids != nullptr && host_displays())
-            std::stable_partition(ids, ids + count, [primary](SDL_DisplayID id) { return id == primary; });
         const SDL_Point origin = desktop_origin();
-        for (int i = 0; ids != nullptr && i < count; ++i) {
+        for (const SDL_DisplayID id : display_ids()) {
             SDL_Rect bounds{};
-            SDL_GetDisplayBounds(ids[i], &bounds);
+            SDL_GetDisplayBounds(id, &bounds);
             Display d;
             d.x = bounds.x - origin.x, d.y = bounds.y - origin.y, d.width = bounds.w, d.height = bounds.h;
-            d.scale = static_cast<double>(SDL_GetDisplayContentScale(ids[i]));
-            if (const platform::DisplayRefreshCapabilities refresh =
-                    platform::QuerySdlDisplayRefreshCapabilities(ids[i]);
+            d.scale = static_cast<double>(SDL_GetDisplayContentScale(id));
+            // As its windows report it: pixels for each unit of size, which a text size set for the desktop isn't.
+            if (const SDL_DisplayMode* const mode = host_displays() ? SDL_GetDesktopDisplayMode(id) : nullptr)
+                d.scale = static_cast<double>(mode->pixel_density);
+            if (const platform::DisplayRefreshCapabilities refresh = platform::QuerySdlDisplayRefreshCapabilities(id);
                 refresh.valid()) {
                 d.refresh_hz = static_cast<double>(refresh.current_hz);
             }
-            if (const char* name = SDL_GetDisplayName(ids[i])) d.name = name;
+            if (const char* name = SDL_GetDisplayName(id)) d.name = name;
             out.push_back(d);
         }
-        SDL_free(ids);
         if (out.empty()) out.push_back(Display{0, 0, 1920, 1080, 1, 60, ""});
         return out;
     }
@@ -646,6 +657,8 @@ private:
             } else if (resized->change == platform::WindowChange::kExposed) {
                 mtl::expose_window(r.window);
                 return;
+            } else if (host_displays()) {
+                r.kind = EventKind::kWindowScreen;
             } else {
                 return;
             }

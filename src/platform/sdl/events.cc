@@ -34,6 +34,7 @@ Payload FromWindow(SDL_Window* window, const SDL_Event& event) {
     case SDL_EVENT_WINDOW_RESIZED: return Resized(window, WindowChange::kResized);
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED: return Resized(window, WindowChange::kPixelSizeChanged);
     case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED: return Resized(window, WindowChange::kDisplayScaleChanged);
+    case SDL_EVENT_WINDOW_DISPLAY_CHANGED: return Resized(window, WindowChange::kDisplayChanged);
     case SDL_EVENT_WINDOW_ENTER_FULLSCREEN: return Resized(window, WindowChange::kEnterFullscreen);
     case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN: return Resized(window, WindowChange::kLeaveFullscreen);
     case SDL_EVENT_WINDOW_EXPOSED: return Resized(window, WindowChange::kExposed);

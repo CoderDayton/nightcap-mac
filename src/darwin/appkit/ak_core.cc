@@ -1168,7 +1168,7 @@ bool any_window_visible() {
     return std::any_of(all_windows().begin(), all_windows().end(), [](Id window) { return S(window).visible; });
 }
 
-std::vector<appkit::Display> screen_displays() {
+std::vector<appkit::Display> screen_displays(bool fresh) {
     static std::mutex mutex;
     static std::vector<appkit::Display> cached;
     static std::chrono::steady_clock::time_point fetched;
@@ -1176,7 +1176,7 @@ std::vector<appkit::Display> screen_displays() {
     const auto now = std::chrono::steady_clock::now();
     std::lock_guard<std::mutex> lock(mutex);
     appkit::Backend& backend = appkit_backend();
-    if (cached.empty() || source != &backend || now - fetched >= std::chrono::seconds(1)) {
+    if (fresh || cached.empty() || source != &backend || now - fetched >= std::chrono::seconds(1)) {
         cached = backend.displays();
         fetched = now;
         source = &backend;
@@ -1826,7 +1826,11 @@ std::int64_t window_number(Id self, Sel) { return S(self).number; }
 double window_scale(Id self, Sel) { return appkit_backend().window_scale(S(self).backend_id); }
 Id window_delegate(Id self, Sel) { return S(self).delegate; }
 void window_set_delegate(Id self, Sel, Id delegate) { S(self).delegate = delegate; }
-Id window_screen(Id, Sel) { return cmsg(objc::class_named("NSScreen"), "mainScreen"); }
+Id screen_make(std::size_t index);
+Id window_screen(Id self, Sel) {
+    const int id = S(self).backend_id;
+    return screen_make(host_displays() && id != 0 ? appkit_backend().window_display(id) : 0);
+}
 Point window_point_to_screen(Id self, Sel, Point p) { return window_to_screen(self, p); }
 Point window_point_from_screen(Id self, Sel, Point p) {
     const Rect& f = S(self).frame;
@@ -1950,6 +1954,46 @@ void tell_full_screen(Id window, const char* notification) {
     post(notification, window);
 }
 
+void tell_backing_changed(Id view) {
+    if (responds(view, "viewDidChangeBackingProperties")) msg<void>(view, "viewDidChangeBackingProperties");
+    for (Id sub : std::vector<Id>(S(view).subviews)) tell_backing_changed(sub);
+}
+
+void follow_screen(Id window) {
+    State& s = S(window);
+    const double scale = appkit_backend().window_scale(s.backend_id);
+    const std::size_t display = appkit_backend().window_display(s.backend_id);
+    const bool moved = std::exchange(s.told_display, display) != display;
+    const bool scaled = std::exchange(s.told_scale, scale) != scale;
+    if (!moved && !scaled) return;
+    static std::vector<appkit::Display> told;
+    if (std::vector<appkit::Display> now = screen_displays(true); now != told) {
+        told = std::move(now);
+        post("NSApplicationDidChangeScreenParametersNotification",
+             cmsg(objc::class_named("NSApplication"), "sharedApplication"));
+    }
+    if (moved) {
+        post("NSWindowDidChangeScreenNotification", window);
+        tell_delegate(window, "windowDidChangeScreen:", nullptr);
+    }
+    if (!scaled) return;
+    post("NSWindowDidChangeBackingPropertiesNotification", window);
+    tell_delegate(window, "windowDidChangeBackingProperties:", nullptr);
+    if (s.content_view != nullptr) tell_backing_changed(s.content_view);
+    redraw_from_scratch(window);
+    if (moved) return;
+    // Qt paints all of a window again on a new screen or size, but not at a new scale.
+    const Rect content = content_rect_for(s.frame, s.style_mask);
+    for (const double shorter : {1.0, 0.0}) {
+        appkit::RawEvent resize;
+        resize.kind = appkit::EventKind::kWindowResized;
+        resize.window = s.backend_id;
+        resize.dx = content.size.width;
+        resize.dy = content.size.height - shorter;
+        window_deliver(window, resize);
+    }
+}
+
 void refit_open_windows(int shorter) {
     for (Id window : std::vector<Id>(all_windows())) {
         const State& s = S(window);
@@ -2010,6 +2054,7 @@ void window_deliver(Id window, const appkit::RawEvent& event) {
         tell_delegate(window, "windowDidResize:", nullptr);
         break;
     }
+    case EventKind::kWindowScreen: follow_screen(window); break;
     case EventKind::kWindowMoved:
         place_content_at(s, event.x, event.y);
         // Qt 5 ignores input to a window until it hears this after show.

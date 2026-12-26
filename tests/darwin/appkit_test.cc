@@ -811,6 +811,29 @@ TEST_F(DarwinAppKitPopups, FullScreenIsAnnouncedOnceItHappened) {
     send(window, appkit::EventKind::kWindowWindowed);
     EXPECT_EQ(call("_probe_full_screen_notes"), 11);
 }
+TEST_F(DarwinAppKitPopups, AWindowFollowsTheScreenAndScaleItIsOn) {
+    appkit::HeadlessBackend& desktop = *backend();
+    const std::vector<appkit::Display> before = desktop.screens;
+    desktop.screens = {{0, 0, 1920, 1080, 1, 60, "left"}, {1920, 0, 1280, 720, 1.5, 60, "right"}};
+    const int window = call("_probe_watch_screen");
+    EXPECT_EQ(call("_probe_window_screen_width"), 1920);
+
+    desktop.windows_on = 1;
+    send(window, appkit::EventKind::kWindowScreen);
+    EXPECT_EQ(call("_probe_window_screen_width"), 1280);
+    EXPECT_EQ(call("_probe_screen_notes"), 1111);
+    send(window, appkit::EventKind::kWindowScreen);
+    EXPECT_EQ(call("_probe_screen_notes"), 0) << "nothing changed";
+
+    desktop.screens[1].scale = 2;
+    send(window, appkit::EventKind::kWindowScreen);
+    EXPECT_EQ(call("_probe_screen_notes"), 1110) << "the same screen at another scale";
+
+    use_host_displays(false);
+    EXPECT_EQ(call("_probe_window_screen_width"), 1920) << "the Player knows one screen";
+    desktop.windows_on = 0;
+    desktop.screens = before;
+}
 TEST_F(DarwinAppKitPopups, AWindowsSizeLimitsReachTheWindowSystem) {
     const auto open = probe<int (*)(int)>(linker_, "_probe_open_limited_window");
     EXPECT_EQ(backend()->looks(open(1)).limits, (appkit::SizeLimits{80, 60, 80, 60}));

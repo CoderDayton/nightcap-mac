@@ -2507,6 +2507,62 @@ int probe_watch_full_screen(void) {
     return (int)[window windowNumber];
 }
 int probe_full_screen_notes(void) { return g_full_screen_notes; }
+
+extern id const NSWindowDidChangeScreenNotification;
+extern id const NSWindowDidChangeBackingPropertiesNotification;
+extern id const NSApplicationDidChangeScreenParametersNotification;
+@interface NSWindow (OnScreen)
+- (NSScreen*)screen;
+@end
+static int g_screen_notes;
+static id g_screen_window;
+@interface ScreenView : NSView
+@end
+@implementation ScreenView
+- (void)viewDidChangeBackingProperties {
+    g_screen_notes += 1000;
+}
+@end
+@interface ScreenWatcher : NSObject
+@end
+@implementation ScreenWatcher
+- (void)screen:(id)note {
+    g_screen_notes += 1;
+}
+- (void)backing:(id)note {
+    g_screen_notes += 10;
+}
+- (void)screens:(id)note {
+    g_screen_notes += 100;
+}
+@end
+int probe_watch_screen(void) {
+    g_screen_window = [[NSWindow alloc] initWithContentRect:(NSRect){{0, 0}, {50, 50}} styleMask:3 backing:2 defer:NO];
+    id content = [[NSView alloc] initWithFrame:(NSRect){{0, 0}, {50, 50}}];
+    [content addSubview:[[ScreenView alloc] initWithFrame:(NSRect){{0, 0}, {9, 9}}]];
+    [g_screen_window setContentView:content];
+    id watcher = [ScreenWatcher new];
+    NSNotificationCenter* center = [NSNotificationCenter defaultCenter];
+    [center addObserver:watcher
+               selector:@selector(screen:)
+                   name:NSWindowDidChangeScreenNotification
+                 object:g_screen_window];
+    [center addObserver:watcher
+               selector:@selector(backing:)
+                   name:NSWindowDidChangeBackingPropertiesNotification
+                 object:g_screen_window];
+    [center addObserver:watcher
+               selector:@selector(screens:)
+                   name:NSApplicationDidChangeScreenParametersNotification
+                 object:[NSApplication sharedApplication]];
+    return (int)[g_screen_window windowNumber];
+}
+int probe_screen_notes(void) {
+    const int notes = g_screen_notes;
+    g_screen_notes = 0;
+    return notes;
+}
+int probe_window_screen_width(void) { return (int)[[g_screen_window screen] frame].size.width; }
 // As Qt does for a dialog of one size, then for one with only a smallest size.
 int probe_open_limited_window(int fixed) {
     id window = [[NSWindow alloc] initWithContentRect:(NSRect){{0, 0}, {80, 60}} styleMask:15 backing:2 defer:NO];

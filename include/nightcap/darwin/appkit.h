@@ -57,6 +57,8 @@ enum class EventKind : std::uint8_t {
     kPaste,
     kDrop,
     kKeyboardLayout,
+    // The window may be on another display or scale.
+    kWindowScreen,
 };
 
 struct RawEvent {
@@ -87,6 +89,7 @@ struct Display {
     double scale = 1;
     double refresh_hz = 60;
     std::string name;
+    bool operator==(const Display&) const = default;
 };
 
 enum class Surface { kNone, kOpenGl, kVulkan };
@@ -157,6 +160,7 @@ public:
     virtual void set_opacity(int, double) {}
     virtual double window_scale(int window) = 0;
     virtual std::vector<Display> displays() = 0;
+    virtual std::size_t window_display(int) { return 0; }
     virtual void mouse_position(double& x, double& y) = 0;
 
     virtual void poll(int timeout_ms, std::vector<RawEvent>& out) = 0;
@@ -244,8 +248,11 @@ public:
     void set_shadow(int, bool) override;
     void set_opacity(int, double) override;
     void set_size_limits(int, const SizeLimits&) override;
-    double window_scale(int) override { return 1; }
-    std::vector<Display> displays() override;
+    std::vector<Display> screens{Display{0, 0, 1920, 1080, 1, 60, "Headless"}};
+    std::size_t windows_on = 0;  // which of the screens
+    double window_scale(int) override { return screens[windows_on].scale; }
+    std::vector<Display> displays() override { return screens; }
+    std::size_t window_display(int) override { return windows_on; }
     void mouse_position(double& x, double& y) override;
     void poll(int, std::vector<RawEvent>& out) override;
     void wake() override;

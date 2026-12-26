@@ -1026,6 +1026,7 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
         settings = {};
         settings.network = config.settings.network;
         settings.auth = config.settings.auth;
+        settings.window.high_dpi = true;
     }
 
     // The updater's test launch runs beside the user's session, on its own lock.

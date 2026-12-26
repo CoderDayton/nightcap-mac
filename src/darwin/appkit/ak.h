@@ -105,6 +105,8 @@ struct State : Obj {
     bool key = false;
     bool miniaturized = false;
     bool zoomed = false;
+    double told_scale = 1;
+    std::size_t told_display = 0;
     bool told_zoomed = false;  // the window system's maximize, as last told to the client
     bool fullscreen = false;
     bool shadow = false;
@@ -241,7 +243,7 @@ void text_input_deliver(Id window, const appkit::RawEvent& event);
 Point window_to_screen(Id window, Point p);
 double screen_height();
 // The host's displays, main first, refreshed at most once a second.
-std::vector<appkit::Display> screen_displays();
+std::vector<appkit::Display> screen_displays(bool fresh = false);
 // NSEvent modifier flags of the last input event.
 std::uint32_t current_modifier_flags();
 std::optional<Point> key_window_centre();
