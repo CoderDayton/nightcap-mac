@@ -1,6 +1,11 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <filesystem>
+#include <optional>
+#include <system_error>
+#include <utility>
+
 #include "nightcap/diagnostics/session_log.h"
 #include "nightcap/instance/instance_lock.h"
 #include "nightcap/instance/running_game.h"
@@ -20,9 +25,12 @@ Result<CacheClear> ClearCache(const CachePaths& paths, const std::optional<insta
         const bool game = running && instance::probe_game(*running).state != instance::GameState::kNotRunning;
         return CacheClear{game ? CacheClearStatus::kInUse : CacheClearStatus::kClearing, 0};
     }
-    if (!paths.studio_lock.empty()) {
-        const Result<bool> studio = instance::lock_held(paths.studio_lock);
-        if (!studio || *studio) return CacheClear{CacheClearStatus::kInUse, 0};
+    // Held until the clear is done, so Studio can't start on a cache that is going away.
+    std::optional<instance::InstanceLock> studio_lock;
+    if (std::error_code error; std::filesystem::is_directory(paths.studio_lock.parent_path(), error)) {
+        Result<instance::InstanceLock> held = instance::InstanceLock::acquire(paths.studio_lock);
+        if (!held || !held->owned()) return CacheClear{CacheClearStatus::kInUse, 0};
+        studio_lock.emplace(std::move(*held));
     }
     // Each is tried before any error is reported.
     const Result<std::uintmax_t> data = runtime::ClearRobloxCache(*lock, paths.roblox_data);

@@ -1037,7 +1037,9 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
         std::fprintf(stderr, "nightcap: %s\n", dir.error().message.c_str());
         return std::nullopt;
     }
-    auto lock = nightcap::instance::InstanceLock::acquire(dir->lock_path());
+    // A cache clear holds Studio's lock for as long as it runs.
+    auto lock = nightcap::instance::InstanceLock::acquire_within(dir->lock_path(),
+                                                                 std::chrono::seconds(studio && !canary ? 5 : 0));
     if (!lock) {
         std::fprintf(stderr, "nightcap: %s\n", lock.error().message.c_str());
         return std::nullopt;
