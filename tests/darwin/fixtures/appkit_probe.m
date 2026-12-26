@@ -1140,6 +1140,50 @@ void* probe_metal_layer(int popover) {
     [view setLayer:[CAMetalLayer layer]];
     return [view layer];
 }
+// As Qt's views count themselves drawn.
+static int g_layer_displays, g_layer_hides;
+@interface LayerView : NSView
+@end
+@implementation LayerView
+- (void)displayLayer:(id)layer {
+    if (layer == [self layer]) ++g_layer_displays;
+}
+- (void)viewDidHide {
+    ++g_layer_hides;
+}
+@end
+static NSView *g_layer_pane, *g_layer_view;
+int probe_layer_view(void) {
+    g_layer_displays = g_layer_hides = 0;
+    g_layer_pane = [[NSView alloc] initWithFrame:(NSRect){{0, 0}, {80, 60}}];
+    g_layer_view = [[LayerView alloc] initWithFrame:(NSRect){{10, 10}, {50, 20}}];
+    [g_layer_view setLayer:[CAMetalLayer layer]];
+    [g_layer_pane addSubview:g_layer_view];
+    [[g_window contentView] addSubview:g_layer_pane];
+    return 0;
+}
+int probe_layer_displays(void) { return g_layer_displays; }
+int probe_layer_hides(void) { return g_layer_hides; }
+int probe_layer_mark(void) {
+    [(id)g_layer_view setNeedsDisplay:YES];
+    return 0;
+}
+int probe_layer_resize(void) {
+    [(id)g_layer_view setFrame:(NSRect){{10, 10}, {60, 30}}];
+    return 0;
+}
+int probe_layer_hide_pane(void) {
+    [g_layer_pane setHidden:YES];
+    return 0;
+}
+int probe_layer_show_pane(void) {
+    [g_layer_pane setHidden:NO];
+    return 0;
+}
+int probe_layer_remove(void) {
+    [g_layer_pane removeFromSuperview];
+    return 0;
+}
 void probe_metal_layer_set_opaque(void* layer, int opaque) { [(CAMetalLayer*)layer setOpaque:opaque != 0]; }
 int probe_window_under_popover(void) {
     return (int)[NSWindow windowNumberAtPoint:(NSPoint){310, 70} belowWindowWithWindowNumber:0];

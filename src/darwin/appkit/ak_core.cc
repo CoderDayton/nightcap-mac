@@ -249,6 +249,12 @@ void resize_subviews(Id self, Size old) {
 std::atomic<bool> g_views_changed{false};
 void views_changed() { g_views_changed.store(true, std::memory_order_relaxed); }
 void redraw_from_scratch(Id window);
+void mark_dirty(Id window);
+
+void mark_view_dirty(Id view) {
+    S(view).layer_dirty = true;
+    mark_dirty(S(view).window);
+}
 
 void view_set_frame(Id self, Sel, Rect frame) {
     State& s = S(self);
@@ -262,6 +268,7 @@ void view_set_frame(Id self, Sel, Rect frame) {
         views_changed();
         if (resized || from.x != frame.origin.x || from.y != frame.origin.y) redraw_from_scratch(s.window);
         gl_view_changed(self);
+        if (resized) mark_view_dirty(self);
         if (resized) msg<void>(self, "updateTrackingAreas");
     }
 }
@@ -289,6 +296,7 @@ void attach_window(Id view, Id window) {
     if (changed) msg<void>(view, "willChangeValueForKey:", constant_string("window"));
     if (changed) redraw_from_scratch(S(view).window), redraw_from_scratch(window);
     S(view).window = window;
+    if (S(view).layer_dirty) mark_dirty(window);
     views_changed();
     if (changed) msg<void>(view, "didChangeValueForKey:", constant_string("window"));
     for (Id sub : S(view).subviews) attach_window(sub, window);
@@ -392,7 +400,9 @@ Id view_animator(Id self, Sel) { return self; }
 void view_set_layer(Id self, Sel, Id layer) {
     if (Id old = object_prop(self, "layer")) S(old).layer_host = nullptr;
     set_object_prop(self, "layer", layer);
-    if (layer != nullptr) S(layer).layer_host = self;
+    if (layer == nullptr) return;
+    S(layer).layer_host = self;
+    mark_view_dirty(self);
 }
 
 void view_add_tracking_area(Id self, Sel, Id area) {
@@ -430,16 +440,34 @@ Id view_hit_test_message(Id self, Sel, Point p) {
 }
 
 bool view_hidden(Id view) { return number_prop(view, "hidden") != 0; }
-void view_set_hidden(Id self, Sel, signed char hidden) {
-    if (view_hidden(self) != (hidden != 0)) redraw_from_scratch(S(self).window);
-    set_number_prop(self, "hidden", hidden != 0 ? 1 : 0);
-    views_changed();
-}
 signed char view_hidden_or_ancestor(Id self, Sel) {
     for (Id view = self; view != nullptr; view = S(view).superview) {
         if (view_hidden(view)) return 1;
     }
     return 0;
+}
+// Everything in `view` that shows when it does, itself included.
+void collect_shown(Id view, std::vector<Id>& out) {
+    out.push_back(objc::retain(view));
+    for (Id sub : S(view).subviews) {
+        if (!view_hidden(sub)) collect_shown(sub, out);
+    }
+}
+void view_set_hidden(Id self, Sel, signed char hidden) {
+    const bool changed = view_hidden(self) != (hidden != 0);
+    if (changed) redraw_from_scratch(S(self).window);
+    set_number_prop(self, "hidden", hidden != 0 ? 1 : 0);
+    views_changed();
+    Id parent = S(self).superview;
+    if (!changed || !host_displays() || (parent != nullptr && view_hidden_or_ancestor(parent, nullptr) != 0)) return;
+    std::vector<Id> views;
+    collect_shown(self, views);
+    const char* selector = hidden != 0 ? "viewDidHide" : "viewDidUnhide";
+    for (Id view : views) {
+        if (hidden == 0) mark_view_dirty(view);
+        if (responds(view, selector)) msg<void>(view, selector);
+        objc::release(view);
+    }
 }
 // The view's frame in points from its window's top-left.
 bool view_place(Id view, Rect& out) {
@@ -732,10 +760,10 @@ void view_unlock_focus(Id self, Sel) {
     if (!g_focus.empty() && g_focus.back().view == self) pop_focus();
 }
 void view_set_needs_display(Id self, Sel, signed char needs) {
-    if (needs != 0) mark_dirty(S(self).window);
+    if (needs != 0) mark_view_dirty(self);
 }
-void view_set_needs_display_in(Id self, Sel, Rect) { mark_dirty(S(self).window); }
-void view_display(Id self, Sel) { mark_dirty(S(self).window); }
+void view_set_needs_display_in(Id self, Sel, Rect) { mark_view_dirty(self); }
+void view_display(Id self, Sel) { mark_view_dirty(self); }
 // Qt flushes each widget it repaints. The first shows at once, for a client that doesn't pump while it loads; those
 // right behind it show together.
 void window_flush(Id self, Sel) {
@@ -778,6 +806,25 @@ bool draw_tree(Id view) {
     }
     for (Id sub : std::vector<Id>(S(view).subviews)) drew = draw_tree(sub) || drew;
     return drew;
+}
+
+void collect_dirty_layers(Id view, std::vector<Id>& out) {
+    if (view == nullptr || view_hidden(view)) return;
+    if (S(view).layer_dirty && msg(view, "layer") != nullptr) {
+        S(view).layer_dirty = false;
+        if (responds(view, "displayLayer:")) out.push_back(objc::retain(view));
+    }
+    for (Id sub : S(view).subviews) collect_dirty_layers(sub, out);
+}
+// A view with a layer draws when it is told to display it. Qt counts the view as shown from then on, and until then
+// takes the pointer over it to be over its parent.
+void display_layers(Id window) {
+    std::vector<Id> views;
+    collect_dirty_layers(S(window).content_view, views);
+    for (Id view : views) {
+        if (Id layer = msg(view, "layer")) msg<void>(view, "displayLayer:", layer);
+        objc::release(view);
+    }
 }
 
 // The bounds, clipped by every ancestor's bounds.
@@ -1071,6 +1118,11 @@ void display_dirty_windows() {
     if (!g_any_dirty.load(std::memory_order_relaxed)) return;
     g_any_dirty.store(false, std::memory_order_relaxed);
     const std::set<Id> windows = std::exchange(g_dirty_windows, {});
+    if (host_displays()) {
+        for (Id window : windows) {
+            if (std::ranges::contains(all_windows(), window) && S(window).visible) display_layers(window);
+        }
+    }
     for (Id window : windows) {
         if (!std::ranges::contains(all_windows(), window) || !S(window).visible) continue;
         const auto held = g_canvases.find(window);

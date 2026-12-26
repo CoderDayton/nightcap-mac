@@ -108,6 +108,7 @@ struct State : Obj {
     bool told_zoomed = false;  // the window system's maximize, as last told to the client
     bool fullscreen = false;
     bool shadow = false;
+    bool layer_dirty = false;  // on a view: its layer, if any, is to be displayed
 };
 
 State& S(Id self);

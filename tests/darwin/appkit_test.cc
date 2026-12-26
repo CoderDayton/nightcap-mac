@@ -599,6 +599,36 @@ TEST_F(DarwinAppKitPopups, AClearLayerMakesItsPopupClearButNotAWindow) {
         EXPECT_TRUE(ak::layer_window_opaque(static_cast<fnd::Id>(layer)));
     }
 }
+// Qt takes pointer moves over a child it doesn't count as drawn for the parent's, and shows the parent's cursor.
+TEST_F(DarwinAppKitPopups, AViewWithALayerIsToldToDisplayItOncePerRequest) {
+    const auto displays = [&] {
+        call("_probe_pump");
+        call("_probe_pump");
+        return call("_probe_layer_displays");
+    };
+    call("_probe_layer_view");
+    EXPECT_EQ(displays(), 1);
+    call("_probe_layer_mark");
+    EXPECT_EQ(displays(), 2);
+    call("_probe_layer_resize");
+    EXPECT_EQ(displays(), 3);
+
+    call("_probe_layer_hide_pane");
+    EXPECT_EQ(call("_probe_layer_hides"), 1);
+    call("_probe_layer_mark");
+    EXPECT_EQ(displays(), 3);
+    call("_probe_layer_show_pane");
+    EXPECT_EQ(displays(), 4);
+    call("_probe_layer_remove");
+}
+TEST_F(DarwinAppKit, PlayerViewsAreNotToldToDisplayTheirLayers) {
+    call("_probe_layer_view");
+    call("_probe_pump");
+    call("_probe_layer_hide_pane");
+    EXPECT_EQ(call("_probe_layer_displays"), 0);
+    EXPECT_EQ(call("_probe_layer_hides"), 0);
+    call("_probe_layer_remove");
+}
 TEST_F(DarwinAppKitPopups, TitleBarsTakeTheWindowsColor) {
     const auto open = probe<int (*)(int)>(linker_, "_probe_open_colored_dialog");
     EXPECT_EQ(backend()->looks(open(1)).title_bar, 0x3366ffu);
