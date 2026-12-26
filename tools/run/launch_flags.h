@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -12,7 +13,8 @@ namespace nightcap::run {
 // `json` already has stays.
 std::string AddLaunchFlags(std::string_view json);
 
-// The ClientAppSettings every Studio launch uses.
-std::string StudioLaunchFlags();
+// The ClientAppSettings a Studio launch uses. Its menus take several of its frames to open, so on a screen faster
+// than Studio's own 60 it runs at `display_hz` (0 when unknown), unless `saved_cap` holds a rate the user picked.
+std::string StudioLaunchFlags(double display_hz = 0, std::optional<long long> saved_cap = std::nullopt);
 
 }

@@ -1318,6 +1318,21 @@ void sync_app_menu(const nightcap::runtime::Environment& environment, const nigh
     }
 }
 
+// Starts SDL; 0 when the rate is unknown.
+double primary_screen_hz() {
+#ifdef NIGHTCAP_HAS_SDL
+    if (const auto started = nightcap::platform::StartSdlApplication(); !started) {
+        std::fprintf(stderr, "[nightcap] frame-rate cap: %s\n", started.error().message.c_str());
+        return 0;
+    }
+    const double hz = nightcap::platform::QuerySdlDisplayRefreshCapabilities(SDL_GetPrimaryDisplay()).current_hz;
+    std::fprintf(stderr, "[nightcap] frame-rate cap: the primary screen runs at %.2f Hz\n", hz);
+    return hz;
+#else
+    return 0;
+#endif
+}
+
 // The client reads its FFlags and assets from its bundle; Nightcap's are laid
 // over them there, so the installed client stays as the updater left it.
 bool prepare_client_files(const nightcap::runtime::Environment& environment, const nightcap::runtime::Paths& paths,
@@ -1354,14 +1369,8 @@ bool prepare_client_files(const nightcap::runtime::Environment& environment, con
     if (vrr && !vrr_screen)
         std::fprintf(stderr, "[nightcap] frame-rate cap: VRR is set, but no connected screen supports it\n");
     // The client reads its cap before it opens a window, so SDL has to start here.
-    if ((rate.mode == nightcap::perf::FrameRate::Mode::kDisplay || vrr_screen) && !headless) {
-        if (const auto started = nightcap::platform::StartSdlApplication(); !started) {
-            std::fprintf(stderr, "[nightcap] frame-rate cap: %s\n", started.error().message.c_str());
-        } else {
-            display_hz = nightcap::platform::QuerySdlDisplayRefreshCapabilities(SDL_GetPrimaryDisplay()).current_hz;
-            std::fprintf(stderr, "[nightcap] frame-rate cap: the primary screen runs at %.2f Hz\n", display_hz);
-        }
-    }
+    if ((rate.mode == nightcap::perf::FrameRate::Mode::kDisplay || vrr_screen) && !headless)
+        display_hz = primary_screen_hz();
 #endif
     if (const std::optional<int> cap = nightcap::perf::saved_settings_cap(rate, display_hz)) {
         if (const auto written =
@@ -1943,8 +1952,13 @@ int main(int argc, char** argv, char** envp) {
     if (session && !studio && !prepare_client_files(environment, paths, *session, bundle, headless)) return 1;
     if (session && studio) {
         const std::filesystem::path file = paths.state_root() / "studio" / "ClientAppSettings.json";
+        const nightcap::runtime::TextRead saved_settings = nightcap::runtime::ReadTextFile(
+            nightcap::runtime::RobloxDataRoot(paths) / "GlobalBasicSettings_13_Studio.xml", true, 1 << 20);
+        std::optional<long long> saved_cap;
+        if (saved_settings) saved_cap = nightcap::perf::ParseSavedGraphics(saved_settings.text).frame_rate_cap;
+        const std::string flags = nightcap::run::StudioLaunchFlags(headless ? 0 : primary_screen_hz(), saved_cap);
         std::string error;
-        if (nightcap::config::WriteClientSettingsFile(file, nightcap::run::StudioLaunchFlags(), &error)) {
+        if (nightcap::config::WriteClientSettingsFile(file, flags, &error)) {
             nightcap::darwin::overlay_file(bundle / "Contents/MacOS/ClientSettings/ClientAppSettings.json", file);
         } else {
             std::fprintf(stderr, "nightcap: Studio FFlags: %s\n", error.c_str());

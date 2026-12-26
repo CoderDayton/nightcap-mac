@@ -5,6 +5,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <cmath>
 #include <utility>
 
 namespace nightcap::run {
@@ -39,9 +40,12 @@ std::string AddLaunchFlags(std::string_view json) {
     return flags.dump();
 }
 
-std::string StudioLaunchFlags() {
+std::string StudioLaunchFlags(double display_hz, std::optional<long long> saved_cap) {
     nlohmann::json flags = nlohmann::json::object();
     for (const auto& [name, value] : kStudioFlags) flags[name] = value;
+    // The flag beats the saved cap, whose default is -1.
+    const long rate = std::lround(display_hz);
+    if (rate > 60 && saved_cap.value_or(-1) <= 0) flags["DFIntTaskSchedulerTargetFps"] = std::to_string(rate);
     return flags.dump();
 }
 

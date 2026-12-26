@@ -53,5 +53,19 @@ TEST(LaunchFlagsTest, OnlyStudioDrawsItsMenuBarInTheWindow) {
     EXPECT_FALSE(With(nlohmann::json::object()).contains("FFlagDebugForceSystemMenuToShowOnMac"));
 }
 
+TEST(LaunchFlagsTest, StudioRunsAtAFasterScreensRateUnlessTheUserPickedOne) {
+    constexpr const char* kTarget = "DFIntTaskSchedulerTargetFps";
+    const auto studio = [&](double hz, std::optional<long long> saved) {
+        return nlohmann::json::parse(StudioLaunchFlags(hz, saved)).value(kTarget, "");
+    };
+    EXPECT_EQ(studio(120, -1), "120");
+    EXPECT_EQ(studio(143.91, std::nullopt), "144");
+    EXPECT_EQ(studio(120, 60), "");
+    EXPECT_EQ(studio(59.94, -1), "");
+    EXPECT_EQ(studio(30, -1), "");
+    EXPECT_EQ(studio(0, -1), "");
+    EXPECT_FALSE(With(nlohmann::json::object()).contains(kTarget));
+}
+
 }  // namespace
 }  // namespace nightcap::run
