@@ -1403,9 +1403,14 @@ void window_set_title(Id self, Sel, Id title) {
     appkit_backend().set_title(s.backend_id, s.title);
 }
 
-std::uint64_t window_style(Id self, Sel) { return S(self).style_mask; }
+// NSWindowStyleMaskFullScreen. Qt reads it to know whether to enter or leave.
+constexpr std::uint64_t kFullScreenStyle = 1U << 14;
+std::uint64_t window_style(Id self, Sel) {
+    const State& s = S(self);
+    return s.fullscreen && host_displays() ? s.style_mask | kFullScreenStyle : s.style_mask;
+}
 void window_set_style(Id self, Sel, std::uint64_t mask) {
-    S(self).style_mask = mask;
+    S(self).style_mask = host_displays() ? mask & ~kFullScreenStyle : mask;
     sync_backend(self);
     layout_content(self);
     update_title_bar(self);
@@ -1914,6 +1919,22 @@ void follow_backend_position(State& s) {
     if (width > 0 && height > 0) place_content_at(s, x, y);
 }
 
+// Qt sets the style again as it hears of the change, which sends the backend the size known here.
+void tell_full_screen(Id window, const char* notification) {
+    if (!host_displays()) return;
+    int x = 0, y = 0, width = 0, height = 0;
+    appkit_backend().get_frame(S(window).backend_id, x, y, width, height);
+    if (width > 0 && height > 0) {
+        appkit::RawEvent resize;
+        resize.kind = appkit::EventKind::kWindowResized;
+        resize.window = S(window).backend_id;
+        resize.dx = width;
+        resize.dy = height;
+        window_deliver(window, resize);
+    }
+    post(notification, window);
+}
+
 void refit_open_windows(int shorter) {
     for (Id window : std::vector<Id>(all_windows())) {
         const State& s = S(window);
@@ -2007,11 +2028,13 @@ void window_deliver(Id window, const appkit::RawEvent& event) {
     case EventKind::kWindowFullscreen:
         s.fullscreen = true;
         follow_backend_position(s);
+        tell_full_screen(window, "NSWindowDidEnterFullScreenNotification");
         tell_delegate(window, "windowDidEnterFullScreen:", nullptr);
         break;
     case EventKind::kWindowWindowed:
         s.fullscreen = false;
         follow_backend_position(s);
+        tell_full_screen(window, "NSWindowDidExitFullScreenNotification");
         tell_delegate(window, "windowDidExitFullScreen:", nullptr);
         break;
     default: break;

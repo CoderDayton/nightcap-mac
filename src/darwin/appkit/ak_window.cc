@@ -66,6 +66,16 @@ std::uint32_t MacModifierFlags(std::uint32_t mod) {
     return platform::MacModifierFlags(platform::LinuxShortcutKeymod(mod)) | alt_gr;
 }
 
+// Studio's full screen shortcut is the Mac's Control+Command+F, which F11 stands for here.
+platform::KeyEvent StudioKey(platform::KeyEvent key) {
+    constexpr std::uint32_t kHeld = SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT | SDL_KMOD_SHIFT;
+    if (key.scancode != SDL_SCANCODE_F11 || (key.modifiers & kHeld) != 0) return key;
+    const SDL_Scancode f = SDL_GetScancodeFromKey(SDLK_F, nullptr);
+    key.scancode = f != SDL_SCANCODE_UNKNOWN ? f : SDL_SCANCODE_F;
+    key.modifiers |= SDL_KMOD_LCTRL | SDL_KMOD_LGUI;
+    return key;
+}
+
 // UTF-8 for a code point below U+10000, control characters included.
 std::string key_character_text(std::uint32_t c) {
     return c < 0x20 || c == 0x7f ? std::string(1, static_cast<char>(c)) : KeyText(c);
@@ -645,7 +655,10 @@ private:
             r.dx = -static_cast<double>(wheel->delta_x), r.dy = static_cast<double>(wheel->delta_y);
             r.relative = wheel->relative;
             r.modifiers = MacModifierFlags(SDL_GetModState());
-        } else if (const auto* key = std::get_if<platform::KeyEvent>(&event.payload)) {
+        } else if (const auto* pressed = std::get_if<platform::KeyEvent>(&event.payload)) {
+            if (host_displays() && pressed->scancode == SDL_SCANCODE_F11 && pressed->repeat) return;
+            const platform::KeyEvent sent = host_displays() ? StudioKey(*pressed) : *pressed;
+            const platform::KeyEvent* const key = &sent;
             const std::uint32_t scancode =
                 host_displays() ? platform::LinuxShortcutScancode(key->scancode, key->modifiers) : key->scancode;
             r.key = scancode == SDL_SCANCODE_NONUSBACKSLASH && !host_displays() ? platform::kNoMacKey

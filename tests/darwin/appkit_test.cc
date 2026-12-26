@@ -803,6 +803,14 @@ TEST_F(DarwinAppKitPopups, AWindowADialogBlocksIgnoresItsCloseButton) {
     send(window_, appkit::EventKind::kWindowClose);
     EXPECT_FALSE(backend()->opened(window_));
 }
+TEST_F(DarwinAppKitPopups, AFullScreenWindowSaysSoInItsStyle) { EXPECT_EQ(call("_probe_full_screen_style"), 1); }
+TEST_F(DarwinAppKitPopups, FullScreenIsAnnouncedOnceItHappened) {
+    const int window = call("_probe_watch_full_screen");
+    send(window, appkit::EventKind::kWindowFullscreen);
+    EXPECT_EQ(call("_probe_full_screen_notes"), 1);
+    send(window, appkit::EventKind::kWindowWindowed);
+    EXPECT_EQ(call("_probe_full_screen_notes"), 11);
+}
 TEST_F(DarwinAppKitPopups, MenusOutliveTheWindowTheyOpenedOver) {
     const int menu = call("_probe_open_menu");
     call("_probe_close_main_window");

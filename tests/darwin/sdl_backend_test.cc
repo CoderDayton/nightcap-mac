@@ -162,8 +162,13 @@ TEST_F(StudioWindowsTest, EveryWindowKeepsItsOwnTitleAndSize) {
     ExpectLook(dialog, "Studio Settings", 200, 120);
 }
 
-TEST_F(StudioWindowsTest, F11GoesToStudio) {
-    EXPECT_EQ(Press(SDL_SCANCODE_F11).window, window_);
+TEST_F(StudioWindowsTest, F11IsStudiosFullScreenShortcut) {
+    const RawEvent key = Press(SDL_SCANCODE_F11);
+    EXPECT_EQ(key.window, window_);
+    EXPECT_EQ(key.modifiers, platform::kMacFlagCommand | platform::kMacFlagControl);
+    EXPECT_EQ(key.unmodified_text, "f");
+    EXPECT_EQ(key.key, 3U);
+    EXPECT_EQ(Press(SDL_SCANCODE_F11, SDL_KMOD_LSHIFT).modifiers, platform::kMacFlagShift);
     EXPECT_EQ(SDL_GetWindowFlags(SDL_GetWindowFromID(static_cast<SDL_WindowID>(window_))) & SDL_WINDOW_FULLSCREEN, 0U);
 }
 

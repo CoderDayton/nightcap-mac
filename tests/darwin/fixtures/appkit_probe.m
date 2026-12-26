@@ -927,6 +927,8 @@ int probe_window_state(void) {
 
 @interface NSWindow (StyleMask)
 - (void)setStyleMask:(NSUInteger)mask;
+- (NSUInteger)styleMask;
+- (void)toggleFullScreen:(id)sender;
 - (NSRect)contentRectForFrameRect:(NSRect)frame;
 @end
 
@@ -1647,6 +1649,14 @@ int probe_open_dialog(int which) {
     return (int)[window windowNumber];
 }
 void probe_end_dialog(int which) { [NSApp endModalSession:dialog_sessions[which]]; }
+int probe_full_screen_style(void) {
+    id window = [[NSWindow alloc] initWithContentRect:(NSRect){{0, 0}, {50, 50}} styleMask:3 backing:2 defer:NO];
+    [window toggleFullScreen:nil];
+    const int entered = [window styleMask] == (3 | 1 << 14);
+    [window setStyleMask:[window styleMask]];
+    [window toggleFullScreen:nil];
+    return entered && [window styleMask] == 3;
+}
 int probe_modal_session(void) {
     id window = [[NSWindow alloc] initWithContentRect:(NSRect){{0, 0}, {50, 50}} styleMask:1 backing:2 defer:NO];
     void* session = [NSApp beginModalSessionForWindow:window];
@@ -2424,6 +2434,29 @@ int probe_links_let_go(void) {
 + (NSNotificationCenter*)defaultCenter;
 - (void)addObserver:(id)observer selector:(SEL)selector name:(id)name object:(id)object;
 @end
+
+extern id const NSWindowDidEnterFullScreenNotification;
+extern id const NSWindowDidExitFullScreenNotification;
+static int g_full_screen_notes;
+@interface FullScreenWatcher : NSObject
+@end
+@implementation FullScreenWatcher
+- (void)entered:(id)note {
+    g_full_screen_notes += 1;
+}
+- (void)left:(id)note {
+    g_full_screen_notes += 10;
+}
+@end
+int probe_watch_full_screen(void) {
+    id window = [[NSWindow alloc] initWithContentRect:(NSRect){{0, 0}, {50, 50}} styleMask:3 backing:2 defer:NO];
+    id watcher = [FullScreenWatcher new];
+    NSNotificationCenter* center = [NSNotificationCenter defaultCenter];
+    [center addObserver:watcher selector:@selector(entered:) name:NSWindowDidEnterFullScreenNotification object:window];
+    [center addObserver:watcher selector:@selector(left:) name:NSWindowDidExitFullScreenNotification object:window];
+    return (int)[window windowNumber];
+}
+int probe_full_screen_notes(void) { return g_full_screen_notes; }
 extern id NSColorPanelColorDidChangeNotification;
 extern id NSWindowWillCloseNotification;
 
