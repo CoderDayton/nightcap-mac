@@ -1894,9 +1894,9 @@ int main(int argc, char** argv, char** envp) {
     linker.add_host_library(nightcap::darwin::make_libresolv());
     linker.add_host_library(nightcap::darwin::make_libiconv());
     if (!headless) {
-        // A child's windows are not the game's, so only the session keeps geometry.
+        // A child's windows are not the game's, and Studio remembers its own, so only the Player's session keeps geometry.
         std::filesystem::path window_state;
-        if (!child) window_state = paths.state_root() / (studio ? "studio/window-state.json" : "window-state.json");
+        if (!child && !studio) window_state = paths.state_root() / "window-state.json";
         nightcap::darwin::set_appkit_backend(
             nightcap::darwin::appkit::make_sdl_backend(window_state, paths.cache_root() / "studio/window-colors"));
     }

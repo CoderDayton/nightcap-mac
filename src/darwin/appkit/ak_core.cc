@@ -1326,7 +1326,7 @@ Id window_init(Id self, Sel, Rect content, std::uint64_t mask, std::uint64_t, si
     s.style_mask = mask;
     s.frame = frame_rect_for(content, mask);
     appkit::WindowSpec spec = backend_spec(self);
-    // A frameless window opened over Studio's may turn out to be a menu, whose size must not be saved as the game's.
+    // A frameless window opened over Studio's may turn out to be a menu, which is placed when it shows.
     spec.scratch = host_displays() && spec.borderless && std::ranges::any_of(all_windows(), [](Id other) {
                        return S(other).visible && (S(other).style_mask & kStyleTitled) != 0;
                    });

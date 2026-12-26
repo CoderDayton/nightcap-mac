@@ -717,7 +717,7 @@ std::uint32_t OpenWindow(const WindowOptions& options) {
     if (!g_initialised.load()) return 0;
     Host& host = *MainHost();
     if (options.popup != Popup::kNone) return OpenPopup(options, host.high_dpi);
-    const bool game = !options.scratch && host.game_id == 0;
+    const bool game = options.may_be_game && !options.scratch && host.game_id == 0;
 
     const LaunchLayout layout = game && (host.persistence_active || host.gamescope) ? LaunchLayoutFor(host.placement)
                                                                                     : LaunchLayout::kAsCreated;
@@ -1046,20 +1046,22 @@ void HookBeforeVisibilityChange(void (*before)()) { g_before_visibility.store(be
 
 bool HookMouseLock(std::optional<MouseLockHook> hook) {
     const std::shared_ptr<GameMouse> mouse = Mouse();
-    if (Host* const host = g_initialised.load() ? MainHost() : nullptr) host->client_lock = hook;
+    Host* const host = g_initialised.load() ? MainHost() : nullptr;
+    if (host != nullptr) host->client_lock = hook;
     if (!hook) {
         if (mouse != nullptr) mouse->grab.DetachLockQuery();
         return true;
     }
-    return mouse != nullptr && mouse->grab.AttachLockQuery(hook->fn, hook->context);
+    if (mouse == nullptr) return host != nullptr;
+    return mouse->grab.AttachLockQuery(hook->fn, hook->context);
 }
 
 void MarkInGame(bool in_game) {
     if (const std::shared_ptr<GameMouse> mouse = Mouse()) mouse->grab.SetInGame(in_game);
 }
 
-// The grab policy drives the cursor over the game window. Studio's editor opens while a splash holds that part,
-// so over any other window the shape goes straight to SDL.
+// The grab policy drives the cursor over the game window. Over any other, as all of Studio's are, the shape goes
+// straight to SDL.
 void ShowRobloxCursor(CursorShape shape, CursorImagePtr image, bool hidden) {
     if (Host* const host = g_initialised.load() ? MainHost() : nullptr) {
         SDL_Window* const over = SDL_GetMouseFocus();

@@ -126,6 +126,47 @@ TEST_F(SdlBackendTest, StudiosFirstWindowComesBackAfterItWasHidden) {
     }
 }
 
+class StudioWindowsTest : public SdlBackendTest {
+protected:
+    void SetUp() override {
+        use_host_displays(true);
+        SdlBackendTest::SetUp();
+    }
+
+    int Open(const char* title, int width, int height) {
+        appkit::WindowSpec spec;
+        spec.title = title;
+        spec.width = width, spec.height = height;
+        return backend_->create_window(spec);
+    }
+
+    void ExpectLook(int window, const char* title, int width, int height) {
+        SDL_Window* const shown = SDL_GetWindowFromID(static_cast<SDL_WindowID>(window));
+        EXPECT_STREQ(SDL_GetWindowTitle(shown), title);
+        int w = 0, h = 0;
+        SDL_GetWindowSize(shown, &w, &h);
+        EXPECT_EQ(w, width) << title;
+        EXPECT_EQ(h, height) << title;
+    }
+};
+
+// The splash goes first, and the next window opened must not take its place as the game's.
+TEST_F(StudioWindowsTest, EveryWindowKeepsItsOwnTitleAndSize) {
+    backend_->destroy_window(window_);
+    const int splash = Open("Splash", 400, 130);
+    ExpectLook(splash, "Splash", 400, 130);
+    backend_->destroy_window(splash);
+    const int dialog = Open("Settings", 200, 120);
+    ExpectLook(dialog, "Settings", 200, 120);
+    backend_->set_title(dialog, "Studio Settings");
+    ExpectLook(dialog, "Studio Settings", 200, 120);
+}
+
+TEST_F(StudioWindowsTest, F11GoesToStudio) {
+    EXPECT_EQ(Press(SDL_SCANCODE_F11).window, window_);
+    EXPECT_EQ(SDL_GetWindowFlags(SDL_GetWindowFromID(static_cast<SDL_WindowID>(window_))) & SDL_WINDOW_FULLSCREEN, 0U);
+}
+
 TEST_F(SdlBackendTest, ThePlayerIgnoresDroppedFiles) {
     PushDrop(SDL_EVENT_DROP_FILE, "/tmp/one.fbx");
     PushDrop(SDL_EVENT_DROP_COMPLETE, nullptr);

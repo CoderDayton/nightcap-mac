@@ -141,7 +141,7 @@ TEST_F(WindowHostTest, ANewTitleFromAnotherThreadReachesTheGameWindowOnTheNextPu
     EXPECT_STREQ(SDL_GetWindowTitle(host::SdlWindowOf(again)), "Roblox");
 }
 
-// Studio's editor opens while a splash holds the game window's part, so the grab policy never drives its cursor.
+// The grab policy drives the cursor over the game window only.
 TEST_F(WindowHostTest, TheClientsCursorShowsOverAWindowThatIsNotTheGame) {
     ASSERT_TRUE(host::Start(640, 480, "Roblox"));
     ASSERT_NE(host::OpenWindow(Plain(64, 48)), 0U);
@@ -160,12 +160,14 @@ TEST_F(WindowHostTest, TheClientsCursorShowsOverAWindowThatIsNotTheGame) {
     EXPECT_NE(SDL_GetCursor(), before);
 }
 
-// Studio locks the mouse while the camera turns, in the editor's window and after the splash has gone.
+// Studio locks the mouse while the camera turns, and none of its windows is the game's.
 TEST_F(WindowHostTest, TheClientsMouseLockHoldsAWindowThatIsNotTheGame) {
     // The offscreen driver has no relative mode.
     ASSERT_TRUE(SDL_SetHintWithPriority(SDL_HINT_VIDEO_DRIVER, "dummy", SDL_HINT_OVERRIDE));
     ASSERT_TRUE(host::Start(640, 480, "Roblox"));
-    const std::uint32_t splash = host::OpenWindow(Plain(64, 48));
+    WindowOptions studio = Plain(64, 48);
+    studio.may_be_game = false;
+    const std::uint32_t splash = host::OpenWindow(studio);
     ASSERT_NE(splash, 0U);
     static bool locked;
     locked = false;
@@ -176,9 +178,11 @@ TEST_F(WindowHostTest, TheClientsMouseLockHoldsAWindowThatIsNotTheGame) {
             return true;
         },
         this}));
-    const std::uint32_t id = host::OpenWindow(Plain(640, 480));
+    studio.width = 640, studio.height = 480;
+    const std::uint32_t id = host::OpenWindow(studio);
     SDL_Window* const editor = host::SdlWindowOf(id);
     ASSERT_NE(editor, nullptr);
+    ASSERT_EQ(host::GameWindowId(), 0U);
     host::CloseWindow(splash);
     SDL_ShowWindow(editor);
     SDL_RaiseWindow(editor);

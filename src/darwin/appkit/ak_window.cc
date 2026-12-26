@@ -163,6 +163,7 @@ public:
                           : spec.surface == Surface::kVulkan ? window::Surface::kVulkan
                                                              : window::Surface::kNone;
         options.scratch = spec.scratch;
+        options.may_be_game = !host_displays();
         const std::uint32_t id = window::host::OpenWindow(options);
 #if NIGHTCAP_HAVE_METAL
         if (host_displays() && spec.popup_of == 0) nightcap::graphics::WatchForWindowDrags(find(static_cast<int>(id)));
@@ -171,7 +172,7 @@ public:
         trace.Arg("over", spec.popup_of);
         trace.Arg("width", spec.width);
         trace.Arg("height", spec.height);
-        if (id != 0 && id == window::host::GameWindowId() && !mouse_lock_registered_) {
+        if (id != 0 && (host_displays() || id == window::host::GameWindowId()) && !mouse_lock_registered_) {
             // CGAssociateMouseAndMouseCursorPosition(false) is the client's mouse lock.
             mouse_lock_registered_ = window::host::HookMouseLock(window::MouseLockHook{
                 [](void*, window::MouseLock* lock) {
