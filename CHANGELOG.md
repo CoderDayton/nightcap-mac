@@ -2,7 +2,15 @@
 
 This file lists Nightcap Mac's releases.
 
-## 0.2.7 - unreleased
+## 0.2.8 - unreleased
+
+### Game
+
+- **Sharp moving characters in a crowd:** with many characters on screen, SGSR 2, FSR 3.1 and TAA followed only the few
+  nearest the camera, so zooming out could blur even your own. Yours now comes first, then the largest near you or the
+  camera, up to 200 pieces or as many as your PC has time for.
+
+## 0.2.7 - 2026-12-24
 
 ### Game
 
@@ -20,6 +28,8 @@ This file lists Nightcap Mac's releases.
   They're now in `~/.cache/nightcap/tmp`, and Clear Roblox cache clears them too.
 - **Off-center cursor in first person:** on Wayland, moving the mouse while closing the Esc menu could lock the cursor
   beside the center, further off at low frame rates. It now locks in the center.
+- **Shift Lock turning the camera:** on Wayland, turning on Shift Lock while moving the mouse could snap the camera in
+  a random direction. It now keeps facing the same way.
 - **Blurry, trailing characters with TAA:** with the camera still, a moving character was blended with its old poses.
   Those are now dropped, and hands and arms no longer leave faint outlines on the ground.
 - **Sharp moving characters:** SGSR 2, FSR 3.1 and TAA now follow the real movement of the characters around

@@ -50,6 +50,7 @@ public:
     bool Apply(const MouseOrder& order) override;
     MouseSense Sense() override;
     bool Hold(WindowPoint at) override;
+    bool Landing() const override { return landing_; }
 
 private:
     // KWin lifts a pointer lock with the window's pending commit but applies a warp at once, so a centre warp

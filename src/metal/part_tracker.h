@@ -74,13 +74,17 @@ private:
 // with every move: the nearest part with the same mesh and size is the one.
 class PartTracker {
 public:
-    static constexpr std::uint32_t kMostTriangles = 100'000;
+    // Of upscale::CharacterMotion's triangles, so a storm of parts leaves the characters most.
+    static constexpr std::uint32_t kBudgetShare = 4;
     static constexpr std::uint64_t kRememberedFrames = 32;
     static constexpr std::size_t kMostPairs = 4096;
 
     std::span<const PartDraw* const> Follow(std::span<const PartDraw> draws, const Texture* depth,
                                             const upscale::Camera& now, const std::optional<upscale::Camera>& last,
-                                            VkExtent2D render);
+                                            VkExtent2D render, std::uint32_t budget);
+    // What the last Follow picked, and whether it left out parts for want of triangles.
+    std::uint32_t triangles() const { return picked_triangles_; }
+    bool short_of() const { return short_of_; }
     void AddMeshes(upscale::CharacterMotion::Rows rows, std::vector<upscale::CharacterMesh>& out) const;
     void Forget() { known_.clear(); }
 
@@ -113,6 +117,8 @@ private:
     std::vector<Pair> pairs_;
     std::vector<Candidate> candidates_;
     std::vector<const PartDraw*> chosen_;
+    std::uint32_t picked_triangles_ = 0;
+    bool short_of_ = false;
     // Starts past kRememberedFrames, so that frame 0 is always forgotten.
     std::uint64_t frame_ = kRememberedFrames, moved_ = 0, picked_ = 0, triangles_ = 0;
 };

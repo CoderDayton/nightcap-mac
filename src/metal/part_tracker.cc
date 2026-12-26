@@ -186,12 +186,15 @@ void PartTracker::Match(std::span<const Seen> seen, std::span<Known> known) {
 
 std::span<const PartDraw* const> PartTracker::Follow(std::span<const PartDraw> draws, const Texture* depth,
                                                      const upscale::Camera& now,
-                                                     const std::optional<upscale::Camera>& last, VkExtent2D render) {
+                                                     const std::optional<upscale::Camera>& last, VkExtent2D render,
+                                                     std::uint32_t budget) {
     ++frame_;
     candidates_.clear();
     chosen_.clear();
     seen_.clear();
     added_.clear();
+    picked_triangles_ = 0;
+    short_of_ = false;
     if (!last || !upscale::TakesWorldPositions(now)) Forget();
     if (!upscale::TakesWorldPositions(now)) return chosen_;
 
@@ -229,13 +232,16 @@ std::span<const PartDraw* const> PartTracker::Follow(std::span<const PartDraw> d
                Moved(place, candidate.before) * candidate.pixels_a_stud < CharacterTracker::kStillPixels;
     });
     std::ranges::sort(candidates_, std::greater{}, &Candidate::pixels_a_stud);
-    std::uint32_t triangles = 0;
     for (const Candidate& candidate : candidates_) {
-        if (chosen_.size() == CharacterMotion::kMostParts || triangles >= kMostTriangles) break;
-        triangles += candidate.draw->index_count / 3;
+        if (chosen_.size() == CharacterMotion::kMostParts) break;
+        if (picked_triangles_ >= budget) {
+            short_of_ = true;
+            break;
+        }
+        picked_triangles_ += candidate.draw->index_count / 3;
         chosen_.push_back(candidate.draw);
     }
-    triangles_ += triangles;
+    triangles_ += picked_triangles_;
     Report(seen_.size());
     return chosen_;
 }

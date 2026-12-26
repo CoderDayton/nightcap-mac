@@ -187,6 +187,8 @@ public:
     virtual MouseSense Sense() = 0;
     // False when the device has lost a grab it was holding.
     virtual bool Hold(WindowPoint) { return true; }
+    // True while a centre lock waits for its warp: the pointer is still free and may be where it was.
+    virtual bool Landing() const { return false; }
 };
 
 struct GrabClock {
@@ -222,6 +224,9 @@ public:
 
     bool TakeReleaseMotion(std::uint64_t event_ms, bool moved) { return policy_.TakeReleaseMotion(event_ms, moved); }
     bool TakeRecenter() { return policy_.TakeRecenter(); }
+    // The hand's share of an absolute motion while a centre lock lands. SDL measures from its own warp, so an event sent
+    // before that warp reached the pointer carries the whole way back, and the warp's own report the whole way there.
+    WindowPoint LandingMotion(WindowPoint at, WindowPoint delta);
     std::optional<WindowPoint> HeldAt() const { return policy_.HeldAt(); }
 
     const MouseState& shown() const { return policy_.shown(); }
@@ -236,6 +241,9 @@ private:
     GrabPolicy policy_;
     ClientHook<bool, MouseLock*> lock_query_;
     std::atomic<bool> in_game_{false};
+    // Where this landing last saw the pointer still short of the centre, and whether that was the latest motion.
+    std::optional<WindowPoint> astray_;
+    bool away_ = false;
 };
 
 }
