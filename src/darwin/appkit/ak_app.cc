@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "ak.h"
+#include "ak_qt.h"
 #include "graphics/cg.h"
 #include "libsystem/images.h"
 #include "nightcap/darwin/coregraphics.h"
@@ -562,6 +563,7 @@ void draw_qt_menu_bars_in_windows() {
 Id app_shared(Class cls, Sel) {
     if (g_app == nullptr) {
         draw_qt_menu_bars_in_windows();
+        if (host_displays()) style_qt_menus();
         Class principal = cls;
         if (!objc::class_inherits(principal, objc::class_named("NSApplication")))
             principal = objc::class_named("NSApplication");

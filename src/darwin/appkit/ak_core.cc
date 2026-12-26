@@ -1201,6 +1201,7 @@ void update_title_bar(Id self) {
     if (!color || number_prop(self, "titlebarAppearsTransparent") == 0) {
         return appkit_backend().set_title_bar(s.backend_id, std::nullopt);
     }
+    set_qt_theme_color(*color & 0xffffff);
     appkit_backend().set_title_bar(s.backend_id, *color & 0xffffff);
 }
 void window_set_background(Id self, Sel cmd, Id color) {
