@@ -114,16 +114,15 @@ Spirv::Id Translator::Math(LLVMValueRef call, std::string_view name) {
 
     if (base == "mix") {
         // NVIDIA and llvmpipe compute FMix as x + (y - x) * a, which rounds y to x's precision even where a is 1.
-        // Under a huge fog color, as in Nullscape, that crushes the scene's grays to navy and magenta. Written out,
-        // and kept from being fused, a = 1 gives y exactly.
+        // Under a huge fog color, as in Nullscape, that crushes the scene's grays to navy and magenta. As
+        // y * a + (x - x * a), a = 1 gives y exactly and a = 0 gives x, in as many steps.
         const Id x = argument(0), y = argument(1), a = argument(2);
-        const auto exact = [&](spv::Op op, Id left, Id right) {
-            const Id value = spirv_.Value(op, type, {left, right});
+        const auto exact = [&](Id left, Id right, Id plus) {
+            const Id value = spirv_.Extended(GLSLstd450Fma, type, {left, right, plus});
             spirv_.Decorate(value, spv::Decoration::NoContraction);
             return value;
         };
-        const Id rest = exact(spv::Op::OpFSub, Splat(shape, spirv_.ConstantFloat(1.0F)), a);
-        return exact(spv::Op::OpFAdd, exact(spv::Op::OpFMul, x, rest), exact(spv::Op::OpFMul, y, a));
+        return exact(y, a, exact(spirv_.Value(spv::Op::OpFNegate, type, {a}), x, x));
     }
     if (base == "abs.s") return spirv_.Extended(GLSLstd450SAbs, type, {argument(0)});
     if (base == "fast_round") {
