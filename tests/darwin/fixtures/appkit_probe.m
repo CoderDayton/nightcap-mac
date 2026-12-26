@@ -1284,6 +1284,7 @@ int probe_alert_sheet_answer(void) {
 - (void)setDirectoryURL:(id)url;
 - (void)setNameFieldStringValue:(id)name;
 - (void)setAllowedFileTypes:(id)types;
+- (void)setAccessoryView:(id)view;
 - (id)URL;
 - (BOOL)isVisible;
 - (void)close;
@@ -1330,12 +1331,55 @@ const char* probe_open_panel_path(int index) {
     return (NSUInteger)index < [urls count] ? [[[urls objectAtIndex:index] path] UTF8String] : "";
 }
 
+@interface NSPopUpButton : NSView
+- (id)initWithFrame:(NSRect)frame pullsDown:(BOOL)pulls;
+- (void)setTarget:(id)target;
+- (void)setAction:(SEL)action;
+- (void)addItemWithTitle:(id)title;
+- (void)selectItemAtIndex:(NSInteger)index;
+- (NSInteger)indexOfSelectedItem;
+@end
+
+static int g_type_changes, g_type_chosen;
+
+@interface TypeChooser : NSObject
+@end
+@implementation TypeChooser
+- (void)filterChanged:(id)sender {
+    ++g_type_changes;
+    g_type_chosen = (int)[(NSPopUpButton*)sender indexOfSelectedItem];
+}
+@end
+
+// As Qt builds its panel: the type menu sits inside the accessory view, starting on the second type.
+static id make_type_menu(void) {
+    static TypeChooser* chooser;
+    if (chooser == nil) chooser = [TypeChooser new];
+    NSPopUpButton* button = [[NSPopUpButton alloc] initWithFrame:(NSRect){{0, 0}, {250, 30}} pullsDown:NO];
+    [button setTarget:chooser];
+    [button setAction:@selector(filterChanged:)];
+    [button addItemWithTitle:@"XML Places (*.rbxlx)"];
+    [button addItemWithTitle:@"Places (*.rbxl)"];
+    [button addItemWithTitle:@"Models (*.rbxm *.rbxmx)"];
+    [button addItemWithTitle:@"All files (*.*)"];
+    [button selectItemAtIndex:1];
+    NSView* accessory = [[NSView alloc] initWithFrame:(NSRect){{0, 0}, {450, 33}}];
+    [accessory addSubview:button];
+    g_type_changes = 0, g_type_chosen = 1;
+    return accessory;
+}
+static BOOL g_offer_types;
+void probe_offer_file_types(int offer) { g_offer_types = offer; }
+int probe_file_type_changes(void) { return g_type_changes; }
+int probe_file_type_chosen(void) { return g_type_chosen; }
+
 int probe_save_panel(const char* folder, int sheet) {
     g_files_answer = -1;
     g_files = [[NSSavePanel alloc] init];
     [g_files setDirectoryURL:[NSURL fileURLWithPath:[NSString stringWithUTF8String:folder]]];
     [g_files setNameFieldStringValue:@"Place"];
     [g_files setAllowedFileTypes:[NSArray arrayWithObjects:@"rbxl", nil]];
+    if (g_offer_types) [g_files setAccessoryView:make_type_menu()];
     void (^answered)(NSInteger) = ^(NSInteger answer) {
       g_files_answer = answer;
     };

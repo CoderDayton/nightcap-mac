@@ -1807,6 +1807,37 @@ TEST_F(DarwinAppKitFilePanel, ASaveAsksAgainBeforeReplacingAFileTheUserDidNotNam
     EXPECT_EQ(saved(), taken.string());
 }
 
+TEST_F(DarwinAppKitFilePanel, ASavePanelOffersEveryTypeInItsMenuAndChoosesTheOnePicked) {
+    struct Case {
+        const char* picked;
+        const char* saved;
+        int chosen, changes;
+    };
+    const auto offer = probe<void (*)(int)>(linker_, "_probe_offer_file_types");
+    offer(1);
+    for (const Case& each :
+         {Case{"Mine", "Mine.rbxl", 1, 0}, Case{"Mine.rbxl", "Mine.rbxl", 1, 0}, Case{"Mine.RBXLX", "Mine.RBXLX", 0, 1},
+          Case{"Mine.rbxmx", "Mine.rbxmx", 2, 1}, Case{"Mine.txt", "Mine.txt", 3, 1}}) {
+        SCOPED_TRACE(each.picked);
+        asked_.clear();
+        answers_ = {{(folder_ / each.picked).string()}};
+        save(0);
+        EXPECT_EQ(answer(), 1);
+        EXPECT_EQ(saved(), (folder_ / each.saved).string());
+        EXPECT_EQ(call("_probe_file_type_chosen"), each.chosen);
+        EXPECT_EQ(call("_probe_file_type_changes"), each.changes);
+        ASSERT_EQ(asked_.size(), 1U);
+        const auto& types = asked_[0].types;
+        ASSERT_EQ(types.size(), 4U);
+        EXPECT_EQ(types[0].name, "Places (*.rbxl)") << "the current type comes first";
+        EXPECT_EQ(types[0].extensions, (std::vector<std::string>{"rbxl"}));
+        EXPECT_EQ(types[1].extensions, (std::vector<std::string>{"rbxlx"}));
+        EXPECT_EQ(types[2].extensions, (std::vector<std::string>{"rbxm", "rbxmx"}));
+        EXPECT_TRUE(types[3].extensions.empty());
+    }
+    offer(0);
+}
+
 TEST_F(DarwinAppKitFilePanel, AClosedPanelDropsALateAnswer) {
     save(0);
     ASSERT_TRUE(waiting_);

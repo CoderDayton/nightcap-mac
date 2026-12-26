@@ -104,6 +104,12 @@ struct WindowSpec {
     bool tooltip = false;
 };
 
+struct FileType {
+    std::string name;
+    // Without dots; empty allows every file.
+    std::vector<std::string> extensions;
+};
+
 struct FilePanel {
     enum class Kind : std::uint8_t { kOpen, kSave, kFolder };
     Kind kind = Kind::kOpen;
@@ -113,6 +119,8 @@ struct FilePanel {
     std::string folder, name;
     // Without dots; empty allows every file.
     std::vector<std::string> extensions;
+    // What the panel's own type menu offers, its current choice first; empty when it has none.
+    std::vector<FileType> types;
 };
 // The paths picked; none when the user cancelled.
 using FilesPicked = std::function<void(std::vector<std::string>)>;

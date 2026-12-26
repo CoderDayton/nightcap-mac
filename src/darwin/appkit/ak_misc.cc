@@ -18,6 +18,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -780,6 +781,73 @@ void on_main_queue(std::function<void()> work) {
         (*run)();
     });
 }
+bool plain_extension(const std::string& text) {
+    return !text.empty() && std::ranges::all_of(text, [](unsigned char c) {
+        return std::isalnum(c) != 0 || c == '.' || c == '-' || c == '_';
+    });
+}
+// Qt writes a type as "Places (*.rbxl *.rbxlx)"; nothing when the title names no pattern.
+std::optional<appkit::FileType> file_type(const std::string& title) {
+    const std::size_t open = title.rfind('('), close = title.rfind(')');
+    if (open == std::string::npos || close == std::string::npos || close < open) return std::nullopt;
+    appkit::FileType type{title, {}};
+    std::istringstream patterns(title.substr(open + 1, close - open - 1));
+    for (std::string pattern; patterns >> pattern;) {
+        if (pattern == "*" || pattern == "*.*") return appkit::FileType{title, {}};
+        if (pattern.starts_with("*.") && plain_extension(pattern.substr(2))) {
+            type.extensions.push_back(pattern.substr(2));
+        }
+    }
+    if (type.extensions.empty()) return std::nullopt;
+    return type;
+}
+Id type_button(Id view) {
+    if (view == nullptr) return nullptr;
+    if (msg<bool>(view, "isKindOfClass:", as_id(objc::class_named("NSPopUpButton")))) return view;
+    for (Id sub : S(view).subviews) {
+        if (Id button = type_button(sub)) return button;
+    }
+    return nullptr;
+}
+// The type menu in the panel's accessory view, its current choice first, each with its place in the menu.
+struct TypeMenu {
+    Id button = nullptr;
+    std::vector<std::pair<std::int64_t, appkit::FileType>> types;
+};
+TypeMenu type_menu(Id panel) {
+    TypeMenu menu{type_button(object_prop(panel, "accessoryView")), {}};
+    if (menu.button == nullptr) return menu;
+    const auto count = msg<std::int64_t>(menu.button, "numberOfItems");
+    const auto chosen = msg<std::int64_t>(menu.button, "indexOfSelectedItem");
+    for (std::int64_t i = 0; i < count; ++i) {
+        auto type = file_type(text_prop(msg(menu.button, "itemAtIndex:", i), "title"));
+        if (type) menu.types.emplace_back(i, std::move(*type));
+    }
+    const auto current = std::ranges::find(menu.types, chosen, [](const auto& type) { return type.first; });
+    if (current == menu.types.end()) return {};
+    std::rotate(menu.types.begin(), current, current + 1);
+    return menu;
+}
+// The desktop's window doesn't say which type was chosen, so the file's extension does.
+void choose_type(Id panel, std::string path) {
+    const TypeMenu menu = type_menu(panel);
+    if (menu.types.empty()) return;
+    std::ranges::transform(path, path.begin(), [](unsigned char c) { return std::tolower(c); });
+    const auto names = [&path](std::string extension) {
+        std::ranges::transform(extension, extension.begin(), [](unsigned char c) { return std::tolower(c); });
+        return path.ends_with("." + extension);
+    };
+    auto type = std::ranges::find_if(
+        menu.types, [&](const auto& each) { return std::ranges::any_of(each.second.extensions, names); });
+    if (type == menu.types.end()) {
+        type = std::ranges::find_if(menu.types, [](const auto& each) { return each.second.extensions.empty(); });
+    }
+    if (type == menu.types.end() || type == menu.types.begin()) return;
+    msg<void>(menu.button, "selectItemAtIndex:", type->first);
+    const Id target = msg(menu.button, "target");
+    const Sel action = msg<Sel>(menu.button, "action");
+    if (target != nullptr && action != nullptr) msg<void>(target, action, menu.button);
+}
 appkit::FilePanel file_panel(Id self, Id window) {
     using Kind = appkit::FilePanel::Kind;
     appkit::FilePanel panel;
@@ -802,9 +870,11 @@ appkit::FilePanel file_panel(Id self, Id window) {
     if (const auto* types = array_items(object_prop(self, "allowedFileTypes")); types != nullptr) {
         for (Id type : *types) {
             const std::string extension = utf8_of(type);
-            const auto plain = [](unsigned char c) { return std::isalnum(c) != 0 || c == '.' || c == '-' || c == '_'; };
-            if (!extension.empty() && std::ranges::all_of(extension, plain)) panel.extensions.push_back(extension);
+            if (plain_extension(extension)) panel.extensions.push_back(extension);
         }
+    }
+    if (panel.kind != Kind::kFolder) {
+        for (auto& [place, type] : type_menu(self).types) panel.types.push_back(std::move(type));
     }
     return panel;
 }
@@ -830,6 +900,7 @@ void ask_for_files(appkit::FilePanel panel, appkit::FilesPicked picked) {
 }
 std::int64_t take_files(Id self, const std::vector<std::string>& paths) {
     if (paths.empty()) return kPanelCancel;
+    choose_type(self, paths.front());
     std::vector<Id> urls;
     for (const std::string& path : paths) urls.push_back(url_from_path(path));
     set_object_prop(self, "URL", urls.front());

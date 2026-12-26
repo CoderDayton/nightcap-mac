@@ -251,6 +251,16 @@ TEST_F(SdlBackendTest, AFilePanelOpensTheDesktopsFileWindow) {
     EXPECT_NE(arguments().find("--save\n--confirm-overwrite\n--filename\n/tmp/Place.rbxl\n"), std::string::npos)
         << arguments();
 
+    panel.extensions = {"rbxl"};
+    panel.types = {{"Places (*.rbxl)", {"rbxl"}}, {"Models (*.rbxm *.rbxmx)", {"rbxm", "rbxmx"}}, {"All (*)", {}}};
+    EXPECT_TRUE(pick(panel, "").empty());
+    // SDL spells each pattern in both cases.
+    EXPECT_NE(arguments().find("--file-filter=Places (*.rbxl) | *.[rR][bB][xX][lL]\n"
+                               "--file-filter=Models (*.rbxm *.rbxmx) | *.[rR][bB][xX][mM] *.[rR][bB][xX][mM][xX]\n"
+                               "--file-filter=All (*) | *"),
+              std::string::npos)
+        << arguments();
+
     SDL_ResetHint(SDL_HINT_FILE_DIALOG_DRIVER);
     ::setenv("PATH", path.c_str(), 1);
     fs::remove_all(folder);

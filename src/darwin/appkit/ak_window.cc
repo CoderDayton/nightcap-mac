@@ -80,8 +80,8 @@ int env_int(const char* name, int fallback) {
 // What SDL reads until it answers.
 struct FileDialog {
     FilesPicked picked;
-    std::string names, patterns;
-    std::array<SDL_DialogFileFilter, 2> filters{};
+    std::vector<std::pair<std::string, std::string>> types;
+    std::vector<SDL_DialogFileFilter> filters;
 };
 
 void SDLCALL file_dialog_done(void* context, const char* const* files, int) {
@@ -426,15 +426,27 @@ public:
         using Kind = FilePanel::Kind;
         auto dialog = std::make_unique<FileDialog>();
         dialog->picked = std::move(picked);
-        for (const std::string& extension : panel.extensions) {
-            dialog->names += (dialog->names.empty() ? "*." : ", *.") + extension;
-            dialog->patterns += (dialog->patterns.empty() ? "" : ";") + extension;
+        const auto joined = [](const std::vector<std::string>& extensions, const char* before, const char* between) {
+            std::string text;
+            for (const std::string& extension : extensions) text += (text.empty() ? before : between) + extension;
+            return text;
+        };
+        for (const FileType& type : panel.types) {
+            dialog->types.emplace_back(type.name, type.extensions.empty() ? "*" : joined(type.extensions, "", ";"));
         }
+        if (dialog->types.empty() && !panel.extensions.empty()) {
+            dialog->types.emplace_back(joined(panel.extensions, "*.", ", *."), joined(panel.extensions, "", ";"));
+        }
+        if (panel.kind == Kind::kOpen && !dialog->types.empty() &&
+            std::ranges::none_of(dialog->types, [](const auto& type) { return type.second == "*"; })) {
+            dialog->types.emplace_back("All files", "*");
+        }
+        for (const auto& [name, pattern] : dialog->types) dialog->filters.push_back({name.c_str(), pattern.c_str()});
         const SDL_PropertiesID props = SDL_CreateProperties();
-        if (panel.kind != Kind::kFolder && !panel.extensions.empty()) {
-            dialog->filters = {{{dialog->names.c_str(), dialog->patterns.c_str()}, {"All files", "*"}}};
+        if (panel.kind != Kind::kFolder && !dialog->filters.empty()) {
             SDL_SetPointerProperty(props, SDL_PROP_FILE_DIALOG_FILTERS_POINTER, dialog->filters.data());
-            SDL_SetNumberProperty(props, SDL_PROP_FILE_DIALOG_NFILTERS_NUMBER, panel.kind == Kind::kOpen ? 2 : 1);
+            SDL_SetNumberProperty(props, SDL_PROP_FILE_DIALOG_NFILTERS_NUMBER,
+                                  static_cast<Sint64>(dialog->filters.size()));
         }
         if (SDL_Window* parent = find(panel.window)) {
             SDL_SetPointerProperty(props, SDL_PROP_FILE_DIALOG_WINDOW_POINTER, parent);
