@@ -811,7 +811,24 @@ void view_add_cursor_rect(Id self, Sel, Rect, Id cursor) {
     S(self).cursor_rects.push_back(objc::retain(cursor));
 }
 
+void trace_view_cursor(Id window, Id view) {
+    perf::TraceWriter* const writer = perf::ActiveProfileTrace();
+    if (writer == nullptr || view == nullptr) return;
+    const auto number = [](Id object) { return static_cast<std::int64_t>(reinterpret_cast<std::uintptr_t>(object)); };
+    const Id cursor = responds(view, "cursor") ? msg(view, "cursor") : nullptr;
+    const Id content = S(window).content_view;
+    const Id under = content != nullptr
+                         ? msg<Id, Point>(content, "hitTest:", msg<Point>(window, "mouseLocationOutsideOfEventStream"))
+                         : nullptr;
+    perf::TraceScope trace(writer, "view cursor", "cursor");
+    trace.Arg("window", S(window).backend_id);
+    trace.Arg("view", number(view));
+    trace.Arg("under pointer", number(under));
+    trace.Arg("shape", cursor != nullptr ? static_cast<std::int64_t>(number_prop(cursor, "shape")) : -1);
+}
+
 void window_invalidate_cursor_rects(Id self, Sel, Id view) {
+    trace_view_cursor(self, view);
     if (view == nullptr || !responds(view, "resetCursorRects")) return;
     msg<void>(view, "resetCursorRects");
     const std::vector<Id>& cursors = S(view).cursor_rects;

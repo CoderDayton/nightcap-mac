@@ -334,6 +334,7 @@ public:
             const bool desktop = cursor_stock_ && g_system_cursors.load(std::memory_order_relaxed);
             window::host::ShowRobloxCursor(desktop ? *cursor_stock_ : cursor_shape_, desktop ? nullptr : cursor_image_,
                                            cursor_hidden_);
+            trace_shown_cursor(desktop ? *cursor_stock_ : cursor_shape_);
         }
         out_ = &out;
         {
@@ -377,6 +378,22 @@ public:
         image->rgba.assign(rgba, rgba + size);
         last_custom_ = image;
         return last_custom_;
+    }
+
+    // Records what the pointer looks like in a --profile trace, whenever it changes.
+    void trace_shown_cursor(window::CursorShape shape) {
+        perf::TraceWriter* const writer = perf::ActiveProfileTrace();
+        if (writer == nullptr) return;
+        const std::array<std::int64_t, 4> now{
+            static_cast<std::int64_t>(shape), static_cast<std::int64_t>(SDL_GetWindowID(SDL_GetMouseFocus())),
+            SDL_CursorVisible() ? 1 : 0, static_cast<std::int64_t>(reinterpret_cast<std::uintptr_t>(SDL_GetCursor()))};
+        if (now == traced_cursor_) return;
+        traced_cursor_ = now;
+        perf::TraceScope trace(writer, "show cursor", "cursor");
+        trace.Arg("shape", now[0]);
+        trace.Arg("window", now[1]);
+        trace.Arg("visible", now[2]);
+        trace.Arg("cursor", now[3]);
     }
 
     void set_cursor(int shape, const unsigned char* rgba, int width, int height, int hot_x, int hot_y) override {
@@ -648,6 +665,7 @@ private:
     std::atomic<float> pointer_x_{0.0F};
     std::atomic<float> pointer_y_{0.0F};
     int last_cursor_kind_ = -1;
+    std::array<std::int64_t, 4> traced_cursor_{-1, 0, 0, 0};
 };
 
 }  // namespace

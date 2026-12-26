@@ -31,6 +31,7 @@
 #include "nightcap/darwin/coregraphics.h"
 #include "nightcap/darwin/dispatch.h"
 #include "nightcap/darwin/foundation.h"
+#include "nightcap/perf/trace.h"
 #include "nightcap/webview/roblox_url.h"
 
 namespace nightcap::darwin::ak {
@@ -540,6 +541,8 @@ void cursor_set(Id self, Sel) {
     }
     if (drag_active()) return;
     const int shape = static_cast<int>(number_prop(self, "shape"));
+    perf::TraceScope trace(perf::ActiveProfileTrace(), "set cursor", "cursor");
+    trace.Arg("shape", shape);
     if (shape == 3) {
         const Id rep = object_prop(object_prop(self, "image"), "rep");
         const auto* bitmap = rep != nullptr ? dynamic_cast<Bitmap*>(static_cast<Obj*>(state_slot(rep))) : nullptr;
