@@ -43,6 +43,7 @@
 #include "bridge/theme_controller.h"
 #include "bridge/storage_controller.h"
 #include "bridge/studio_controller.h"
+#include "bridge/studio_menu_controller.h"
 #include "bridge/updates_controller.h"
 #include "bridge/worker.h"
 #include "nightcap/runtime/env.h"
@@ -90,6 +91,8 @@ struct BackendOptions {
     std::filesystem::path studio_menu_entry;
     std::filesystem::path appimage_studio_icon;
     LinkPlaces links;
+    desktop::StudioEntryPlaces studio_entry;
+    std::function<void(const std::filesystem::path&)> refresh_app_cache;
     std::optional<std::filesystem::path> updater;
     std::optional<instance::InstanceDir> running;
     std::filesystem::path game_program;
@@ -139,6 +142,7 @@ class Backend : public QObject {
     Q_PROPERTY(nightcap::ui::AppIconController* appIcon READ appIcon CONSTANT)
     Q_PROPERTY(nightcap::ui::AppIconController* studioIcon READ studioIcon CONSTANT)
     Q_PROPERTY(nightcap::ui::LinksController* links READ links CONSTANT)
+    Q_PROPERTY(nightcap::ui::StudioMenuController* studioMenu READ studioMenu CONSTANT)
     Q_PROPERTY(nightcap::ui::LaunchOptionsController* launchOptions READ launchOptions CONSTANT)
     Q_PROPERTY(nightcap::ui::ThemeController* theme READ theme CONSTANT)
     Q_PROPERTY(nightcap::ui::BackgroundController* background READ background CONSTANT)
@@ -179,6 +183,7 @@ public:
     AppIconController* appIcon() const { return app_icon_; }
     AppIconController* studioIcon() const { return studio_icon_; }
     LinksController* links() const { return links_; }
+    StudioMenuController* studioMenu() const { return studio_menu_; }
     LaunchOptionsController* launchOptions() const { return launch_options_; }
     ThemeController* theme() const { return theme_; }
     BackgroundController* background() const { return background_; }
@@ -264,6 +269,7 @@ private:
     AppIconController* app_icon_;
     AppIconController* studio_icon_;
     LinksController* links_;
+    StudioMenuController* studio_menu_;
     LaunchOptionsController* launch_options_;
     ThemeController* theme_;
     BackgroundController* background_;

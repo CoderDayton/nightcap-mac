@@ -20,6 +20,7 @@
 
 #include "nightcap/config/load.h"
 #include "nightcap/identity.h"
+#include "nightcap/instance/app_cache.h"
 #include "nightcap/instance/instance_lock.h"
 #include "nightcap/instance/running_game.h"
 #include "nightcap/instance/spawn.h"
@@ -114,6 +115,8 @@ BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& envir
     options.updater = update::find_updater(environment);
     options.running = instance::InstanceDir::from_environment();
     options.game_program = runtime::FindGameProgram(environment);
+    options.studio_entry = desktop::studio_entry_places(menu, options.game_program, options.appimage);
+    options.refresh_app_cache = instance::refresh_app_cache;
     const std::string appimage = environment.GetOr("APPIMAGE", "");
     options.restart_program = options.appimage && std::filesystem::path(appimage).is_absolute()
                                   ? std::filesystem::path(appimage)
@@ -166,6 +169,7 @@ Backend::Backend(BackendOptions options, QObject* parent)
       studio_icon_(new AppIconController(options_.icon_theme_root, options_.data_root / "studio-app-icon", kStudioId,
                                          QStringLiteral(":/qt/qml/Nightcap/studio_logo.svg"), this)),
       links_(new LinksController(options_.links, this)),
+      studio_menu_(new StudioMenuController(options_.studio_entry, options_.refresh_app_cache, this)),
       launch_options_(new LaunchOptionsController(this)),
       theme_(new ThemeController(config_, QString::fromStdString(options_.accent_override),
                                  options_.data_root / "themes", this)),

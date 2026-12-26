@@ -8,6 +8,7 @@
 #include <string_view>
 #include <system_error>
 
+#include "hidden_entry.h"
 #include "link_defaults.h"
 #include "nightcap/desktop/link_handler.h"
 #include "nightcap/platform/application.h"
@@ -40,19 +41,6 @@ bool present(const fs::path& path) {
 bool inside(const fs::path& path, const fs::path& root) {
     const fs::path relative = path.lexically_normal().lexically_relative(root.lexically_normal());
     return !relative.empty() && *relative.begin() != "..";
-}
-
-// Exec quoting from the Desktop Entry spec: the argument is double-quoted with
-// " ` $ \ escaped, then every backslash is doubled again as a string value.
-std::string exec_argument(std::string_view path) {
-    std::string quoted = "\"";
-    for (const char c : path) {
-        if (c == '"' || c == '`' || c == '$') quoted += "\\\\";
-        if (c == '\\') quoted += "\\\\\\";
-        if (c == '%') quoted += '%';
-        quoted += c;
-    }
-    return quoted + "\"";
 }
 
 // Only the entry this module wrote names its AppImage.
@@ -187,14 +175,26 @@ fs::path appimage_icon(const runtime::Environment& environment) {
     return {};
 }
 
+// Exec quoting from the Desktop Entry spec: the argument is double-quoted with
+// " ` $ \ escaped, then every backslash is doubled again as a string value.
+Result<std::string> exec_argument(const fs::path& program) {
+    std::string quoted = "\"";
+    for (const char c : program.string()) {
+        if (static_cast<unsigned char>(c) < 0x20 || c == 0x7f) {
+            return fail("a desktop entry can't name a program whose path holds control characters: " +
+                        program.string());
+        }
+        if (c == '"' || c == '`' || c == '$') quoted += "\\\\";
+        if (c == '\\') quoted += "\\\\\\";
+        if (c == '%') quoted += '%';
+        quoted += c;
+    }
+    return quoted + "\"";
+}
+
 Result<std::string> app_menu_entry(const fs::path& appimage, bool studio) {
     const std::string path = appimage.string();
-    for (const char c : path) {
-        if (static_cast<unsigned char>(c) < 0x20 || c == 0x7f) {
-            return fail("a desktop entry can't name an AppImage whose path holds control characters: " + path);
-        }
-    }
-    const std::string exec = exec_argument(path);
+    NIGHTCAP_TRY(exec, exec_argument(appimage));
     std::string tryexec;
     for (const char c : path) tryexec += c == '\\' ? std::string("\\\\") : std::string(1, c);
     const std::string id = studio ? kStudioId : platform::kApplicationId;
@@ -257,6 +257,8 @@ Result<AppMenuUpdate> update_app_menu(const AppMenuPlaces& places, const fs::pat
     const auto write_entry = [&](const fs::path& entry, const fs::path& source, const fs::path& icon,
                                  bool studio) -> Result<bool> {
         NIGHTCAP_TRY(contents, app_menu_entry(appimage, studio));
+        if (studio && entry_hidden(read_lines(entry, kEntryLimit)))
+            contents = with_hidden(split(trim(contents), '\n'), true);
         if (const auto copied = copy_icon(source, icon); !copied) update.warnings.push_back(copied.error().message);
         const runtime::TextRead current = runtime::ReadTextFile(entry, true, kEntryLimit);
         if (current && !current.missing && current.text == contents) return false;

@@ -5,6 +5,7 @@ find_package(nlohmann_json REQUIRED)
 find_package(Threads REQUIRED)
 
 add_library(nightcap_instance STATIC
+  app_cache.cc
   install.cc
   instance_dir.cc
   instance_lock.cc

@@ -57,6 +57,7 @@
 #include "nightcap/config/client_settings.h"
 #include "nightcap/config/config_file.h"
 #include "nightcap/config/load.h"
+#include "nightcap/instance/app_cache.h"
 #include "nightcap/instance/channel.h"
 #include "nightcap/instance/instance_dir.h"
 #include "nightcap/instance/instance_lock.h"
@@ -1252,27 +1253,6 @@ void sync_theme(const nightcap::runtime::Paths& paths, nightcap::config::Theme s
                  dark ? "dark" : "light");
 }
 
-// Run from the host's own folders: the AppImage's copy of PATH leads into it.
-void run_host_tool(const char* name, std::vector<std::string> arguments) {
-    for (const char* dir : {"/usr/local/bin", "/usr/bin", "/bin"}) {
-        const std::filesystem::path program = std::filesystem::path(dir) / name;
-        if (::access(program.c_str(), X_OK) != 0) continue;
-        arguments.insert(arguments.begin(), program.string());
-        const nightcap::Result<void> started = nightcap::instance::spawn_detached(
-            {program, std::move(arguments), {"PATH=/usr/local/bin:/usr/bin:/bin"}, {}});
-        if (!started) std::fprintf(stderr, "[appimage] %s\n", started.error().message.c_str());
-        return;
-    }
-}
-
-void refresh_app_cache(const std::filesystem::path& applications) {
-    run_host_tool("update-desktop-database", {"-q", applications.string()});
-    const std::filesystem::path types = applications.parent_path() / "mime";
-    std::error_code error;
-    if (std::filesystem::is_directory(types / "packages", error))
-        run_host_tool("update-mime-database", {types.string()});
-}
-
 int set_up_desktop(const nightcap::runtime::Environment& environment, const nightcap::runtime::Paths& paths,
                    const nightcap::runtime::CommandLineOptions& command) {
     namespace desktop = nightcap::desktop;
@@ -1294,7 +1274,8 @@ int set_up_desktop(const nightcap::runtime::Environment& environment, const nigh
         return 1;
     }
     for (const std::string& warning : done->warnings) std::fprintf(stderr, "nightcap: %s\n", warning.c_str());
-    if (done->change != desktop::AppMenuChange::kNone) refresh_app_cache(places.entry.parent_path());
+    if (done->change != desktop::AppMenuChange::kNone)
+        nightcap::instance::refresh_app_cache(places.entry.parent_path());
     if (command.add_to_app_menu) std::puts("Nightcap is in the app menu");
     if (command.open_roblox_links) std::puts("Roblox links from the website open Nightcap");
     return 0;
@@ -1333,7 +1314,8 @@ void sync_app_menu(const nightcap::runtime::Environment& environment, const nigh
     }
     for (const std::string& warning : updated->warnings) std::fprintf(stderr, "[appimage] %s\n", warning.c_str());
     if (updated->took_links) std::fputs("[appimage] Roblox links now open this AppImage\n", stderr);
-    if (updated->change != desktop::AppMenuChange::kNone) refresh_app_cache(places.entry.parent_path());
+    if (updated->change != desktop::AppMenuChange::kNone)
+        nightcap::instance::refresh_app_cache(places.entry.parent_path());
     switch (updated->change) {
     case desktop::AppMenuChange::kAdded: std::fprintf(stderr, "[appimage] added to the app menu\n"); break;
     case desktop::AppMenuChange::kUpdated:

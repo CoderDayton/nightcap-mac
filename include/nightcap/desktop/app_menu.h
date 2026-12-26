@@ -45,6 +45,9 @@ std::filesystem::path running_appimage(const runtime::Environment& environment);
 
 std::filesystem::path appimage_icon(const runtime::Environment& environment);
 
+// `program` quoted for an entry's Exec key.
+Result<std::string> exec_argument(const std::filesystem::path& program);
+
 // Fails for a path a desktop entry can't hold (a line break or other control
 // character). `studio` writes the entry that starts Roblox Studio.
 Result<std::string> app_menu_entry(const std::filesystem::path& appimage, bool studio = false);

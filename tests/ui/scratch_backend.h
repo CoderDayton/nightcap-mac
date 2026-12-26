@@ -59,6 +59,8 @@ inline BackendOptions ScratchOptions(const std::filesystem::path& root,
         {root / "apps"},
         {root / "apps" / "io.github.CoderDayton.nightcap-mac.desktop"}};
     options.game_program = root / "bin" / "nightcap";
+    options.studio_entry.entry = root / "apps" / "io.github.CoderDayton.nightcap-mac-studio.desktop";
+    options.studio_entry.program = options.game_program;
     options.audio = std::move(audio);
     options.gpus = std::make_shared<FakeGpus>();
     return options;

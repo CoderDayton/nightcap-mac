@@ -100,6 +100,8 @@ set(NIGHTCAP_UI_SETTINGS_SOURCES
   bridge/updater_job.h
   bridge/studio_controller.cc
   bridge/studio_controller.h
+  bridge/studio_menu_controller.cc
+  bridge/studio_menu_controller.h
   bridge/updates_controller.cc
   bridge/updates_controller.h
   bridge/vrr_controller.cc

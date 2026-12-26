@@ -813,6 +813,23 @@ TestCase {
         compare(harness.backend.pages.value(fresh.page, "pageId"), "appearance")
     }
 
+    function test_studio_has_an_app_menu_switch() {
+        const side = window.side
+        window.switchSide("studio")
+        window.revealCard("app_icon")
+        harness.settle()
+        const toggle = findChild(window.contentItem, "studioInAppMenu")
+        verify(toggle !== null && toggle.visible)
+        verify(!harness.backend.studioMenu.shown)
+        toggle.flipped(true)
+        verify(harness.backend.studioMenu.shown)
+        compare(toggle.on, true)
+        toggle.flipped(false)
+        verify(!harness.backend.studioMenu.shown)
+        window.switchSide(side)
+        harness.settle()
+    }
+
     function test_servers_has_a_join_field() {
         window.show("servers")
         harness.settle()
