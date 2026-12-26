@@ -89,6 +89,15 @@ Spirv::Id Spirv::WordArray(std::uint32_t count) {
     return array;
 }
 
+Spirv::Id Spirv::RowArray(std::uint32_t count) {
+    const Id length = ConstantUint(count);
+    const Id row = Vector(Uint(), 4);
+    const std::size_t before = declared_.size();
+    const Id array = Type(spv::Op::OpTypeArray, {row, length});
+    if (declared_.size() != before) Decorate(array, spv::Decoration::ArrayStride, {16});
+    return array;
+}
+
 Spirv::Id Spirv::Constant(Id type, spv::Op op, std::span<const std::uint32_t> operands) {
     const auto [id, added] = Intern(Join({Word(op), type}, operands));
     if (added) Append(globals_, op, Join({type, id}, operands));

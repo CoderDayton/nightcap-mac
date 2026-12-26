@@ -22,6 +22,10 @@ struct DeviceCapabilities {
     VkSampleCountFlags sample_counts = VK_SAMPLE_COUNT_1_BIT;
     std::uint64_t max_buffer_length = 0;
     std::uint64_t recommended_working_set = 0;
+    // Uniform blocks one pipeline may bind at an offset of their own, how large, and what divides the offset.
+    std::uint32_t uniform_blocks = 0;
+    std::uint32_t uniform_bytes = 0;
+    std::uint32_t uniform_alignment = 256;
 };
 
 DeviceCapabilities QueryCapabilities(VkPhysicalDevice physical_device);

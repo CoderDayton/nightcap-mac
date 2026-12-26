@@ -43,6 +43,7 @@ target_sources(nightcap_air PRIVATE
   translate_calls.cc
   translate_ops.cc
   translate_values.cc
+  uniform_blocks.cc
   translator.h)
 target_include_directories(nightcap_air SYSTEM PRIVATE "${NIGHTCAP_LLVM_INCLUDE_DIR}")
 target_compile_definitions(nightcap_air PRIVATE NIGHTCAP_LLVM_SONAME="${_llvm_soname}"

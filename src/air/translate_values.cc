@@ -1,6 +1,7 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <algorithm>
 #include <bit>
 #include <set>
 
@@ -300,6 +301,8 @@ Translator::Pointer Translator::PointerOf(LLVMValueRef value) {
                 return;
             }
             Id term = Use(index);
+            const auto factor = static_cast<std::uint32_t>(stride & (~stride + 1));
+            pointer.multiple = pointer.dynamic == 0 ? factor : std::min(pointer.multiple, factor);
             if (stride != 1) {
                 const Id scale = spirv_.ConstantUint(static_cast<std::uint32_t>(stride));
                 term = spirv_.Value(spv::Op::OpIMul, spirv_.Uint(), {term, scale});
@@ -351,10 +354,35 @@ Spirv::Id Translator::OffsetOf(const Pointer& pointer) {
     return spirv_.Value(spv::Op::OpIAdd, spirv_.Uint(), {pointer.dynamic, constant});
 }
 
+Spirv::Id Translator::RowAt(const Region& region, const Pointer& at) {
+    Id row = spirv_.ConstantUint(at.constant / 16);
+    if (at.dynamic != 0 && at.multiple % 16 == 0) {
+        // Apart, so the GPU can take the constant as the read's own offset.
+        const Id moved =
+            spirv_.Value(spv::Op::OpShiftRightLogical, spirv_.Uint(), {at.dynamic, spirv_.ConstantUint(4)});
+        row = at.constant < 16 ? moved : spirv_.Value(spv::Op::OpIAdd, spirv_.Uint(), {moved, row});
+    } else if (at.dynamic != 0) {
+        row = spirv_.Value(spv::Op::OpShiftRightLogical, spirv_.Uint(), {OffsetOf(at), spirv_.ConstantUint(4)});
+    }
+    const Id type = spirv_.Pointer(region.storage, spirv_.Vector(spirv_.Uint(), 4));
+    return spirv_.Value(spv::Op::OpAccessChain, type, {region.variable, spirv_.ConstantUint(0), row});
+}
+
 Spirv::Id Translator::WordAt(const Pointer& pointer, std::uint32_t offset) {
     const Region& region = RegionOf(pointer.object);
     Pointer at = pointer;
     at.constant += offset;
+    if (region.storage == spv::StorageClass::Uniform) {
+        const bool fixed = at.dynamic == 0 || at.multiple % 16 == 0;
+        if (fixed && at.constant % 4 != 0) return Bad("memory read at an address that is not a multiple of 4");
+        Id column = spirv_.ConstantUint(at.constant % 16 / 4);
+        if (!fixed) {
+            column = spirv_.Value(spv::Op::OpShiftRightLogical, spirv_.Uint(), {OffsetOf(at), spirv_.ConstantUint(2)});
+            column = spirv_.Value(spv::Op::OpBitwiseAnd, spirv_.Uint(), {column, spirv_.ConstantUint(3)});
+        }
+        const Id row = RowAt(region, at);
+        return spirv_.Value(spv::Op::OpAccessChain, spirv_.Pointer(region.storage, spirv_.Uint()), {row, column});
+    }
     if (region.base != 0) {
         at.dynamic =
             at.dynamic == 0 ? region.base : spirv_.Value(spv::Op::OpIAdd, spirv_.Uint(), {at.dynamic, region.base});
@@ -379,6 +407,21 @@ Spirv::Id Translator::Load(LLVMTypeRef type, const Pointer& pointer, std::uint32
     if (shape.count > 1) {
         const LLVMTypeRef element = LLVMGetElementType(type);
         const std::uint32_t size = static_cast<std::uint32_t>(LLVMABISizeOfType(layout_, element));
+        const Region& region = RegionOf(pointer.object);
+        const bool fixed = pointer.dynamic == 0 || pointer.multiple % 16 == 0;
+        Pointer at = pointer;
+        at.constant += offset;
+        const std::uint32_t first = at.constant % 16 / 4;
+        if (region.storage == spv::StorageClass::Uniform && ShapeOf(element).IsWord() && fixed &&
+            at.constant % 4 == 0 && first + shape.count <= 4) {
+            Id row = spirv_.Value(spv::Op::OpLoad, spirv_.Vector(spirv_.Uint(), 4), {RowAt(region, at)});
+            if (shape.count < 4) {
+                std::vector<std::uint32_t> words{row, row};
+                for (std::uint32_t i = 0; i < shape.count; ++i) words.push_back(first + i);
+                row = spirv_.Value(spv::Op::OpVectorShuffle, spirv_.Vector(spirv_.Uint(), shape.count), words);
+            }
+            return shape.kind == Shape::Kind::kInt ? row : spirv_.Value(spv::Op::OpBitcast, TypeOf(shape), {row});
+        }
         std::vector<std::uint32_t> parts;
         for (std::uint32_t i = 0; i < shape.count; ++i) parts.push_back(Load(element, pointer, offset + i * size));
         return spirv_.Value(spv::Op::OpCompositeConstruct, TypeOf(shape), parts);

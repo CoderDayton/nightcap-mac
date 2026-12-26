@@ -63,9 +63,15 @@ Result<void> BuildLayout(ShaderLayout& out, std::shared_ptr<Device> device,
             VkDescriptorType type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
             if (argument.kind == Kind::kBuffer) {
                 slot.kind = air::SlotKind::kBuffer;
-                slot.push_offset = air::BufferOffsetPushConstant(entry->stage, buffers++);
-                out.push_stages |= StageBit(entry->stage);
-                out.push_bytes = std::max(out.push_bytes, slot.push_offset + 4);
+                if (argument.uniform) {
+                    slot.uniform_bytes = argument.buffer_size;
+                    type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+                    out.uniforms.push_back(static_cast<std::uint32_t>(out.slots.size()));
+                } else {
+                    slot.push_offset = air::BufferOffsetPushConstant(entry->stage, buffers++);
+                    out.push_stages |= StageBit(entry->stage);
+                    out.push_bytes = std::max(out.push_bytes, slot.push_offset + 4);
+                }
             } else if (argument.kind == Kind::kTexture) {
                 slot.kind = air::SlotKind::kTexture;
                 slot.storage = air::IsStorage(argument.access);
@@ -94,9 +100,11 @@ Result<void> BuildLayout(ShaderLayout& out, std::shared_ptr<Device> device,
             bindings[air::DescriptorSet(slot.kind)].push_back(binding);
             out.by_set[air::DescriptorSet(slot.kind)].push_back(static_cast<std::uint32_t>(out.slots.size()));
             out.reads[static_cast<std::size_t>(slot.stage)][static_cast<std::size_t>(slot.kind)].set(slot.index);
+            if (slot.uniform_bytes != 0) out.uniform_slots[static_cast<std::size_t>(slot.stage)].set(slot.index);
             out.slots.push_back(slot);
         }
     }
+    std::ranges::sort(out.uniforms, {}, [&](std::uint32_t slot) { return out.slots[slot].binding; });
     if (out.position_scale) {
         const auto& textures = out.reads[static_cast<std::size_t>(air::Stage::kFragment)]
                                         [static_cast<std::size_t>(air::SlotKind::kTexture)];
@@ -441,7 +449,8 @@ static bool UploadsParts(const air::EntryPoint& kernel) {
 }
 
 Result<std::unique_ptr<RenderPipeline>> RenderPipeline::Create(std::shared_ptr<Device> device,
-                                                               const RenderPipelineDescriptor& descriptor) {
+                                                               const RenderPipelineDescriptor& descriptor,
+                                                               bool uniform) {
     if (descriptor.vertex == nullptr || descriptor.vertex->stage() != air::Stage::kVertex) {
         return fail("a render pipeline needs a vertex function");
     }
@@ -450,11 +459,11 @@ Result<std::unique_ptr<RenderPipeline>> RenderPipeline::Create(std::shared_ptr<D
     }
     std::unique_ptr<RenderPipeline> out(new RenderPipeline());
     out->descriptor_ = descriptor;
-    NIGHTCAP_TRY(vertex, descriptor.vertex->Compile());
+    NIGHTCAP_TRY(vertex, descriptor.vertex->Compile(uniform));
     out->vertex_ = vertex->module;
     const air::EntryPoint* fragment_entry = nullptr;
     if (descriptor.fragment != nullptr) {
-        NIGHTCAP_TRY(fragment, descriptor.fragment->Compile());
+        NIGHTCAP_TRY(fragment, descriptor.fragment->Compile(uniform));
         out->fragment_ = fragment->module;
         fragment_entry = &fragment->entry;
         out->bloom_params_slot_ = BloomParamsSlot(*descriptor.fragment, fragment->entry);
@@ -522,6 +531,18 @@ Result<VkPipeline> RenderPipeline::Get(const RenderVariant& variant) {
     guard.unlock();
     built_.notify_all();
     return made;
+}
+
+// Made outside the lock, as Get's variants are. Of two made at once, the first is kept.
+Result<std::shared_ptr<RenderPipeline>> RenderPipeline::Plain() {
+    {
+        const std::lock_guard guard(lock_);
+        if (plain_ != nullptr) return plain_;
+    }
+    NIGHTCAP_TRY(made, Create(layout_.device, descriptor_, false));
+    const std::lock_guard guard(lock_);
+    if (plain_ == nullptr) plain_ = std::move(made);
+    return plain_;
 }
 
 bool RenderPipeline::Made(const RenderVariant& variant) {
@@ -668,12 +689,12 @@ Result<VkPipeline> RenderPipeline::Make(std::uint32_t key) const {
 }
 
 Result<std::unique_ptr<ComputePipeline>> ComputePipeline::Create(std::shared_ptr<Device> device,
-                                                                 std::shared_ptr<Function> function) {
+                                                                 std::shared_ptr<Function> function, bool uniform) {
     if (function == nullptr || function->stage() != air::Stage::kKernel) {
         return fail("a compute pipeline needs a kernel function");
     }
     std::unique_ptr<ComputePipeline> out(new ComputePipeline());
-    NIGHTCAP_TRY(compiled, function->Compile());
+    NIGHTCAP_TRY(compiled, function->Compile(uniform));
     out->module_ = compiled->module;
     if (const std::optional<AoSlots> ao = AoUpsampleSlots(*function, compiled->entry)) {
         out->ao_slots_ = std::array<std::uint32_t, 2>{ao->constants, ao->output};
@@ -685,6 +706,15 @@ Result<std::unique_ptr<ComputePipeline>> ComputePipeline::Create(std::shared_ptr
 }
 
 ComputePipeline::~ComputePipeline() { DestroyAll(*layout_.device, made_); }
+
+Result<std::shared_ptr<ComputePipeline>> ComputePipeline::Plain() {
+    const std::lock_guard guard(lock_);
+    if (plain_ == nullptr) {
+        NIGHTCAP_TRY(made, Create(layout_.device, function_, false));
+        plain_ = std::move(made);
+    }
+    return plain_;
+}
 
 Result<VkPipeline> ComputePipeline::Get(const std::array<std::uint32_t, 3>& threads_per_group) {
     const std::lock_guard guard(lock_);

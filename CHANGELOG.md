@@ -9,10 +9,14 @@ This file lists Nightcap Mac's releases.
 - **Sharp moving characters in a crowd:** with many characters on screen, SGSR 2, FSR 3.1 and TAA followed only the few
   nearest the camera, so zooming out could blur even your own. Yours now comes first, then the largest near you or the
   camera, up to 200 pieces or as many as your PC has time for.
+- **Navy and magenta blotches in some games:** games that posterize with a huge fog color, such as Nullscape, turned
+  grays navy and magenta and crushed soft lighting under Metal. Colors without fog now stay as the game made them.
 - **Lower input delay under a frame rate cap:** after a slow frame, every later frame waited longer before it was shown.
   The wait now goes away again.
 - **Roblox's downloads are kept on disk:** they went to `/tmp`, which often takes up memory and is emptied on a reboot.
   They're now in `~/.cache/nightcap/player`, and Clear Roblox cache clears them too.
+- **Less work for your graphics card:** the shaders that color each pixel now run about 50% faster, measured on an
+  RTX 4090. You'll notice it most when your graphics card is what holds your frame rate back.
 
 ## 0.2.7 - 2026-12-24
 

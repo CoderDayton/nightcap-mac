@@ -44,6 +44,8 @@ struct Argument {
     TextureShape shape = TextureShape::k2D;
     Scalar texel = Scalar::kFloat;
     std::uint32_t buffer_size = 0;
+    // A buffer the shader reads as a uniform buffer: see UniformLimits.
+    bool uniform = false;
     std::string type_name;
     std::string name;
 };
