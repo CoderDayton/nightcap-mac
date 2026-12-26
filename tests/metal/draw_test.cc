@@ -695,6 +695,22 @@ TEST_F(MetalDrawTest, KernelsWriteBuffersForEachThreadOfTheGrid) {
     EXPECT_EQ(written, (std::vector<std::uint32_t>{7, 8, 102, 103, 104, 105, 106, 107}));
 }
 
+TEST_F(MetalDrawTest, AHugeFogColorLeavesAnUnfoggedColorExact) {
+    auto kernel = ComputePipeline::Create(device_, Shader(kMixKernelShader, Stage::kKernel));
+    ASSERT_TRUE(kernel) << kernel.error().message;
+    const std::shared_ptr<ComputePipeline> pipeline(std::move(*kernel));
+    const auto out = Holding<float>({0.0F});
+    const auto in = Holding<float>({2.0e7F, 0.3F, 1.0F});
+    auto buffer = NewBuffer();
+    ASSERT_TRUE(out && in && buffer);
+    buffer->SetBuffer(Stage::kKernel, 0, out, 0);
+    buffer->SetBuffer(Stage::kKernel, 1, in, 0);
+    const Result<void> dispatched = buffer->Dispatch(pipeline, {1, 1, 1}, {1, 1, 1});
+    ASSERT_TRUE(dispatched) << dispatched.error().message;
+    Run(*buffer);
+    EXPECT_EQ(*static_cast<const float*>(out->contents()), 0.3F);
+}
+
 TEST_F(MetalDrawTest, KernelsWriteTexturesTheyMayWrite) {
     constexpr std::uint64_t kR32Uint = 53;
     auto kernel = ComputePipeline::Create(device_, Shader(kTextureKernelShader, Stage::kKernel));
