@@ -481,6 +481,19 @@ int probe_first_responder_outlives_window(void) {
     [view release];
     return g_focusable_freed == 2;
 }
+int probe_views_outlive_window(void) {
+    NSWindow* window = [[NSWindow alloc] initWithContentRect:(NSRect){{0, 0}, {50, 50}} styleMask:0 backing:2 defer:NO];
+    NSView* content = [[NSView alloc] initWithFrame:(NSRect){{0, 0}, {50, 50}}];
+    NSView* child = [[NSView alloc] initWithFrame:(NSRect){{0, 0}, {10, 10}}];
+    [content addSubview:child];
+    [window setContentView:content];
+    if ([content window] != window || [child window] != window) return -1;
+    [window release];
+    const int cleared = [content window] == nil && [child window] == nil;
+    [content release];
+    [child release];
+    return cleared;
+}
 
 static int g_window_changes, g_window_matches;
 

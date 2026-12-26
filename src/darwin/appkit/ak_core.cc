@@ -1830,9 +1830,16 @@ std::int64_t window_at_point(Class, Sel, Point p, std::int64_t) {
     }
     return 0;
 }
+// The client may keep the views; overlays and layers look up their window on every pump.
+void forget_window(Id view) {
+    S(view).window = nullptr;
+    views_changed();
+    for (Id sub : S(view).subviews) forget_window(sub);
+}
 void window_dealloc(Id self, Sel) {
     close_window(self);
     set_first_responder(self, nullptr);
+    if (Id content = S(self).content_view) forget_window(content);
     ak_dealloc(self, nullptr);
 }
 
