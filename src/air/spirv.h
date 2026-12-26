@@ -43,6 +43,8 @@ public:
     Id Pointer(spv::StorageClass storage, Id type);
     // An array of 32-bit words `count` long, or a buffer's runtime array when 0.
     Id WordArray(std::uint32_t count);
+    // A uniform block's array of `count` rows of four words.
+    Id RowArray(std::uint32_t count);
 
     Id Constant(Id type, spv::Op op, std::span<const std::uint32_t> operands);
     Id Constant(Id type, spv::Op op, Words operands = {}) {

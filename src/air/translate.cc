@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "translator.h"
+#include "uniform_blocks.h"
 
 namespace nightcap::air {
 namespace {
@@ -246,6 +247,18 @@ void Translator::DeclareArgument(const Argument& argument, LLVMValueRef paramete
         return builtin(spv::BuiltIn::LocalInvocationId, spirv_.Vector(spirv_.Uint(), 3));
     case Kind::kThreadIndexInThreadgroup: return builtin(spv::BuiltIn::LocalInvocationIndex, spirv_.Uint());
     case Kind::kBuffer: {
+        if (argument.uniform) {
+            Id& block = uniform_blocks_[argument.buffer_size];
+            if (block == 0) {
+                block = spirv_.Type(spv::Op::OpTypeStruct, {spirv_.RowArray(argument.buffer_size / 16)});
+                spirv_.Decorate(block, spv::Decoration::Block);
+                spirv_.MemberDecorate(block, 0, spv::Decoration::Offset, {0});
+            }
+            const Id variable = DeclareVariable(spv::StorageClass::Uniform, block);
+            bind(variable, SlotKind::kBuffer);
+            regions_[parameter] = {variable, spv::StorageClass::Uniform, 0};
+            return;
+        }
         if (buffer_block_ == 0) {
             buffer_block_ = spirv_.Type(spv::Op::OpTypeStruct, {spirv_.WordArray(0)});
             spirv_.Decorate(buffer_block_, spv::Decoration::Block);
@@ -567,9 +580,10 @@ void Translator::EmitReturn(LLVMValueRef instruction) {
     spirv_.Emit(spv::Op::OpReturn);
 }
 
-Result<Shader> Translate(std::span<const std::byte> bitcode, std::string_view name) {
+Result<Shader> Translate(std::span<const std::byte> bitcode, std::string_view name, const UniformLimits& limits) {
     NIGHTCAP_TRY(module, Module::Parse(bitcode));
     NIGHTCAP_TRY(entry, module.FindEntry(name));
+    if (limits.most_blocks != 0) ChooseUniformBlocks(entry, limits);
     Shader shader;
     NIGHTCAP_TRY(spirv, Translator(module, entry).Run());
     shader.entry = std::move(entry.reflection);

@@ -64,6 +64,7 @@ struct DescriptorCache::Pools {
         }
         constexpr VkDescriptorPoolSize kSizes[] = {
             {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1024},
+            {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1024},
             {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 2048},
             {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 64},
             {VK_DESCRIPTOR_TYPE_SAMPLER, 1024}};
@@ -470,8 +471,10 @@ Result<VkDescriptorSet> WriteSet(const ShaderResources& resources, std::uint32_t
         write.descriptorCount = 1;
         if (slot.kind == air::SlotKind::kBuffer) {
             const std::shared_ptr<Buffer>& buffer = bound.buffers[slot.index].buffer;
-            write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-            buffers[n] = {buffer->handle(), 0, VK_WHOLE_SIZE};
+            const bool uniform = slot.uniform_bytes != 0;
+            write.descriptorType =
+                uniform ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            buffers[n] = {buffer->handle(), 0, uniform ? slot.uniform_bytes : VK_WHOLE_SIZE};
             write.pBufferInfo = &buffers[n];
             holds.push_back(buffer);
         } else if (slot.kind == air::SlotKind::kTexture) {
@@ -495,9 +498,52 @@ Result<VkDescriptorSet> WriteSet(const ShaderResources& resources, std::uint32_t
 
 }
 
-Result<void> BindSets(const ShaderResources& resources, std::uint32_t kinds) {
+bool UniformsFit(const ShaderLayout& layout, const Bindings& bindings) {
+    return std::ranges::all_of(layout.uniforms, [&](std::uint32_t member) {
+        const ShaderLayout::Slot& slot = layout.slots[member];
+        const StageBindings::BufferBinding& bound = bindings[static_cast<std::size_t>(slot.stage)].buffers[slot.index];
+        if (bound.buffer == nullptr) return true;
+        const std::uint64_t length = bound.buffer->length();
+        return bound.offset % layout.device->capabilities().uniform_alignment == 0 && bound.offset <= 0xFFFFFFFFU &&
+               bound.offset <= length && length - bound.offset >= slot.uniform_bytes;
+    });
+}
+
+Result<void> BindSets(const ShaderResources& resources, std::uint32_t kinds, bool moved) {
     const ShaderLayout& layout = *resources.layout;
     BoundSets* given = BoundFor(resources);
+    constexpr std::uint32_t kBuffers = air::DescriptorSet(air::SlotKind::kBuffer);
+    const auto uniform_count = static_cast<std::uint32_t>(layout.uniforms.size());
+    std::array<std::uint32_t, kMostUniformBlocks> uniforms{};
+    for (std::uint32_t i = 0; i < uniform_count; ++i) {
+        const ShaderLayout::Slot& slot = layout.slots[layout.uniforms[i]];
+        uniforms[i] = static_cast<std::uint32_t>(
+            (*resources.bindings)[static_cast<std::size_t>(slot.stage)].buffers[slot.index].offset);
+    }
+    const auto bind = [&](std::uint32_t set, VkDescriptorSet to) {
+        const bool offsets = set == kBuffers && uniform_count != 0;
+        if (given != nullptr && given->sets[set] == to && (!offsets || given->uniforms == uniforms)) {
+            if (resources.counts != nullptr) ++resources.counts->set_skipped;
+            return;
+        }
+        vkCmdBindDescriptorSets(resources.commands, resources.bind_point, layout.layout, set, 1, &to,
+                                offsets ? uniform_count : 0, offsets ? uniforms.data() : nullptr);
+        if (given != nullptr) {
+            given->sets[set] = to;
+            if (offsets) given->uniforms = uniforms;
+        }
+        if (resources.counts != nullptr) {
+            ++resources.counts->set_binds;
+            if (set == kBuffers) ++resources.counts->buffer_set_binds;
+        }
+    };
+    if (moved && uniform_count != 0 && (kinds & (1U << kBuffers)) == 0) {
+        if (given != nullptr && given->sets[kBuffers] != VK_NULL_HANDLE) {
+            bind(kBuffers, given->sets[kBuffers]);
+        } else {
+            kinds |= 1U << kBuffers;
+        }
+    }
     thread_local std::vector<std::uint64_t> contents;
     for (std::uint32_t set = 0; set < layout.sets.size(); ++set) {
         const std::vector<std::uint32_t>& members = layout.by_set[set];
@@ -506,7 +552,8 @@ Result<void> BindSets(const ShaderResources& resources, std::uint32_t kinds) {
         for (const std::uint32_t member : members) {
             const ShaderLayout::Slot& slot = layout.slots[member];
             const StageBindings& bound = (*resources.bindings)[static_cast<std::size_t>(slot.stage)];
-            VkDescriptorType type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            VkDescriptorType type =
+                slot.uniform_bytes != 0 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
             if (slot.kind == air::SlotKind::kBuffer) {
                 const std::shared_ptr<Buffer>& buffer = bound.buffers[slot.index].buffer;
                 if (buffer == nullptr) return std::unexpected(Unbound("buffer", slot));
@@ -530,7 +577,7 @@ Result<void> BindSets(const ShaderResources& resources, std::uint32_t kinds) {
             contents.push_back((std::uint64_t{slot.binding} << 32) | static_cast<std::uint32_t>(type));
         }
         if (given != nullptr && given->sets[set] != VK_NULL_HANDLE && given->contents[set] == contents) {
-            if (resources.counts != nullptr) ++resources.counts->set_skipped;
+            bind(set, given->sets[set]);
             continue;
         }
         VkDescriptorSet allocated =
@@ -541,17 +588,7 @@ Result<void> BindSets(const ShaderResources& resources, std::uint32_t kinds) {
             if (resources.counts != nullptr) ++resources.counts->set_writes;
         }
         if (given != nullptr) given->contents[set].swap(contents);
-        if (given != nullptr && set < given->sets.size() && given->sets[set] == allocated) {
-            if (resources.counts != nullptr) ++resources.counts->set_skipped;
-            continue;
-        }
-        vkCmdBindDescriptorSets(resources.commands, resources.bind_point, layout.layout, set, 1, &allocated, 0,
-                                nullptr);
-        if (given != nullptr && set < given->sets.size()) given->sets[set] = allocated;
-        if (resources.counts != nullptr) {
-            ++resources.counts->set_binds;
-            if (set == air::DescriptorSet(air::SlotKind::kBuffer)) ++resources.counts->buffer_set_binds;
-        }
+        bind(set, allocated);
     }
     return {};
 }
@@ -562,6 +599,7 @@ Result<void> PushBufferOffsets(const ShaderResources& resources) {
     std::array<std::uint32_t, 2 * air::kMostBuffersPerStage> offsets{};
     for (const std::uint32_t member : layout.by_set[air::DescriptorSet(air::SlotKind::kBuffer)]) {
         const ShaderLayout::Slot& slot = layout.slots[member];
+        if (slot.uniform_bytes != 0) continue;
         const std::uint64_t offset =
             (*resources.bindings)[static_cast<std::size_t>(slot.stage)].buffers[slot.index].offset;
         if (offset % 4 != 0 || offset > 0xFFFFFFFFU) return std::unexpected(Unbound("buffer", slot));

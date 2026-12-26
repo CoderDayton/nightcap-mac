@@ -5,25 +5,44 @@
 
 #include "nightcap/perf/trace.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <utility>
 
 namespace nightcap::metal {
+namespace {
+
+// A pipeline's two stages share the device's count. Fragment shaders run most, so they get more of it.
+air::UniformLimits LimitsFor(const DeviceCapabilities& capabilities, air::Stage stage) {
+    const std::uint32_t all = std::min(capabilities.uniform_blocks, kMostUniformBlocks);
+    const std::uint32_t fragment = all * 5 / 8;
+    const std::uint32_t share = stage == air::Stage::kFragment ? fragment
+                                : stage == air::Stage::kVertex ? all - fragment
+                                                               : all;
+    return {share, capabilities.uniform_bytes};
+}
+
+}  // namespace
 
 Function::~Function() {
-    if (compiled_ && *compiled_ && (*compiled_)->module != VK_NULL_HANDLE) {
-        vkDestroyShaderModule(device_->vulkan().device(), (*compiled_)->module, nullptr);
+    for (const std::optional<Result<Compiled>>& compiled : compiled_) {
+        if (compiled && *compiled && (*compiled)->module != VK_NULL_HANDLE) {
+            vkDestroyShaderModule(device_->vulkan().device(), (*compiled)->module, nullptr);
+        }
     }
 }
 
-Result<const Function::Compiled*> Function::Compile() {
+Result<const Function::Compiled*> Function::Compile(bool uniform) {
     const std::lock_guard guard(lock_);
-    if (!compiled_) {
+    std::optional<Result<Compiled>>& kept = compiled_[uniform ? 1 : 0];
+    if (!kept) {
         const perf::TraceScope zone(perf::ActiveProfileTrace(), "translate shader", "pipeline");
         const auto started = std::chrono::steady_clock::now();
-        compiled_ = [&]() -> Result<Compiled> {
-            NIGHTCAP_TRY(shader, air::Translate(source_.bitcode, source_.name));
+        kept = [&]() -> Result<Compiled> {
+            const air::UniformLimits limits =
+                uniform ? LimitsFor(device_->capabilities(), source_.stage) : air::UniformLimits{};
+            NIGHTCAP_TRY(shader, air::Translate(source_.bitcode, source_.name, limits));
             Compiled compiled;
             VkShaderModuleCreateInfo info{};
             info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
@@ -42,8 +61,8 @@ Result<const Function::Compiled*> Function::Compile() {
             std::fprintf(stderr, "  [metal] shader %s translated in %.1f ms\n", source_.name.c_str(), took.count());
         }
     }
-    if (!*compiled_) return std::unexpected(compiled_->error());
-    return &**compiled_;
+    if (!*kept) return std::unexpected(kept->error());
+    return &**kept;
 }
 
 Result<std::shared_ptr<Library>> Library::Create(std::shared_ptr<Device> device, std::span<const std::byte> data) {

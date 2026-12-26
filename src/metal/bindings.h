@@ -152,6 +152,7 @@ struct BoundSets {
     VkPipelineLayout layout = VK_NULL_HANDLE;
     std::array<VkDescriptorSet, 3> sets{};
     std::array<std::vector<std::uint64_t>, 3> contents;
+    std::array<std::uint32_t, kMostUniformBlocks> uniforms{};
 };
 
 // The textures a pass or dispatch reads, each once, in the order first read.
@@ -201,8 +202,11 @@ struct ShaderResources {
     std::array<float, 2> texture_scale{1.0F, 1.0F};
 };
 
-// `kinds` has a bit per air::SlotKind. Fails for a slot the shaders read unbound.
-Result<void> BindSets(const ShaderResources& resources, std::uint32_t kinds);
+// Whether Vulkan can bind every uniform buffer of `layout` where Metal's offsets put it. True when one is unbound.
+bool UniformsFit(const ShaderLayout& layout, const Bindings& bindings);
+// `kinds` has a bit per air::SlotKind; `moved` says uniform buffers' offsets changed. Fails for a slot the
+// shaders read unbound.
+Result<void> BindSets(const ShaderResources& resources, std::uint32_t kinds, bool moved);
 // Fails for an offset a shader cannot address: not a multiple of 4, or 4 GiB on.
 Result<void> PushBufferOffsets(const ShaderResources& resources);
 

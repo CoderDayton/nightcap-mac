@@ -39,6 +39,7 @@ TEST(AirTranslate, EveryShaderOfTheClientsPackBecomesValidSpirv) {
     if (libraries.empty()) GTEST_SKIP() << "configure with -DNIGHTCAP_SHADER_PACK=<shaders_metal_osx.pack>";
     std::map<std::string, std::pair<int, std::size_t>> problems;
     std::size_t words = 0;
+    std::size_t uniform_blocks = 0;
     for (std::size_t i = 0; i < libraries.size(); ++i) {
         const auto functions = ReadMetallib(libraries[i]);
         ASSERT_TRUE(functions) << i;
@@ -46,6 +47,17 @@ TEST(AirTranslate, EveryShaderOfTheClientsPackBecomesValidSpirv) {
         EXPECT_FALSE(Translate(function.bitcode, "nightcap_absent")) << i;
         const auto shader = Translate(function.bitcode, function.name);
         std::string problem = shader ? Validate(shader->spirv) : shader.error().message;
+        if (problem.empty()) {
+            const auto uniform = Translate(function.bitcode, function.name, {.most_blocks = 8, .most_bytes = 65536});
+            problem = uniform ? Validate(uniform->spirv) : uniform.error().message;
+            if (!problem.empty()) problem.insert(0, "with uniform blocks: ");
+            for (const Argument& argument : uniform ? uniform->entry.arguments : std::vector<Argument>{}) {
+                uniform_blocks += argument.uniform ? 1 : 0;
+                // Arrays, whose size is given as one element's.
+                const bool array = argument.type_name == "boneBuffer" || argument.type_name == "InstanceGlob";
+                EXPECT_FALSE(argument.uniform && array) << i;
+            }
+        }
         if (shader) {
             words += shader->spirv.size();
             EXPECT_EQ(shader->entry.stage, function.stage) << i;
@@ -61,6 +73,7 @@ TEST(AirTranslate, EveryShaderOfTheClientsPackBecomesValidSpirv) {
     for (const auto& [problem, where] : problems) {
         ADD_FAILURE() << where.first << " shaders, first #" << where.second << ": " << problem;
     }
+    EXPECT_GT(uniform_blocks, libraries.size());
     RecordProperty("spirv_words", static_cast<int>(words));
 }
 

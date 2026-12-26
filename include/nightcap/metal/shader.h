@@ -6,6 +6,7 @@
 
 #include <vulkan/vulkan.h>
 
+#include <array>
 #include <cstddef>
 #include <memory>
 #include <mutex>
@@ -24,6 +25,9 @@ namespace nightcap::metal {
 // FNV-1a of a function's bitcode, as ReadMetallib gives it.
 std::uint64_t BitcodeFingerprint(std::span<const std::byte> bitcode);
 
+// Uniform blocks one pipeline binds, whatever more the device allows.
+inline constexpr std::uint32_t kMostUniformBlocks = 16;
+
 class Function final {
 public:
     struct Compiled {
@@ -41,8 +45,8 @@ public:
     std::uint64_t Fingerprint() const;
     // Translated to SPIR-V on first use, from any thread. The result is kept,
     // a failure included: the client makes thousands of functions and uses
-    // few.
-    Result<const Compiled*> Compile();
+    // few. `uniform` reads the settings it can as uniform buffers.
+    Result<const Compiled*> Compile(bool uniform = true);
 
 private:
     friend class Library;
@@ -52,7 +56,8 @@ private:
     std::shared_ptr<const std::vector<std::byte>> data_;
     air::LibraryFunction source_;
     std::mutex lock_;
-    std::optional<Result<Compiled>> compiled_;
+    // By `uniform`.
+    std::array<std::optional<Result<Compiled>>, 2> compiled_;
 };
 
 class Library final {

@@ -23,6 +23,13 @@ using graphics::VulkanFail;
 
 constexpr std::uint32_t kAllSets = 7;
 
+// What a moved buffer has bound again: a uniform buffer's set, or the offsets pushed.
+std::uint32_t OffsetBit(const RenderState& render, air::Stage stage, std::uint64_t slot) {
+    const bool uniform = render.pipeline != nullptr &&
+                         render.pipeline->layout().uniform_slots[static_cast<std::size_t>(stage)].test(slot);
+    return uniform ? kDirtyUniforms : kDirtyOffsets;
+}
+
 std::uint32_t SetBit(air::SlotKind kind) { return kDirtySets << static_cast<std::uint32_t>(kind); }
 
 bool PipelineReads(const RenderState& render, air::Stage stage, air::SlotKind kind, std::uint64_t slot) {
@@ -148,7 +155,7 @@ void CommandBuffer::SetBuffer(air::Stage stage, std::uint64_t slot, const std::s
         return;
     }
     binding.offset = offset;
-    if (reads) render.dirty |= kDirtyOffsets;
+    if (reads) render.dirty |= OffsetBit(render, stage, slot);
     if (PipelineFetches(render, stage, slot)) render.dirty |= kDirtyVertexBuffers;
 }
 
@@ -163,7 +170,7 @@ void CommandBuffer::SetBufferOffset(air::Stage stage, std::uint64_t slot, std::u
     if (bound == offset) return;
     bound = offset;
     RenderState& render = state_->render;
-    if (PipelineReads(render, stage, air::SlotKind::kBuffer, slot)) render.dirty |= kDirtyOffsets;
+    if (PipelineReads(render, stage, air::SlotKind::kBuffer, slot)) render.dirty |= OffsetBit(render, stage, slot);
     if (PipelineFetches(render, stage, slot)) render.dirty |= kDirtyVertexBuffers;
 }
 
@@ -248,7 +255,7 @@ void CommandBuffer::SetRenderPipeline(const std::shared_ptr<RenderPipeline>& pip
     render.pipeline = pipeline;
     render.made = VK_NULL_HANDLE;
     // Another pipeline has another layout, which unbinds what the last bound.
-    render.dirty |= kAllSets * kDirtySets | kDirtyOffsets | kDirtyVertexBuffers;
+    render.dirty |= kAllSets * kDirtySets | kDirtyOffsets | kDirtyUniforms | kDirtyVertexBuffers;
 }
 
 void CommandBuffer::SetDepthStencil(std::shared_ptr<const DepthStencil> state) {
@@ -405,6 +412,11 @@ Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive, bool aga
     if (render.pipeline == nullptr) return fail("a draw needs a render pipeline");
     if (pass.color_count == 0 && !again) ++state.counts.depth_draws;
     if (primitive > Primitive::kTriangleStrip) return fail("a draw names a primitive Metal does not have");
+    if ((render.dirty & (kDirtyUniforms | SetBit(air::SlotKind::kBuffer))) != 0 &&
+        !UniformsFit(render.pipeline->layout(), *state.bindings)) {
+        NIGHTCAP_TRY(plain, render.pipeline->Plain());
+        SetRenderPipeline(plain);
+    }
     const RenderVariant variant{primitive, render.wireframe, render.depth_clamp};
     const RenderVariant& last = render.made_variant;
     if (render.made == VK_NULL_HANDLE || last.primitive != variant.primitive || last.wireframe != variant.wireframe ||
@@ -521,7 +533,8 @@ Result<VkCommandBuffer> CommandBuffer::PrepareDraw(Primitive primitive, bool aga
         render.dirty |= kDirtyOffsets;
     }
     const std::uint64_t buffer_binds = counts.buffer_set_binds;
-    NIGHTCAP_TRY_VOID(BindSets(resources, (render.dirty / kDirtySets) & kAllSets));
+    NIGHTCAP_TRY_VOID(
+        BindSets(resources, (render.dirty / kDirtySets) & kAllSets, (render.dirty & kDirtyUniforms) != 0));
     if ((render.dirty & kDirtyOffsets) != 0) {
         const std::uint64_t pushes = counts.pushes;
         NIGHTCAP_TRY_VOID(PushBufferOffsets(resources));
@@ -721,6 +734,10 @@ Result<void> CommandBuffer::Dispatch(std::shared_ptr<ComputePipeline> pipeline,
                    });
         return {};
     }
+    if (state.bindings != nullptr && !UniformsFit(pipeline->layout(), *state.bindings)) {
+        NIGHTCAP_TRY(plain, pipeline->Plain());
+        pipeline = plain;
+    }
     NIGHTCAP_TRY(made, pipeline->Get(threads_per_group));
     const State::Held held = state.HoldDrawables();
     if (!held.live) return fail(kDrawableGone);
@@ -762,7 +779,7 @@ Result<void> CommandBuffer::Dispatch(std::shared_ptr<ComputePipeline> pipeline,
         .textures = &textures,
         .counts = &state.counts,
         .copies = &state.copies};
-    NIGHTCAP_TRY_VOID(BindSets(resources, kAllSets));
+    NIGHTCAP_TRY_VOID(BindSets(resources, kAllSets, false));
     NIGHTCAP_TRY_VOID(PushBufferOffsets(resources));
     std::string traced;
     if (state.trace.on()) {
