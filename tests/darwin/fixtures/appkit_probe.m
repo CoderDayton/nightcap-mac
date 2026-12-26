@@ -145,6 +145,7 @@ static int g_down, g_key, g_scroll, g_resize, g_moved_dx, g_precise_scrolls, g_e
 static id g_tracking;
 static id g_rect_cursor;
 static double g_x, g_y, g_moved_x, g_moved_y;
+static NSPoint g_entered_at;
 static id g_window;
 static int g_view_moves, g_tracker_moves;
 
@@ -179,6 +180,7 @@ static int g_view_moves, g_tracker_moves;
 }
 - (void)mouseEntered:(id)event {
     if ([event trackingArea] == g_tracking) g_entered++;
+    g_entered_at = [event locationInWindow];
 }
 - (void)mouseExited:(id)event {
     if ([event trackingArea] == g_tracking) g_exited++;
@@ -268,6 +270,8 @@ int probe_untrack(void) {
     return 0;
 }
 int probe_crossings(void) { return g_entered * 10 + g_exited; }
+int probe_entered_x(void) { return (int)g_entered_at.x; }
+int probe_entered_y(void) { return (int)g_entered_at.y; }
 int probe_tracking_updates(void) { return g_tracking_updates; }
 int probe_cursor_rect(void) {
     [[NSCursor arrowCursor] set];

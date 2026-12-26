@@ -811,6 +811,26 @@ TEST_F(DarwinAppKitPopups, AFloatingDockPanelFollowsThePointerUntilTheButtonIsRe
     send(window_, appkit::EventKind::kMouseDragged);
     expect_moved(30, -10);
 }
+TEST_F(DarwinAppKitPopups, LeavingAMenuEntersTheWindowWhereThePointerIs) {
+    call("_probe_track");
+    const int menu = call("_probe_open_menu");
+    send(menu, appkit::EventKind::kMouseEntered);
+    appkit::RawEvent moved;
+    moved.kind = appkit::EventKind::kMouseMoved;
+    moved.window = menu;
+    moved.x = 30, moved.y = 5;
+    backend()->inject(moved);
+    call("_probe_pump");
+
+    backend()->move_mouse(call("_probe_content_left") + 120, call("_probe_content_top") + 60);
+    send(menu, appkit::EventKind::kMouseExited);
+    send(window_, appkit::EventKind::kMouseEntered);
+    const int crossings = call("_probe_crossings");
+    call("_probe_untrack");
+    EXPECT_EQ(crossings, 10);
+    EXPECT_EQ(call("_probe_entered_x"), 120);
+    EXPECT_EQ(call("_probe_entered_y"), call("_probe_content_height") - 60);
+}
 TEST_F(DarwinAppKit, PlayerWindowsNeverOpenAsPopups) {
     const auto spec = backend()->opened(call("_probe_open_menu"));
     call("_probe_close_popups");

@@ -319,6 +319,19 @@ bool follow_window_drag(std::int64_t type) {
     return false;
 }
 
+Point window_mouse_location(Id window, Sel) {
+    const Point screen = mouse_location_class(nullptr, nullptr);
+    const Rect& f = S(window).frame;
+    return Point{screen.x - f.origin.x, screen.y - f.origin.y};
+}
+
+// A crossing brings no position, and the last one counts from the window the pointer left.
+void place_pointer_in(Id window) {
+    if (window == nullptr || !host_displays() || !mouse_associated()) return;
+    const Point at = window_mouse_location(window, nullptr);
+    g_pointer.x = at.x, g_pointer.y = content_height(window) - at.y;
+}
+
 void deliver_crossing(Id window, bool entered) {
     if (window == nullptr || S(window).content_view == nullptr) return;
     g_client_inside = entered;
@@ -466,6 +479,7 @@ void convert_raw(const appkit::RawEvent& raw, Id app) {
         const bool entered = raw.kind == EventKind::kMouseEntered;
         g_pointer_inside = entered;
         if (!entered && !mouse_associated()) return;
+        if (entered) place_pointer_in(window);
         if (g_client_inside != entered) deliver_crossing(window, entered);
         return;
     }
@@ -539,12 +553,6 @@ void convert_raw(const appkit::RawEvent& raw, Id app) {
     }
     if (!drag_takes(drag_input(type, raw.key, Point{x, h - y}), window, event)) msg<void>(app, "sendEvent:", event);
     objc::release(event);
-}
-
-Point window_mouse_location(Id window, Sel) {
-    const Point screen = mouse_location_class(nullptr, nullptr);
-    const Rect& f = S(window).frame;
-    return Point{screen.x - f.origin.x, screen.y - f.origin.y};
 }
 
 Id event_add_monitor(Class, Sel, std::uint64_t mask, const void* handler) {
