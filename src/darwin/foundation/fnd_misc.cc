@@ -389,7 +389,7 @@ std::string defaults_file() {
     return std::string(home) + "/Library/Preferences/" + name + ".plist";
 }
 
-Id new_mutable_dictionary() { return objc::retain(msg(cmsg(g_classes.mutable_dictionary, "alloc"), "init")); }
+Id new_mutable_dictionary() { return msg(cmsg(g_classes.mutable_dictionary, "alloc"), "init"); }
 
 // Null when there is none, or it can't be read.
 Id saved_defaults() {
