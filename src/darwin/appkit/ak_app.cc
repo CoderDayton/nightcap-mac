@@ -276,6 +276,11 @@ void cross_view(Id view, Id window, bool entered) {
         Id owner = link_prop(area, "owner");
         const char* selector = entered ? "mouseEntered:" : "mouseExited:";
         if (owner == nullptr || !responds(owner, selector)) continue;
+        perf::TraceScope trace(perf::ActiveProfileTrace(), entered ? "tell view enter" : "tell view leave", "pointer");
+        trace.Arg("window", S(window).backend_id);
+        trace.Arg("view", static_cast<std::int64_t>(reinterpret_cast<std::uintptr_t>(view)));
+        trace.Arg("x", static_cast<std::int64_t>(g_pointer.x));
+        trace.Arg("y", static_cast<std::int64_t>(g_pointer.y));
         Id event =
             make_event(entered ? kEntered : kExited, window, Point{g_pointer.x, content_height(window) - g_pointer.y});
         set_object_prop(event, "trackingArea", area);
@@ -406,6 +411,20 @@ private:
 };
 PreciseScroll g_scroll;
 
+// The event's name in a --profile trace, or null for one the trace leaves out.
+const char* pointer_trace_name(appkit::EventKind kind) {
+    using appkit::EventKind;
+    switch (kind) {
+    case EventKind::kMouseDown: return "mouse down";
+    case EventKind::kMouseUp: return "mouse up";
+    case EventKind::kMouseMoved: return "mouse move";
+    case EventKind::kMouseDragged: return "mouse drag";
+    case EventKind::kMouseEntered: return "pointer enter";
+    case EventKind::kMouseExited: return "pointer leave";
+    default: return nullptr;
+    }
+}
+
 void convert_raw(const appkit::RawEvent& raw, Id app) {
     using appkit::EventKind;
     if (raw.kind >= EventKind::kMouseDown && raw.kind <= EventKind::kFlagsChanged)
@@ -416,9 +435,8 @@ void convert_raw(const appkit::RawEvent& raw, Id app) {
                      static_cast<int>(raw.kind), raw.button, raw.key, raw.modifiers, raw.relative ? 1 : 0, raw.x, raw.y,
                      raw.window);
     }
-    const bool click = raw.kind == EventKind::kMouseDown || raw.kind == EventKind::kMouseUp;
-    perf::TraceScope trace(click ? perf::ActiveProfileTrace() : nullptr,
-                           raw.kind == EventKind::kMouseDown ? "mouse down" : "mouse up", "click");
+    const char* traced = pointer_trace_name(raw.kind);
+    perf::TraceScope trace(traced != nullptr ? perf::ActiveProfileTrace() : nullptr, traced, "pointer");
     trace.Arg("window", raw.window);
     trace.Arg("button", raw.button);
     trace.Arg("x", static_cast<std::int64_t>(raw.x));
