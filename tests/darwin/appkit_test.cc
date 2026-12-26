@@ -811,6 +811,13 @@ TEST_F(DarwinAppKitPopups, FullScreenIsAnnouncedOnceItHappened) {
     send(window, appkit::EventKind::kWindowWindowed);
     EXPECT_EQ(call("_probe_full_screen_notes"), 11);
 }
+TEST_F(DarwinAppKitPopups, AWindowsSizeLimitsReachTheWindowSystem) {
+    const auto open = probe<int (*)(int)>(linker_, "_probe_open_limited_window");
+    EXPECT_EQ(backend()->looks(open(1)).limits, (appkit::SizeLimits{80, 60, 80, 60}));
+    EXPECT_EQ(backend()->looks(open(0)).limits, (appkit::SizeLimits{80, 60, 0, 0}));
+    use_host_displays(false);
+    EXPECT_EQ(backend()->looks(open(1)).limits, appkit::SizeLimits{});
+}
 TEST_F(DarwinAppKitPopups, MenusOutliveTheWindowTheyOpenedOver) {
     const int menu = call("_probe_open_menu");
     call("_probe_close_main_window");

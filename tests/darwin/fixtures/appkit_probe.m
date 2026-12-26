@@ -927,6 +927,8 @@ int probe_window_state(void) {
 
 @interface NSWindow (StyleMask)
 - (void)setStyleMask:(NSUInteger)mask;
+- (void)setContentMinSize:(NSSize)size;
+- (void)setContentMaxSize:(NSSize)size;
 - (NSUInteger)styleMask;
 - (void)toggleFullScreen:(id)sender;
 - (NSRect)contentRectForFrameRect:(NSRect)frame;
@@ -2457,6 +2459,13 @@ int probe_watch_full_screen(void) {
     return (int)[window windowNumber];
 }
 int probe_full_screen_notes(void) { return g_full_screen_notes; }
+// As Qt does for a dialog of one size, then for one with only a smallest size.
+int probe_open_limited_window(int fixed) {
+    id window = [[NSWindow alloc] initWithContentRect:(NSRect){{0, 0}, {80, 60}} styleMask:15 backing:2 defer:NO];
+    [window setContentMinSize:(NSSize){80, 60}];
+    [window setContentMaxSize:fixed ? (NSSize){80, 60} : (NSSize){16777215, 16777215}];
+    return (int)[window windowNumber];
+}
 extern id NSColorPanelColorDidChangeNotification;
 extern id NSWindowWillCloseNotification;
 

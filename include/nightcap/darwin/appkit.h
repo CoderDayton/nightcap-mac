@@ -106,6 +106,12 @@ struct WindowSpec {
     bool tooltip = false;
 };
 
+// The smallest and largest content the user can resize a window to. 0 is no limit.
+struct SizeLimits {
+    int min_width = 0, min_height = 0, max_width = 0, max_height = 0;
+    bool operator==(const SizeLimits&) const = default;
+};
+
 struct FileType {
     std::string name;
     // Without dots; empty allows every file.
@@ -135,6 +141,7 @@ public:
     virtual void set_title(int window, const std::string& title) = 0;
     virtual void set_frame(int window, int x, int y, int width, int height) = 0;
     virtual void get_frame(int window, int& x, int& y, int& width, int& height) = 0;
+    virtual void set_size_limits(int, const SizeLimits&) {}
     virtual void show(int window, bool visible) = 0;
     virtual void raise(int window) = 0;
     virtual void minimize(int window) = 0;
@@ -235,6 +242,7 @@ public:
     void set_title_bar(int, std::optional<std::uint32_t>) override;
     void set_shadow(int, bool) override;
     void set_opacity(int, double) override;
+    void set_size_limits(int, const SizeLimits&) override;
     double window_scale(int) override { return 1; }
     std::vector<Display> displays() override;
     void mouse_position(double& x, double& y) override;
@@ -302,6 +310,7 @@ public:
         std::optional<std::uint32_t> title_bar;
         bool shadow = false;
         double opacity = 1;
+        SizeLimits limits{};
     };
     Looks looks(int window) const;
 

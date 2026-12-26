@@ -1307,6 +1307,20 @@ void window_set_alpha(Id self, Sel cmd, double alpha) {
     appkit_backend().set_opacity(S(self).backend_id, alpha);
 }
 
+void update_size_limits(Id self) {
+    const State& s = S(self);
+    if (!host_displays() || s.backend_id == 0 || s.popup_of != nullptr) return;
+    // Qt's "no maximum" is 2^24 - 1, and AppKit's the largest double.
+    const auto limit = [](double size) { return size > 0 && size < 1e6 ? static_cast<int>(std::lround(size)) : 0; };
+    const Slot least = slot(self, "contentMinSize"), most = slot(self, "contentMaxSize");
+    appkit_backend().set_size_limits(s.backend_id,
+                                     {limit(least.v[0]), limit(least.v[1]), limit(most.v[0]), limit(most.v[1])});
+}
+void window_set_size_limit(Id self, Sel cmd, Size size) {
+    set_s(self, cmd, size);
+    update_size_limits(self);
+}
+
 void layout_content(Id self) {
     State& s = S(self);
     if (s.content_view == nullptr) return;
@@ -1534,6 +1548,7 @@ bool rehost(Id self, Id owner) {
     s.shadow = false;
     update_title_bar(self);
     if (const double alpha = number_prop(self, "alphaValue"); alpha != 1) appkit_backend().set_opacity(made, alpha);
+    update_size_limits(self);
     return true;
 }
 
@@ -2227,6 +2242,8 @@ void define_core() {
         // Ahead of define_props, whose plain setters then give way.
         .method("setBackgroundColor:", window_set_background)
         .method("setTitlebarAppearsTransparent:", window_set_clear_title_bar)
+        .method("setContentMinSize:", window_set_size_limit)
+        .method("setContentMaxSize:", window_set_size_limit)
         .method("setAlphaValue:", window_set_alpha);
     define_props(window, {{"level", 'i'},
                           {"acceptsMouseMovedEvents", 'b'},

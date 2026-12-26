@@ -234,6 +234,19 @@ public:
             SDL_GetWindowSize(w, &width, &height);
         }
     }
+    void set_size_limits(int window, const SizeLimits& limits) override {
+        SDL_Window* w = find(window);
+        if (w == nullptr) return;
+        SizeLimits now;
+        SDL_GetWindowMinimumSize(w, &now.min_width, &now.min_height);
+        SDL_GetWindowMaximumSize(w, &now.max_width, &now.max_height);
+        if (now == limits) return;
+        const nightcap::graphics::SurfaceCommits::Hold commits = nightcap::graphics::WindowSurfaceCommits().ForCommit();
+        // SDL refuses a maximum below the old minimum.
+        SDL_SetWindowMinimumSize(w, 0, 0);
+        SDL_SetWindowMaximumSize(w, limits.max_width, limits.max_height);
+        SDL_SetWindowMinimumSize(w, limits.min_width, limits.min_height);
+    }
     void show(int window, bool visible) override {
         perf::TraceScope trace(perf::ActiveProfileTrace(), visible ? "show window" : "hide window", "window");
         trace.Arg("window", window);

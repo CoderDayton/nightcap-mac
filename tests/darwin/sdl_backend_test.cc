@@ -162,6 +162,21 @@ TEST_F(StudioWindowsTest, EveryWindowKeepsItsOwnTitleAndSize) {
     ExpectLook(dialog, "Studio Settings", 200, 120);
 }
 
+TEST_F(StudioWindowsTest, AWindowKeepsWithinItsSizeLimits) {
+    const int dialog = Open("Dialog", 200, 120);
+    backend_->set_size_limits(dialog, {200, 120, 200, 120});
+    backend_->set_frame(dialog, 0, 0, 300, 90);
+    ExpectLook(dialog, "Dialog", 200, 120);
+    // Limits wholly above the old ones, then wholly below.
+    backend_->set_size_limits(dialog, {400, 300, 400, 300});
+    ExpectLook(dialog, "Dialog", 400, 300);
+    backend_->set_size_limits(dialog, {100, 80, 150, 90});
+    ExpectLook(dialog, "Dialog", 150, 90);
+    backend_->set_size_limits(dialog, {});
+    backend_->set_frame(dialog, 0, 0, 640, 480);
+    ExpectLook(dialog, "Dialog", 640, 480);
+}
+
 TEST_F(StudioWindowsTest, F11IsStudiosFullScreenShortcut) {
     const RawEvent key = Press(SDL_SCANCODE_F11);
     EXPECT_EQ(key.window, window_);
