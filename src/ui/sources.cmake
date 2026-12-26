@@ -4,6 +4,7 @@
 set(NIGHTCAP_UI_DIALOG_SOURCES
   app/arguments.cc
   app/arguments.h
+  app/color_picker.cc
   app/dialog_session.cc
   app/dialog_session.h
   app/dialog_state.cc

@@ -20,6 +20,7 @@ int main(int argc, char** argv) {
             "--progress-monitor]\n");
         return nightcap::ui::kExitFailed;
     }
+    if (arguments.mode == nightcap::ui::Mode::kColor) return nightcap::ui::RunColorPicker(argc, argv);
     if (arguments.is_dialog()) return nightcap::ui::RunDialog(arguments, argc, argv);
     return nightcap::ui::RunLauncher(arguments, argc, argv);
 }

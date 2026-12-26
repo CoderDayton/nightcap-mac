@@ -7,6 +7,8 @@
 
 #include <cstdlib>
 #include <filesystem>
+#include <stop_token>
+#include <thread>
 
 #include "nightcap/runtime/paths.h"
 #include "support/environment.h"
@@ -40,6 +42,11 @@ while True:
     elif packet[:1] == b"L":
         log.write("log:" + packet[1:].decode() + "\n")
     log.flush()
+    if packet[:1] == b"C" and "NIGHTCAP_TEST_DIALOG_COLOR" in os.environ:
+        reply = os.environ["NIGHTCAP_TEST_DIALOG_COLOR"]
+        if reply:
+            os.write(0, b"C" + reply.encode())
+        break
     if packet[:1] in (b"S", b"F"):
         if sys.argv[1] == "--alert":
             ready = select.select([0], [], [], 0.2)[0]
@@ -65,6 +72,7 @@ protected:
     void TearDown() override {
         ::unsetenv("NIGHTCAP_TEST_DIALOG_LOG");
         ::unsetenv("NIGHTCAP_TEST_DIALOG_EXIT");
+        ::unsetenv("NIGHTCAP_TEST_DIALOG_COLOR");
     }
 
     fs::path helper() const { return dir_.path() / "fake_dialog"; }
@@ -145,6 +153,24 @@ TEST_F(DialogTest, AlertsSendTheirPartsAndReadTheButtonFromTheExit) {
     EXPECT_FALSE(helper->Ask("Roblox", "x", {"OK"})) << "a button that was not offered";
     ::setenv("NIGHTCAP_TEST_DIALOG_EXIT", "1", 1);
     EXPECT_FALSE(helper->Ask("Roblox", "x", {"OK"}));
+}
+
+TEST_F(DialogTest, AColorPickerAnswersCancelsAndStops) {
+    const std::optional<DialogHelper> helper = DialogHelper::Find(environment_);
+    ASSERT_TRUE(helper);
+    std::stop_source stop;
+    ::setenv("NIGHTCAP_TEST_DIALOG_COLOR", "#0080ff", 1);
+    EXPECT_EQ(helper->PickColor("#ff3300", stop.get_token()), std::optional<std::string>("#0080ff"));
+    EXPECT_EQ(ReadFile(log()), "C#ff3300\n");
+    ::setenv("NIGHTCAP_TEST_DIALOG_COLOR", "", 1);
+    EXPECT_FALSE(helper->PickColor("#ff3300", stop.get_token())) << "cancelled";
+    ::unsetenv("NIGHTCAP_TEST_DIALOG_COLOR");
+    const std::jthread stopper([&stop] {
+        std::this_thread::sleep_for(200ms);
+        stop.request_stop();
+    });
+    EXPECT_FALSE(helper->PickColor("#ff3300", stop.get_token()));
+    EXPECT_FALSE(helper->PickColor("#ff3300", stop.get_token())) << "stopped before it started";
 }
 
 std::size_t thread_count() {

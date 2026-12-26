@@ -10,7 +10,7 @@
 
 namespace nightcap::ui {
 
-enum class Mode { kLauncher, kFailure, kWarning, kMonitor, kProgress, kAlert, kInvalid };
+enum class Mode { kLauncher, kFailure, kWarning, kMonitor, kProgress, kAlert, kColor, kInvalid };
 enum class StartPage { kHome, kSettings };
 
 struct Arguments {

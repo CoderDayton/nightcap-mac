@@ -17,6 +17,7 @@
 #include <fstream>
 #include <mutex>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <thread>
 #include <utility>
@@ -1504,6 +1505,136 @@ TEST_F(DarwinAppKitAlert, AnAlertWithNoButtonsOffersOk) {
     const std::vector<AlertRequest> alerts = asked();
     ASSERT_EQ(alerts.size(), 1U);
     EXPECT_EQ(alerts[0].buttons, (std::vector<std::string>{"OK"}));
+}
+
+struct ColorLog {
+    std::mutex lock;
+    std::vector<std::string> asked;
+    std::optional<std::string> answer;
+    bool hold = false;
+    bool stopped = false;
+};
+ColorLog g_colors;
+
+std::optional<std::string> RecordColor(const std::string& color, const std::stop_token& stop) {
+    bool hold = false;
+    {
+        const std::lock_guard guard(g_colors.lock);
+        g_colors.asked.push_back(color);
+        hold = g_colors.hold;
+    }
+    for (int i = 0; hold && i < 1000 && !stop.stop_requested(); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    const std::lock_guard guard(g_colors.lock);
+    g_colors.stopped = stop.stop_requested();
+    return g_colors.answer;
+}
+
+class DarwinAppKitColor : public DarwinAppKit {
+protected:
+    void SetUp() override {
+        DarwinAppKit::SetUp();
+        use_host_displays(true);
+        const std::lock_guard guard(g_colors.lock);
+        g_colors.asked.clear();
+        g_colors.answer = "#0080ff";
+        g_colors.hold = g_colors.stopped = false;
+        set_color_handler(RecordColor);
+    }
+    void TearDown() override {
+        set_color_handler(nullptr);
+        use_host_displays(false);
+    }
+
+    int modal(int alpha) { return probe<int (*)(int)>(linker_, "_probe_color_modal")(alpha); }
+    template <typename Done>
+    bool pump_until(Done done) {
+        for (int i = 0; i < 400 && !done(); ++i) {
+            call("_probe_pump");
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        return done();
+    }
+    std::vector<std::string> asked() {
+        const std::lock_guard guard(g_colors.lock);
+        return g_colors.asked;
+    }
+    bool stopped() {
+        const std::lock_guard guard(g_colors.lock);
+        return g_colors.stopped;
+    }
+};
+
+TEST_F(DarwinAppKitColor, AModalPickerTakesTheColorAndPressesOk) {
+    EXPECT_EQ(modal(0), 1);
+    EXPECT_EQ(asked(), (std::vector<std::string>{"#ff3300"}));
+    EXPECT_EQ(call("_probe_color_picked"), 0x0080ff);
+    EXPECT_EQ(call("_probe_color_opacity"), 255);
+    EXPECT_EQ(call("_probe_color_changes"), 1);
+    EXPECT_EQ(call("_probe_color_closes"), 1);
+    EXPECT_EQ(call("_probe_color_visible"), 0);
+}
+
+TEST_F(DarwinAppKitColor, APickerWithOpacityPassesItBothWays) {
+    {
+        const std::lock_guard guard(g_colors.lock);
+        g_colors.answer = "#330080ff";
+    }
+    EXPECT_EQ(modal(1), 1);
+    EXPECT_EQ(asked(), (std::vector<std::string>{"#66ff3300"}));
+    EXPECT_EQ(call("_probe_color_picked"), 0x0080ff);
+    EXPECT_EQ(call("_probe_color_opacity"), 0x33);
+}
+
+TEST_F(DarwinAppKitColor, CancelPressesCancelAndLeavesTheColor) {
+    for (const auto& answer : {std::optional<std::string>(), std::optional<std::string>("blue")}) {
+        {
+            const std::lock_guard guard(g_colors.lock);
+            g_colors.answer = answer;
+        }
+        EXPECT_EQ(modal(0), 0);
+        EXPECT_EQ(call("_probe_color_changes"), 0);
+        EXPECT_EQ(call("_probe_color_visible"), 0);
+    }
+}
+
+TEST_F(DarwinAppKitColor, APickerShownWithoutAModalLoopAnswersLater) {
+    EXPECT_EQ(call("_probe_color_show"), 1);
+    EXPECT_EQ(call("_probe_color_code"), -1);
+    EXPECT_TRUE(pump_until([&] { return call("_probe_color_code") == 1; }));
+    EXPECT_EQ(call("_probe_color_picked"), 0x0080ff);
+    EXPECT_EQ(call("_probe_color_visible"), 0);
+}
+
+TEST_F(DarwinAppKitColor, ClosingThePanelStopsThePickerAndDropsItsAnswer) {
+    {
+        const std::lock_guard guard(g_colors.lock);
+        g_colors.hold = true;
+    }
+    EXPECT_EQ(call("_probe_color_show"), 1);
+    EXPECT_TRUE(pump_until([&] { return !asked().empty(); }));
+    EXPECT_EQ(call("_probe_color_close"), 0);
+    EXPECT_EQ(call("_probe_color_closes"), 1);
+    EXPECT_TRUE(pump_until([&] { return stopped(); }));
+    for (int i = 0; i < 10; ++i) {
+        call("_probe_pump");
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    EXPECT_EQ(call("_probe_color_code"), -1);
+    EXPECT_EQ(call("_probe_color_changes"), 0);
+    EXPECT_EQ(call("_probe_color_close"), 0);
+    EXPECT_EQ(call("_probe_color_closes"), 1) << "a closed panel doesn't close again";
+}
+
+TEST_F(DarwinAppKitColor, WithNothingToShowItTheModalPickerEndsAtOnce) {
+    constexpr int kModalAbort = -1001;
+    set_color_handler(nullptr);
+    EXPECT_EQ(modal(0), kModalAbort);
+    set_color_handler(RecordColor);
+    use_host_displays(false);
+    EXPECT_EQ(modal(0), kModalAbort);
+    EXPECT_TRUE(asked().empty());
 }
 
 TEST_F(DarwinAppKit, AppearanceFollowsTheDesktopScheme) {

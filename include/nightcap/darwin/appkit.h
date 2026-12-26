@@ -10,6 +10,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -334,6 +335,11 @@ struct AlertRequest {
 };
 using AlertHandler = std::optional<std::size_t> (*)(const AlertRequest& alert);
 void set_alert_handler(AlertHandler handler);
+
+// Shows a color picker and waits for its answer, on a thread of its own; nothing when cancelled or stopped. Colors are
+// "#rrggbb", or "#aarrggbb" when the user picks the opacity too.
+using ColorHandler = std::optional<std::string> (*)(const std::string& color, const std::stop_token& stop);
+void set_color_handler(ColorHandler handler);
 
 void set_appearance(appkit::Appearance appearance);
 

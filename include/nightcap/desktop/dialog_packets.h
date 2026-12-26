@@ -17,6 +17,8 @@ inline constexpr char kPacketFailure = 'F';
 inline constexpr char kPacketSuccess = 'S';
 inline constexpr char kPacketHeading = 'H';
 inline constexpr char kPacketButton = 'B';
+// The color to start from, and back from the helper the one picked.
+inline constexpr char kPacketColor = 'C';
 
 inline constexpr std::size_t kAlertMostButtons = 8;
 inline constexpr int kAlertExitFirstButton = 100;

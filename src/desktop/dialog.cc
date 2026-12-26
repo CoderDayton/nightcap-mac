@@ -10,6 +10,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <condition_variable>
 #include <mutex>
@@ -128,6 +129,20 @@ std::optional<std::size_t> DialogHelper::Ask(std::string_view heading, std::stri
     const auto picked = static_cast<std::size_t>(*code - kAlertExitFirstButton);
     if (picked >= std::max<std::size_t>(offered, 1)) return std::nullopt;
     return picked;
+}
+
+std::optional<std::string> DialogHelper::PickColor(std::string_view color, const std::stop_token& stop) const {
+    std::optional<DialogMonitor> monitor = StartMonitor("--color");
+    if (!monitor || !monitor->Send(kPacketColor, color)) return std::nullopt;
+    const int channel = monitor->channel();
+    // Ends the wait below, and the helper sees its parent go.
+    const std::stop_callback on_stop(stop, [channel] { (void)::shutdown(channel, SHUT_RDWR); });
+    std::array<char, kDialogPacketBytes> reply{};
+    ssize_t count = -1;
+    while ((count = ::recv(channel, reply.data(), reply.size(), 0)) < 0 && errno == EINTR) {
+    }
+    if (count < 1 || reply[0] != kPacketColor || stop.stop_requested()) return std::nullopt;
+    return std::string(reply.data() + 1, static_cast<std::size_t>(count - 1));
 }
 
 std::optional<DialogMonitor> DialogHelper::StartMonitor(std::string_view mode_flag) const {

@@ -2361,3 +2361,135 @@ int probe_links_let_go(void) {
     }
     return let_go;
 }
+
+@interface NSColorPanel : NSObject
++ (NSColorPanel*)sharedColorPanel;
+- (void)setRestorable:(BOOL)restorable;
+- (id)contentView;
+- (void)setContentView:(id)view;
+- (void)setDefaultButtonCell:(id)cell;
+- (void)setShowsAlpha:(BOOL)shows;
+- (void)setColor:(NSColor*)color;
+- (NSColor*)color;
+- (void)makeKeyAndOrderFront:(id)sender;
+- (BOOL)isVisible;
+- (void)close;
+@end
+@interface NSColor (Calibrated)
++ (NSColor*)colorWithCalibratedRed:(double)red green:(double)green blue:(double)blue alpha:(double)alpha;
+@end
+@interface NSButton (Press)
+- (void)setTarget:(id)target;
+- (void)setAction:(SEL)action;
+- (id)cell;
+@end
+@interface NSNotificationCenter : NSObject
++ (NSNotificationCenter*)defaultCenter;
+- (void)addObserver:(id)observer selector:(SEL)selector name:(id)name object:(id)object;
+@end
+extern id NSColorPanelColorDidChangeNotification;
+extern id NSWindowWillCloseNotification;
+
+static int g_color_code, g_color_changes, g_color_closes, g_color_picked, g_color_opacity;
+
+// As Qt's color dialog: its own OK and Cancel buttons around the panel's view, and it listens to the panel.
+@interface ColorButtons : NSView {
+    NSButton* _ok;
+    NSButton* _cancel;
+}
+@end
+@implementation ColorButtons
+- (id)initWithTarget:(id)target {
+    self = [super initWithFrame:(NSRect){{0, 0}, {0, 0}}];
+    _ok = [[NSButton alloc] initWithFrame:(NSRect){{0, 0}, {0, 0}}];
+    _cancel = [[NSButton alloc] initWithFrame:(NSRect){{0, 0}, {0, 0}}];
+    [_ok setTarget:target];
+    [_ok setAction:@selector(onOkClicked)];
+    [_cancel setTarget:target];
+    [_cancel setAction:@selector(onCancelClicked)];
+    return self;
+}
+- (id)okButton {
+    return _ok;
+}
+- (id)cancelButton {
+    return _cancel;
+}
+@end
+
+@interface ColorHelper : NSObject
+@end
+@implementation ColorHelper
+- (void)finish:(int)code {
+    [[NSColorPanel sharedColorPanel] close];
+    g_color_code = code;
+    [NSApp stopModal];
+}
+- (void)onOkClicked {
+    [self finish:1];
+}
+- (void)onCancelClicked {
+    [self finish:0];
+}
+- (void)colorChanged:(id)notification {
+    (void)notification;
+    double part[4] = {0, 0, 0, 0};
+    [[[NSColorPanel sharedColorPanel] color] getRed:&part[0] green:&part[1] blue:&part[2] alpha:&part[3]];
+    g_color_picked = (int)(part[0] * 255 + 0.5) << 16 | (int)(part[1] * 255 + 0.5) << 8 | (int)(part[2] * 255 + 0.5);
+    g_color_opacity = (int)(part[3] * 255 + 0.5);
+    ++g_color_changes;
+}
+- (void)willClose:(id)notification {
+    (void)notification;
+    ++g_color_closes;
+}
+@end
+
+static NSColorPanel* color_panel(int alpha) {
+    static ColorHelper* helper;
+    NSColorPanel* panel = [NSColorPanel sharedColorPanel];
+    if (helper == nil) {
+        helper = [ColorHelper new];
+        [panel setRestorable:NO];
+        NSNotificationCenter* center = [NSNotificationCenter defaultCenter];
+        [center addObserver:helper
+                   selector:@selector(colorChanged:)
+                       name:NSColorPanelColorDidChangeNotification
+                     object:panel];
+        [center addObserver:helper selector:@selector(willClose:) name:NSWindowWillCloseNotification object:panel];
+        id old = [[panel contentView] retain];
+        if (old == nil) return nil;
+        [panel setContentView:nil];
+        ColorButtons* buttons = [[ColorButtons alloc] initWithTarget:helper];
+        [buttons addSubview:old];
+        [panel setContentView:buttons];
+        [panel setDefaultButtonCell:[[buttons okButton] cell]];
+    }
+    g_color_code = -1;
+    g_color_changes = g_color_closes = g_color_picked = g_color_opacity = 0;
+    [panel setShowsAlpha:alpha != 0];
+    [panel setColor:[NSColor colorWithCalibratedRed:1 green:0.2 blue:0 alpha:alpha != 0 ? 0.4 : 1]];
+    return panel;
+}
+
+// The dialog's code, or what runModalForWindow: returned when it wasn't stopped.
+int probe_color_modal(int alpha) {
+    NSColorPanel* panel = color_panel(alpha);
+    if (panel == nil) return -2;
+    const NSInteger ended = [NSApp runModalForWindow:panel];
+    return ended == -1000 ? g_color_code : (int)ended;
+}
+int probe_color_show(void) {
+    [color_panel(0) makeKeyAndOrderFront:nil];
+    return [[NSColorPanel sharedColorPanel] isVisible];
+}
+int probe_color_close(void) {
+    [[NSColorPanel sharedColorPanel] close];
+    return [[NSColorPanel sharedColorPanel] isVisible];
+}
+int probe_color_visible(void) { return [[NSColorPanel sharedColorPanel] isVisible]; }
+int probe_color_code(void) { return g_color_code; }
+int probe_color_changes(void) { return g_color_changes; }
+int probe_color_closes(void) { return g_color_closes; }
+int probe_color_picked(void) { return g_color_picked; }
+int probe_color_opacity(void) { return g_color_opacity; }

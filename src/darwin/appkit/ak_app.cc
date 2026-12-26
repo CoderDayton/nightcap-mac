@@ -881,12 +881,14 @@ void app_end_modal(Id self, Sel, void* raw) {
 std::int64_t app_run_modal(Id self, Sel, Id window) {
     constexpr int kModalPollMs = 10;
     constexpr std::int64_t kModalAbort = -1001;
-    // The color and font panels have no window to show, so nothing could ever stop their session.
-    if (window == nullptr || !msg<bool>(window, "isKindOfClass:", as_id(objc::class_named("NSWindow")))) {
-        return kModalAbort;
-    }
+    if (window == nullptr) return kModalAbort;
+    // The color and font panels aren't windows here. Nothing can stop the session of one that isn't on screen.
+    const bool panel = !msg<bool>(window, "isKindOfClass:", as_id(objc::class_named("NSWindow")));
+    const auto gone = [&] { return panel && !msg<bool>(window, "isVisible"); };
+    if (panel) msg<void>(window, "makeKeyAndOrderFront:", nullptr);
+    if (gone()) return kModalAbort;
     auto* session = static_cast<ModalSession*>(app_begin_modal(self, nullptr, window));
-    while (!session->result && !g_terminating) app_pump(kModalPollMs);
+    while (!session->result && !g_terminating && !gone()) app_pump(kModalPollMs);
     const std::int64_t result = session->result.value_or(kModalStop);
     app_end_modal(self, nullptr, session);
     return result;

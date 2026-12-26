@@ -24,6 +24,7 @@
 #include <mutex>
 #include <optional>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <unistd.h>
@@ -219,6 +220,9 @@ bool hand_file_to_desktop(nightcap::darwin::FileRequest request, const std::stri
 std::optional<std::size_t> ask_alert(const nightcap::darwin::AlertRequest& alert) {
     if (!g_alert_dialogs) return std::nullopt;
     return g_alert_dialogs->Ask(alert.message, alert.informative, alert.buttons);
+}
+std::optional<std::string> ask_color(const std::string& color, const std::stop_token& stop) {
+    return g_alert_dialogs->PickColor(color, stop);
 }
 
 std::string self_program() {
@@ -1940,7 +1944,10 @@ int main(int argc, char** argv, char** envp) {
         }
         nightcap::darwin::set_exit_observer(on_client_exit);
         if (!headless) g_alert_dialogs = nightcap::desktop::DialogHelper::Find(environment);
-        if (g_alert_dialogs) nightcap::darwin::set_alert_handler(ask_alert);
+        if (g_alert_dialogs) {
+            nightcap::darwin::set_alert_handler(ask_alert);
+            nightcap::darwin::set_color_handler(ask_color);
+        }
     }
 #ifdef NIGHTCAP_HAS_DESKTOP_GIO
     if (session && !headless) {

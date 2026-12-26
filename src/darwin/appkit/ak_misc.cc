@@ -7,18 +7,23 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cctype>
+#include <charconv>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <sstream>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -40,6 +45,7 @@ namespace {
 
 constexpr std::int64_t kAlertFirstButton = 1000;
 std::atomic<AlertHandler> g_alert_handler{nullptr};
+std::atomic<ColorHandler> g_color_handler{nullptr};
 constexpr std::uint64_t kNotFound = ~std::uint64_t{0} >> 1;
 
 Id fresh(Class cls) { return msg(cmsg(cls, "alloc"), "init"); }
@@ -947,6 +953,80 @@ void panel_begin(Id self, Sel, const void* handler) {
 signed char panel_visible(Id self, Sel) { return number_prop(self, kPanelAsking) != 0 ? 1 : 0; }
 void panel_close(Id self, Sel) { set_number_prop(self, kPanelAsking, 0); }
 void panel_order_out(Id self, Sel, Id) { panel_close(self, nullptr); }
+
+// The color panel is a picker in another process: shown while it asks, and stopped when the panel closes.
+std::stop_source g_color_stop;
+
+std::string color_text(Id color, bool with_opacity) {
+    std::array<double, 4> part{1, 1, 1, 1};
+    if (color != nullptr) color_get_rgba(color, nullptr, &part[0], &part[1], &part[2], &part[3]);
+    std::array<int, 4> byte{};
+    std::ranges::transform(part, byte.begin(),
+                           [](double v) { return static_cast<int>(std::lround(std::clamp(v, 0.0, 1.0) * 255)); });
+    return with_opacity ? std::format("#{:02x}{:02x}{:02x}{:02x}", byte[3], byte[0], byte[1], byte[2])
+                        : std::format("#{:02x}{:02x}{:02x}", byte[0], byte[1], byte[2]);
+}
+Id color_from_text(const std::string& text) {
+    std::uint32_t value = 0;
+    const char* const end = text.data() + text.size();
+    if ((text.size() != 7 && text.size() != 9) || text[0] != '#') return nullptr;
+    if (const auto read = std::from_chars(text.data() + 1, end, value, 16); read.ec != std::errc() || read.ptr != end) {
+        return nullptr;
+    }
+    if (text.size() == 7) value |= 0xff000000U;
+    const auto part = [value](int shift) { return (value >> shift & 0xffU) / 255.0; };
+    return make_color(part(16), part(8), part(0), part(24));
+}
+void color_panel_order_out(Id self, Sel, Id) {
+    panel_close(self, nullptr);
+    g_color_stop.request_stop();
+}
+void color_panel_close(Id self, Sel) {
+    if (panel_visible(self, nullptr) == 0) return;
+    color_panel_order_out(self, nullptr, nullptr);
+    post("NSWindowWillCloseNotification", self);
+}
+Id color_panel_content(Id self, Sel) {
+    if (object_prop(self, "contentView") == nullptr) set_object_prop(self, "contentView", fresh_in("NSView"));
+    return object_prop(self, "contentView");
+}
+// Qt puts its own OK and Cancel into the panel and ends its dialog from them.
+void press_panel_button(Id panel, const char* name) {
+    const Id content = object_prop(panel, "contentView");
+    const Id button = responds(content, name) ? msg(content, name) : nullptr;
+    if (button == nullptr) return;
+    const Id target = msg(button, "target");
+    const Sel action = msg<Sel>(button, "action");
+    if (target != nullptr && action != nullptr) msg<void>(target, action, button);
+}
+void color_panel_answered(Id panel, const std::optional<std::string>& answer) {
+    const Id color = answer ? color_from_text(*answer) : nullptr;
+    if (color != nullptr) {
+        set_object_prop(panel, "color", color);
+        post("NSColorPanelColorDidChangeNotification", panel);
+    }
+    press_panel_button(panel, color != nullptr ? "okButton" : "cancelButton");
+    color_panel_close(panel, nullptr);
+}
+void color_panel_show(Id self, Sel, Id) {
+    const ColorHandler ask = g_color_handler.load();
+    if (!host_displays() || ask == nullptr || panel_visible(self, nullptr) != 0) return;
+    static double questions = 0;
+    const double question = ++questions;
+    set_number_prop(self, kPanelAsking, question);
+    g_color_stop = std::stop_source();
+    // Asked on the next turn, so a color set right after the panel is shown counts. The shared panel is never freed.
+    on_main_queue([self, ask, question, stop = g_color_stop.get_token()] {
+        if (stop.stop_requested()) return;
+        std::string color = color_text(object_prop(self, "color"), number_prop(self, "showsAlpha") != 0);
+        std::thread([self, ask, question, stop, color = std::move(color)] {
+            on_main_queue([self, question, answer = ask(color, stop)] {
+                if (number_prop(self, kPanelAsking) == question) color_panel_answered(self, answer);
+            });
+            appkit_backend().wake();
+        }).detach();
+    });
+}
 void animation_group(Class, Sel, const void* changes, const void* completion) {
     if (changes != nullptr) call_block<void, Id>(changes, fresh_in("NSAnimationContext"));
     if (completion != nullptr) call_block<void>(completion);
@@ -1286,13 +1366,20 @@ void define_misc() {
     pasteboard_item.finish();
 
     for (const char* name : {"NSColorPanel", "NSFontPanel"}) {
+        const bool colors = name == std::string_view("NSColorPanel");
         Builder panel = value_class(name);
-        panel.cmethod(name == std::string_view("NSColorPanel") ? "sharedColorPanel" : "sharedFontPanel", panel_shared)
-            .method("makeKeyAndOrderFront:", noop_object)
-            .method("orderFront:", noop_object)
-            .method("orderOut:", noop_object)
-            .method("close", noop)
-            .method("isVisible", panel_no);
+        panel.cmethod(colors ? "sharedColorPanel" : "sharedFontPanel", panel_shared)
+            .method("makeKeyAndOrderFront:", colors ? color_panel_show : noop_object)
+            .method("orderFront:", colors ? color_panel_show : noop_object)
+            .method("orderOut:", colors ? color_panel_order_out : noop_object)
+            .method("close", colors ? color_panel_close : noop)
+            .method("isVisible", colors ? panel_visible : panel_no);
+        if (colors) {
+            // Before the properties: a class keeps the first method given for a name.
+            panel.method("contentView", color_panel_content);
+            define_props(panel,
+                         {{"contentView", '@'}, {"defaultButtonCell", '@'}, {"restorable", 'b', "isRestorable"}});
+        }
         define_props(panel, {{"color", '@'},
                              {"showsAlpha", 'b'},
                              {"continuous", 'b', "isContinuous"},
@@ -1627,6 +1714,7 @@ void text_input_deliver(Id window, const appkit::RawEvent& event) {
 namespace nightcap::darwin {
 
 void set_alert_handler(AlertHandler handler) { ak::g_alert_handler.store(handler); }
+void set_color_handler(ColorHandler handler) { ak::g_color_handler.store(handler); }
 void set_appearance(appkit::Appearance appearance) { ak::g_appearance.store(appearance, std::memory_order_relaxed); }
 
 }
