@@ -1,11 +1,17 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <fcntl.h>
 #include <gtest/gtest.h>
+#include <linux/if_tun.h>
+#include <net/if.h>
 #include <netinet/in.h>
+#include <sched.h>
 #include <signal.h>
+#include <sys/ioctl.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <cerrno>
@@ -17,6 +23,7 @@
 #include <optional>
 #include <string>
 
+#include "darwin/generated/abi.h"
 #include "darwin/libsystem/errno.h"
 #include "nightcap/darwin/libsystem.h"
 #ifdef NIGHTCAP_DARWIN_FIXTURE_DIR
@@ -84,6 +91,43 @@ TEST(DarwinRename, AFlagTheFilesystemLacksIsNotSupported) {
     const auto rename = host_function<int(int, const char*, int, const char*, std::uint32_t)>(lib, "_renameatx_np");
     EXPECT_EQ(rename(-2, outer.c_str(), -2, (outer / "inner").c_str(), 4), -1);
     EXPECT_EQ(*host_function<int*()>(lib, "___error")(), 45);
+}
+
+// Studio counts itself offline unless an interface that is up has a link entry. Linux gives a tunnel's link no
+// address, as with WireGuard. The child makes one in its own network namespace.
+TEST(DarwinInterfaces, ATunnelHasALinkEntry) {
+    constexpr int kNoTunnel = 77;
+    const loader::HostLibrary lib = make_libsystem();
+    const auto list = host_function<int(abi::ifaddrs**)>(lib, "_getifaddrs");
+    const pid_t child = fork();
+    ASSERT_GE(child, 0);
+    if (child == 0) {
+        if (unshare(CLONE_NEWUSER | CLONE_NEWNET) != 0) _exit(kNoTunnel);
+        ifreq request{};
+        std::strcpy(request.ifr_name, "tunnel0");
+        request.ifr_flags = IFF_TUN | IFF_NO_PI;
+        const int tunnel = open("/dev/net/tun", O_RDWR | O_CLOEXEC);
+        if (tunnel < 0 || ioctl(tunnel, TUNSETIFF, &request) != 0) _exit(kNoTunnel);
+        const int control = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+        request.ifr_flags = IFF_UP;
+        if (ioctl(control, SIOCSIFFLAGS, &request) != 0) _exit(kNoTunnel);
+        abi::ifaddrs* entries = nullptr;
+        if (list(&entries) != 0) _exit(1);
+        for (const auto* entry = entries; entry != nullptr; entry = static_cast<abi::ifaddrs*>(entry->ifa_next)) {
+            const auto& link = *static_cast<const abi::sockaddr_dl*>(entry->ifa_addr);
+            if (std::strcmp(entry->ifa_name, "tunnel0") != 0 || link.sdl_family != abi::DARWIN_AF_LINK) continue;
+            const bool right = (entry->ifa_flags & 1) != 0 && link.sdl_index == if_nametoindex("tunnel0") &&
+                               link.sdl_type == abi::DARWIN_IFT_OTHER && link.sdl_alen == 0 && link.sdl_nlen == 7 &&
+                               std::memcmp(link.sdl_data, "tunnel0", 7) == 0;
+            _exit(right ? 0 : 2);
+        }
+        _exit(3);
+    }
+    int status = 0;
+    ASSERT_EQ(waitpid(child, &status, 0), child);
+    ASSERT_TRUE(WIFEXITED(status));
+    if (WEXITSTATUS(status) == kNoTunnel) GTEST_SKIP() << "no tunnel can be made here";
+    EXPECT_EQ(WEXITSTATUS(status), 0) << "1: no list, 2: wrong link entry, 3: no link entry";
 }
 
 #ifdef NIGHTCAP_DARWIN_FIXTURE_DIR
