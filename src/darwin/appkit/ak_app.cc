@@ -171,12 +171,26 @@ void track_move(Id window, Id target, Point at, Id event) {
     }
 }
 
+bool is_qt_view(Id view) {
+    Class qt_view = objc::class_named("QNSView");
+    return qt_view != nullptr && objc::class_inherits(objc::class_of(view), qt_view);
+}
+
+// Studio covers the empty parts of its title bar with a view that keeps their presses for dragging the window, and its
+// menus close only on a press Qt hears of. The Qt view around `target`, or `target`.
+Id menu_closing_view(Id window, Id target) {
+    if (is_qt_view(target) || !menu_is_open_over(window)) return target;
+    for (Id view = S(target).superview; view != nullptr; view = S(view).superview) {
+        if (is_qt_view(view)) return view;
+    }
+    return target;
+}
+
 // Qt's -mouseDown: drops a click that closes a menu, as on a Mac. Its -otherMouseDown: takes any button and passes the
 // click on to what is under it, as Linux apps do. Control-clicks stay with -mouseDown:, which makes them right clicks.
 bool click_passes_menu(Id target, Id event) {
     constexpr std::uint64_t kControlFlag = 1U << 18;
-    Class qt_view = objc::class_named("QNSView");
-    return qt_view != nullptr && objc::class_inherits(objc::class_of(target), qt_view) &&
+    return is_qt_view(target) &&
            (static_cast<std::uint64_t>(number_prop(event, "modifierFlags")) & kControlFlag) == 0 && qt_menu_is_open();
 }
 
@@ -193,6 +207,7 @@ void window_send_event(Id window, Sel, Id event) {
         // Through -hitTest:, which views like Studio's title bar overlay override to let clicks through.
         target = msg<Id, Point>(s.content_view, "hitTest:", at);
         if (target == nullptr) target = s.content_view;
+        if (type == kLeftDown) target = menu_closing_view(window, target);
         Id* held = drag_slot(type);
         if (type == kLeftDown || type == kRightDown || type == kOtherDown) {
             *held = target;

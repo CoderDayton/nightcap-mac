@@ -556,6 +556,35 @@ TEST_F(DarwinAppKitPopups, APopoverAtTheTooltipLevelTakesClicks) {
     EXPECT_EQ(call("_probe_window_under_popover"), popover);
     EXPECT_EQ(call("_probe_main_window_is_key"), 1);
 }
+// Studio's menus close on a press that Qt hears of.
+TEST_F(DarwinAppKitPopups, APressOnTheTitleBarReachesQtOnlyWhileAMenuIsOpen) {
+    ASSERT_EQ(call("_probe_add_caption_overlay"), 1);
+    const auto press = [&] {
+        for (const auto kind : {appkit::EventKind::kMouseDown, appkit::EventKind::kMouseUp}) {
+            appkit::RawEvent event;
+            event.kind = kind;
+            event.x = 10;
+            event.y = 10;
+            deliver(event);
+        }
+    };
+    press();
+    EXPECT_EQ(call("_probe_overlay_downs"), 1);
+    call("_probe_open_tooltip");
+    press();
+    EXPECT_EQ(call("_probe_overlay_downs"), 2) << "a tooltip is no menu";
+    EXPECT_EQ(call("_probe_qt_downs"), 0);
+    call("_probe_close_popups");
+    int seen = 0;
+    for (const char* menu : {"_probe_open_popover", "_probe_open_menu"}) {
+        call(menu);
+        press();
+        EXPECT_EQ(call("_probe_qt_downs"), ++seen) << menu;
+        call("_probe_close_popups");
+    }
+    press();
+    EXPECT_EQ(call("_probe_overlay_downs"), 3);
+}
 TEST_F(DarwinAppKitPopups, AClearLayerMakesItsPopupClearButNotAWindow) {
     call("_probe_open_popover");
     const auto layer_in = probe<void* (*)(int)>(linker_, "_probe_metal_layer");

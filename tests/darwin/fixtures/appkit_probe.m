@@ -827,6 +827,33 @@ int probe_add_declining_overlay(void) {
 }
 int probe_overlay_downs(void) { return g_overlay_downs; }
 
+static int g_qt_downs;
+@interface QNSView : NSView
+@end
+@implementation QNSView
+- (void)mouseDown:(id)event {
+    g_qt_downs++;
+}
+@end
+// Studio's RBXCaptionDragOverlay keeps the presses on the empty parts of its title bar from Qt.
+@interface CaptionOverlay : NSView
+@end
+@implementation CaptionOverlay
+- (void)mouseDown:(id)event {
+    g_overlay_downs++;
+}
+@end
+
+int probe_add_caption_overlay(void) {
+    g_overlay_downs = g_qt_downs = 0;
+    NSView* content = [g_window contentView];
+    QNSView* qt = [[QNSView alloc] initWithFrame:[content bounds]];
+    [content addSubview:qt];
+    [qt addSubview:[[CaptionOverlay alloc] initWithFrame:[qt bounds]]];
+    return 1;
+}
+int probe_qt_downs(void) { return g_qt_downs; }
+
 @interface Flipped : NSView
 @end
 @implementation Flipped

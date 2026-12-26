@@ -1850,6 +1850,12 @@ void refit_open_windows(int shorter) {
     }
 }
 
+bool menu_is_open_over(Id window) {
+    return std::ranges::any_of(g_open_popups, [&](Id popup) {
+        return !is_tool_panel(popup) && !passes_clicks(popup) && popup_root(popup) == window;
+    });
+}
+
 bool move_popup(Id window, Point origin) {
     if (!is_open(window) || S(window).popup_of == nullptr) return false;
     window_set_origin(window, nullptr, origin);
