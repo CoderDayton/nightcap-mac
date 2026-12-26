@@ -35,6 +35,7 @@
 #include "nightcap/perf/trace.h"
 #if NIGHTCAP_HAVE_METAL
 #include "nightcap/graphics/dead_keys.h"
+#include "nightcap/graphics/window_drag.h"
 #include "nightcap/graphics/window_looks.h"
 #endif
 #include "nightcap/platform/sdl/clipboard.h"
@@ -117,6 +118,7 @@ public:
         for (void* context : contexts_) window::host::DropGlContext(context);
         mtl::close_layers(0);
 #if NIGHTCAP_HAVE_METAL
+        nightcap::graphics::CloseWindowDrags();
         nightcap::graphics::CloseWindowLooks();
 #endif
         window::host::Stop();
@@ -162,6 +164,9 @@ public:
                                                              : window::Surface::kNone;
         options.scratch = spec.scratch;
         const std::uint32_t id = window::host::OpenWindow(options);
+#if NIGHTCAP_HAVE_METAL
+        if (host_displays() && spec.popup_of == 0) nightcap::graphics::WatchForWindowDrags(find(static_cast<int>(id)));
+#endif
         trace.Arg("window", id);
         trace.Arg("over", spec.popup_of);
         trace.Arg("width", spec.width);
@@ -259,6 +264,15 @@ public:
         return nightcap::graphics::FindDeadKeys(any);
     }
     void set_shadow(int window, bool on) override { nightcap::graphics::SetWindowShadow(find(window), on); }
+    bool start_window_drag(const unsigned char* rgba, int width, int height, int hot_x, int hot_y) override {
+        const std::size_t size = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4;
+        if (!nightcap::graphics::StartWindowDrag({{rgba, size}, width, height, hot_x, hot_y})) return false;
+        dragged_over_ = static_cast<int>(SDL_GetWindowID(SDL_GetMouseFocus()));
+        dragged_buttons_.clear();
+        return true;
+    }
+    void accept_window_drag(bool accept) override { nightcap::graphics::AcceptWindowDrag(accept); }
+    void end_window_drag() override { nightcap::graphics::CancelWindowDrag(); }
 #endif
     void set_opacity(int window, double opacity) override {
         SDL_Window* w = find(window);
@@ -328,6 +342,10 @@ public:
     }
 
     void poll(int timeout_ms, std::vector<RawEvent>& out) override {
+#if NIGHTCAP_HAVE_METAL
+        // SDL doesn't wake for the drag's own events.
+        if (nightcap::graphics::WindowDragStarted()) timeout_ms = std::min(timeout_ms, 4);
+#endif
         window::host::AwaitEvents(timeout_ms);
         {
             const graphics::pacing::MainScope scope("publish cursor");
@@ -342,6 +360,9 @@ public:
             window::host::DispatchEvents();
         }
         out_ = nullptr;
+#if NIGHTCAP_HAVE_METAL
+        follow_drag(out);
+#endif
         const graphics::pacing::MainScope scope("gc flush");
         gc::flush();
     }
@@ -536,6 +557,40 @@ private:
         return (held & SDL_BUTTON_RMASK) != 0 ? 1 : mac_button(std::countr_zero(held) + 1);
     }
 
+#if NIGHTCAP_HAVE_METAL
+    // While the compositor runs a drag, its steps stand in for the pointer's events, and the releases SDL made up wait
+    // for the real one.
+    void follow_drag(std::vector<RawEvent>& out) {
+        using Kind = nightcap::graphics::DragStep::Kind;
+        const std::vector<nightcap::graphics::DragStep> steps = nightcap::graphics::TakeWindowDragSteps();
+        if (steps.empty() && !nightcap::graphics::WindowDragRuns()) return;
+        std::erase_if(out, [this](const RawEvent& event) {
+            if (event.kind == EventKind::kMouseUp) dragged_buttons_.push_back(event.button);
+            return event.kind == EventKind::kMouseUp || event.kind == EventKind::kMouseDragged ||
+                   event.kind == EventKind::kMouseMoved;
+        });
+        constexpr double kOutside = -32000;
+        for (const nightcap::graphics::DragStep& step : steps) {
+            const bool over = step.kind == Kind::kOver || step.kind == Kind::kDropped;
+            if (over) dragged_over_ = static_cast<int>(step.window);
+            RawEvent event;
+            event.kind = EventKind::kMouseDragged;
+            event.window = dragged_over_;
+            event.x = over ? step.x : kOutside, event.y = over ? step.y : kOutside;
+            event.button = dragged_buttons_.empty() ? 0 : dragged_buttons_.front();
+            event.modifiers = MacModifierFlags(SDL_GetModState());
+            out.push_back(event);
+            if (step.kind != Kind::kDropped && step.kind != Kind::kCancelled) continue;
+            event.kind = EventKind::kMouseUp;
+            if (dragged_buttons_.empty()) dragged_buttons_.push_back(0);
+            for (const int button : std::exchange(dragged_buttons_, {})) {
+                event.button = button;
+                out.push_back(event);
+            }
+        }
+    }
+#endif
+
     void translate(const platform::PlatformEvent& event) {
         if (out_ == nullptr) return;
         RawEvent r;
@@ -661,6 +716,8 @@ private:
     std::vector<void*> contexts_;
     std::vector<RawEvent>* out_ = nullptr;
     RawEvent dropped_;  // the files and text of a drop still arriving
+    int dragged_over_ = 0;
+    std::vector<int> dragged_buttons_;
     platform::SdlGamepadManager pad_;
     window::CursorImagePtr last_custom_;
     window::CursorShape cursor_shape_ = window::CursorShape::kArrow;

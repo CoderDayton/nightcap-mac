@@ -97,6 +97,7 @@ add_library(nightcap_vulkan STATIC
   vulkan_swapchain.cc
   wayland_client.cc
   wayland_subsurfaces.cc
+  window_drag.cc
   window_looks.cc)
 add_library(Nightcap::Vulkan ALIAS nightcap_vulkan)
 target_link_libraries(nightcap_vulkan

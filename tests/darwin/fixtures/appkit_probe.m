@@ -2129,6 +2129,18 @@ int probe_drop_menu(void) {
     [g_menu orderFront:nil];
     return (int)[g_menu windowNumber];
 }
+// Lies over the first window, as an undocked panel may.
+int probe_drop_window(void) {
+    g_panel = [[NSWindow alloc] initWithContentRect:(NSRect) { {60, 60}, {200, 100} }
+                                          styleMask:(1 | 2 | 8)
+                                            backing:2
+                                              defer:NO];
+    DropView* drop = [[DropView alloc] initWithFrame:(NSRect){{0, 0}, {200, 100}}];
+    [drop registerForDraggedTypes:@[ @"public.data" ]];
+    [g_panel setContentView:drop];
+    [g_panel orderFront:nil];
+    return (int)[g_panel windowNumber];
+}
 int probe_drop_answer(int answer) {
     g_drop_answer = (NSUInteger)answer;
     return 0;

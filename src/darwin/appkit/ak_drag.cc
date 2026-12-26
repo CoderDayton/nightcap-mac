@@ -73,6 +73,7 @@ Picture with_arrow(const Picture& picture, Point& hot) {
 
 void show_drag_cursor(bool refused) {
     Drag& drag = *g_drag;
+    appkit_backend().accept_window_drag(!refused);
     const int shape = refused ? kNotAllowedShape : drag.picture.rgba.empty() ? kArrowShape : kPictureShape;
     if (shape == drag.shape) return;
     drag.shape = shape;
@@ -147,6 +148,7 @@ bool drop_on(Id target, Id info) {
 // The drag is over before the target takes the drop, which may open a dialog that needs the pointer.
 void end_drag(bool drop) {
     const Drag drag = *std::exchange(g_drag, std::nullopt);
+    appkit_backend().end_window_drag();
     show_current_cursor();
     std::uint64_t operation = 0;
     if (drag.target != nullptr && drop && drag.operation != 0) {
@@ -191,7 +193,12 @@ Id new_session(Id pasteboard) {
 bool start_drag(Id source, Id session, Id pasteboard, Id image, Point hot, Point at, bool* done) {
     if (!host_displays() || g_drag || pressed_buttons() == 0) return false;
     Drag drag{objc::retain(source), objc::retain(session), new_info(source, pasteboard), {}, hot};
-    if (const auto picture = drag_picture(image, drag.hot)) drag.picture = with_arrow(*picture, drag.hot);
+    const Picture picture = drag_picture(image, drag.hot).value_or(Picture{});
+    // The desktop shows the pointer over its own drags.
+    appkit_backend().start_window_drag(picture.rgba.data(), picture.width, picture.height,
+                                       static_cast<int>(std::lround(drag.hot.x)),
+                                       static_cast<int>(std::lround(drag.hot.y)));
+    if (!picture.rgba.empty()) drag.picture = with_arrow(picture, drag.hot);
     drag.done = done;
     drag.at = at;
     g_drag = std::move(drag);

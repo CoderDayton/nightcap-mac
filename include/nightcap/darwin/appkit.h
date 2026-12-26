@@ -164,6 +164,15 @@ public:
         (void)shape, (void)rgba, (void)width, (void)height, (void)hot_x, (void)hot_y;
     }
 
+    // Lets a drag that just started leave the pressed window: its events then name the window under the pointer, and
+    // one far outside any window when there is none. The picture is as in set_cursor. False when it can't.
+    virtual bool start_window_drag(const unsigned char* rgba, int width, int height, int hot_x, int hot_y) {
+        (void)rgba, (void)width, (void)height, (void)hot_x, (void)hot_y;
+        return false;
+    }
+    virtual void accept_window_drag(bool accept) { (void)accept; }
+    virtual void end_window_drag() {}
+
     virtual std::array<std::uint32_t, 4> key_characters(std::uint32_t mac_key) {
         (void)mac_key;
         return {};
@@ -251,6 +260,16 @@ public:
         return found != typed.end() ? found->second : std::array<std::uint32_t, 4>{};
     }
     std::map<std::uint32_t, std::array<std::uint32_t, 4>> dead_keys() override { return dead; }
+    enum class WindowDrag : std::uint8_t { kNone, kAccepted, kRefused };
+    WindowDrag window_drag = WindowDrag::kNone;
+    bool start_window_drag(const unsigned char*, int, int, int, int) override {
+        window_drag = WindowDrag::kAccepted;
+        return true;
+    }
+    void accept_window_drag(bool accept) override {
+        if (window_drag != WindowDrag::kNone) window_drag = accept ? WindowDrag::kAccepted : WindowDrag::kRefused;
+    }
+    void end_window_drag() override { window_drag = WindowDrag::kNone; }
     int cursor_shape() const { return cursor_shape_; }
     const CursorPicture& cursor_picture() const { return cursor_picture_; }
     void move_mouse(double x, double y) { mouse_x_ = x, mouse_y_ = y; }

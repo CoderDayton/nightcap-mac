@@ -1869,6 +1869,29 @@ TEST_F(DarwinAppKitDrags, APopupOnTopTakesTheDrop) {
     EXPECT_EQ(call("_probe_drop_y"), 40);
 }
 
+TEST_F(DarwinAppKitDrags, ADragLeavesItsWindowForAnother) {
+    using enum appkit::EventKind;
+    using Drag = appkit::HeadlessBackend::WindowDrag;
+    open(true);
+    const int first = window_, second = call("_probe_drop_window");
+    const auto drag_to = [&](int window, appkit::EventKind kind, double x, double y) {
+        window_ = window;
+        send(kind, x, y);
+        window_ = first;
+    };
+    send(kMouseDown, 50, 150);
+    EXPECT_EQ(backend()->window_drag, Drag::kAccepted);
+    drag_to(first, kMouseDragged, -32000, -32000);
+    EXPECT_EQ(backend()->window_drag, Drag::kRefused) << "there is nothing to drop on";
+    drag_to(second, kMouseDragged, 30, 40);
+    EXPECT_EQ(backend()->window_drag, Drag::kAccepted);
+    drag_to(second, kMouseUp, 30, 40);
+    EXPECT_EQ(log(), "bEUPC1");
+    EXPECT_EQ(call("_probe_drop_x"), 30);
+    EXPECT_EQ(call("_probe_drop_y"), 60);
+    EXPECT_EQ(backend()->window_drag, Drag::kNone);
+}
+
 TEST_F(DarwinAppKitDrags, FilesFromAnotherAppAreDroppedAsLinks) {
     const loader::HostLibrary services = make_applicationservices();
     open(false);

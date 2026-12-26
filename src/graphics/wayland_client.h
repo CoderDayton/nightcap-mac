@@ -60,6 +60,10 @@ struct Wayland {
     const Interface* buffer;
     const Interface* seat;
     const Interface* keyboard;
+    const Interface* pointer;
+    const Interface* data_manager;
+    const Interface* data_device;
+    const Interface* data_source;
 
     // Sends the destructor request `opcode`; below 0, for an interface without one, only the client's proxy goes.
     void Destroy(Proxy* proxy, int opcode) const;
