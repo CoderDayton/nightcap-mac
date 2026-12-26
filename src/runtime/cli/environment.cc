@@ -30,6 +30,9 @@ bool ApplyCommandLineEnvironment(const CommandLineOptions& options, std::string*
             return false;
         }
         if (!Export("NIGHTCAP_PROFILE_TRACE", trace.c_str(), error)) return false;
+    } else if (options.child) {
+        // It would overwrite the trace of the session that started it.
+        ::unsetenv("NIGHTCAP_PROFILE_TRACE");
     }
     if (options.vr != VrChoice::kUnspecified &&
         !Export("NIGHTCAP_VR", options.vr == VrChoice::kOn ? "on" : "off", error)) {

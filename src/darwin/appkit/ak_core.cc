@@ -20,6 +20,7 @@
 #include "nightcap/darwin/coregraphics.h"
 #include "nightcap/darwin/dispatch.h"
 #include "nightcap/graphics/present_mode_policy.h"
+#include "nightcap/perf/trace.h"
 
 namespace nightcap::darwin::ak {
 
@@ -1061,6 +1062,8 @@ void display_dirty_windows() {
         if (!stale && !tree_draws(S(window).content_view)) continue;
         Canvas* const canvas = canvas_for(window);
         if (canvas == nullptr) continue;
+        perf::TraceScope trace(perf::ActiveProfileTrace(), "draw window", "window");
+        trace.Arg("window", S(window).backend_id);
         if (std::exchange(canvas->stale, false)) {
             std::ranges::fill(canvas->pixels, background(window, *canvas));
             canvas->damage_all();

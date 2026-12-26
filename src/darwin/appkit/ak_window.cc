@@ -32,6 +32,7 @@
 #include "nightcap/darwin/coregraphics.h"
 #include "nightcap/graphics/pacing.h"
 #include "nightcap/graphics/surface_commits.h"
+#include "nightcap/perf/trace.h"
 #if NIGHTCAP_HAVE_METAL
 #include "nightcap/graphics/dead_keys.h"
 #include "nightcap/graphics/window_looks.h"
@@ -95,6 +96,16 @@ void SDLCALL file_dialog_done(void* context, const char* const* files, int) {
     dialog->picked(std::move(paths));
 }
 
+// How long a click waited between the press and here.
+void trace_click_wait(const platform::PlatformEvent& event, const RawEvent& raw) {
+    perf::TraceWriter* const trace = perf::ActiveProfileTrace();
+    if (trace == nullptr) return;
+    const std::uint64_t now = perf::TraceClockNanos(), ticks = SDL_GetTicksNS();
+    const std::uint64_t waited = ticks > event.timestamp_ns ? ticks - event.timestamp_ns : 0;
+    trace->Slice(raw.kind == EventKind::kMouseDown ? "press waiting" : "release waiting", "click", now - waited, now,
+                 {{"window", raw.window}, {"button", raw.button}});
+}
+
 class SdlBackend : public Backend {
 public:
     ~SdlBackend() override {
@@ -136,6 +147,7 @@ public:
     }
 
     int create_window(const WindowSpec& spec) override {
+        perf::TraceScope trace(perf::ActiveProfileTrace(), "create window", "window");
         window::WindowOptions options;
         options.title = spec.title;
         const SDL_Point origin = spec.popup_of != 0 ? SDL_Point{0, 0} : desktop_origin();
@@ -150,6 +162,10 @@ public:
                                                              : window::Surface::kNone;
         options.scratch = spec.scratch;
         const std::uint32_t id = window::host::OpenWindow(options);
+        trace.Arg("window", id);
+        trace.Arg("over", spec.popup_of);
+        trace.Arg("width", spec.width);
+        trace.Arg("height", spec.height);
         if (id != 0 && id == window::host::GameWindowId() && !mouse_lock_registered_) {
             // CGAssociateMouseAndMouseCursorPosition(false) is the client's mouse lock.
             mouse_lock_registered_ = window::host::HookMouseLock(window::MouseLockHook{
@@ -166,6 +182,8 @@ public:
         return static_cast<int>(id);
     }
     void destroy_window(int window) override {
+        perf::TraceScope trace(perf::ActiveProfileTrace(), "destroy window", "window");
+        trace.Arg("window", window);
         if (id_of(window) == window::host::GameWindowId()) mouse_lock_registered_ = false;
         mtl::close_layers(window);
 #if NIGHTCAP_HAVE_METAL
@@ -181,6 +199,10 @@ public:
     void set_frame(int window, int x, int y, int width, int height) override {
         SDL_Window* w = find(window);
         if (w == nullptr) return;
+        perf::TraceScope trace(perf::ActiveProfileTrace(), "set window frame", "window");
+        trace.Arg("window", window);
+        trace.Arg("width", width);
+        trace.Arg("height", height);
         // Moving a fullscreen window commits its surface.
         const nightcap::graphics::SurfaceCommits::Hold commits = nightcap::graphics::WindowSurfaceCommits().ForCommit();
         SDL_SetWindowSize(w, width, height);
@@ -197,6 +219,8 @@ public:
         }
     }
     void show(int window, bool visible) override {
+        perf::TraceScope trace(perf::ActiveProfileTrace(), visible ? "show window" : "hide window", "window");
+        trace.Arg("window", window);
         window::host::RevealWindow(id_of(window), visible, host_displays());
     }
     void raise(int window) override {
@@ -532,6 +556,7 @@ private:
             r.kind = button->pressed ? EventKind::kMouseDown : EventKind::kMouseUp;
             r.x = static_cast<double>(button->x), r.y = static_cast<double>(button->y);
             r.button = mac_button(button->button);
+            trace_click_wait(event, r);
             r.click_count = button->clicks;
             r.relative = button->relative;
             r.modifiers = MacModifierFlags(SDL_GetModState());

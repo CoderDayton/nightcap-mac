@@ -26,6 +26,7 @@
 #include "nightcap/graphics/wayland_subsurfaces.h"
 #include "nightcap/metal/command.h"
 #include "nightcap/metal/upscale.h"
+#include "nightcap/perf/trace.h"
 
 struct SDL_Window;
 
@@ -187,6 +188,8 @@ void drop_child(Id self, LayerState& held) {
 LayerState* realize(Id self, Id device) {
     if (const auto it = g_layers.find(self); it != g_layers.end()) return &it->second;
     const int window = ak::layer_backend_window(self);
+    perf::TraceScope trace(perf::ActiveProfileTrace(), "make layer surface", "window");
+    trace.Arg("window", window);
     auto* sdl = static_cast<SDL_Window*>(appkit_backend().vulkan_window(window));
     if (const auto split = g_split.find(window); split != g_split.end()) {
         return realize_child(self, device, window, *split->second, sdl);
@@ -287,10 +290,15 @@ Id layer_next_drawable(Id self, Sel) {
     Id device = ak::object_prop(self, "device");
     if (device_of(device) == nullptr) return nullptr;
     texture_overrides_new_frame();
+    perf::TraceScope trace(perf::ActiveProfileTrace(), "layer frame", "window");
     const std::lock_guard guard(g_lock);
     LayerState* held = realize(self, device);
     if (held != nullptr) held = follow_view(self, device, held);
     if (held == nullptr) return nullptr;
+    trace.Arg("window", held->window);
+    trace.Arg("width", static_cast<std::int64_t>(ak::slot(self, "drawableSize").v[0]));
+    trace.Arg("height", static_cast<std::int64_t>(ak::slot(self, "drawableSize").v[1]));
+    trace.Arg("shown", held->layer != nullptr);
     if (held->layer == nullptr) {
         std::shared_ptr<metal::Texture> target = offscreen_target(self, device, *held);
         if (target == nullptr) return nullptr;
@@ -463,6 +471,10 @@ void forget_layers(int window) {
 graphics::PaintResult present_window_pixels(int window, const std::uint32_t* pixels, int width, int height,
                                             std::size_t stride, const graphics::Damage& damage, bool opaque) {
     if (g_exiting.load()) return graphics::PaintResult::kFailed;
+    perf::TraceScope trace(perf::ActiveProfileTrace(), "present window pixels", "window");
+    trace.Arg("window", window);
+    trace.Arg("width", width);
+    trace.Arg("height", height);
     const std::lock_guard guard(g_lock);
     auto split = g_split.find(window);
     if (split == g_split.end()) {
@@ -479,6 +491,10 @@ graphics::PaintResult present_window_pixels(int window, const std::uint32_t* pix
 void present_view_pixels(Id view, int window, const std::uint32_t* pixels, int width, int height, std::size_t stride,
                          const graphics::Damage& damage, bool opaque) {
     if (g_exiting.load()) return;
+    perf::TraceScope trace(perf::ActiveProfileTrace(), "present view pixels", "window");
+    trace.Arg("window", window);
+    trace.Arg("width", width);
+    trace.Arg("height", height);
     drop_view_pixels_unless(view, window);
     const std::lock_guard guard(g_lock);
     const auto split = g_split.find(window);

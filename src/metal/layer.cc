@@ -426,6 +426,8 @@ Result<void> Layer::Present(const Drawable& drawable) {
     SummarizeFrame(presented_ns);
     if (trace != nullptr) RecordProfiledFrame(trace, presented_ns);
     perf::TraceScope scope(trace, "present drawable", "present");
+    scope.Arg("width", drawable.frame.extent.width);
+    scope.Arg("height", drawable.frame.extent.height);
     const std::lock_guard guard(lock_);
     struct Returned {
         Layer* layer;

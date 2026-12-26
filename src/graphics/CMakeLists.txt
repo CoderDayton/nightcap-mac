@@ -31,7 +31,7 @@ endif()
 add_library(nightcap_graphics STATIC present_mode_policy.cc overlay_source.cc pacing.cc)
 add_library(Nightcap::Graphics ALIAS nightcap_graphics)
 target_include_directories(nightcap_graphics PUBLIC "${PROJECT_SOURCE_DIR}/include")
-target_link_libraries(nightcap_graphics PRIVATE Nightcap::CompileOptions)
+target_link_libraries(nightcap_graphics PRIVATE Nightcap::Trace Nightcap::CompileOptions)
 
 find_package(Vulkan QUIET)
 if(NOT TARGET Vulkan::Headers)

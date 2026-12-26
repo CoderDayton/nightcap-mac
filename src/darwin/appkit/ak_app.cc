@@ -401,6 +401,13 @@ void convert_raw(const appkit::RawEvent& raw, Id app) {
                      static_cast<int>(raw.kind), raw.button, raw.key, raw.modifiers, raw.relative ? 1 : 0, raw.x, raw.y,
                      raw.window);
     }
+    const bool click = raw.kind == EventKind::kMouseDown || raw.kind == EventKind::kMouseUp;
+    perf::TraceScope trace(click ? perf::ActiveProfileTrace() : nullptr,
+                           raw.kind == EventKind::kMouseDown ? "mouse down" : "mouse up", "click");
+    trace.Arg("window", raw.window);
+    trace.Arg("button", raw.button);
+    trace.Arg("x", static_cast<std::int64_t>(raw.x));
+    trace.Arg("y", static_cast<std::int64_t>(raw.y));
     Id window = window_for_backend(raw.window);
     std::int64_t type = 0;
     switch (raw.kind) {

@@ -172,7 +172,11 @@ TEST(CommandLineTest, ProfileNamesAnAbsoluteTraceFile) {
     ASSERT_NE(trace, nullptr);
     EXPECT_EQ(trace[0], '/');
     EXPECT_TRUE(std::string(trace).ends_with("/trace.json"));
-    unsetenv("NIGHTCAP_PROFILE_TRACE");
+
+    CommandLineOptions child;
+    child.child = true;
+    ASSERT_TRUE(ApplyCommandLineEnvironment(child, &error)) << error;
+    EXPECT_EQ(std::getenv("NIGHTCAP_PROFILE_TRACE"), nullptr);
 }
 
 }
