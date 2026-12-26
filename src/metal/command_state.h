@@ -105,7 +105,9 @@ inline constexpr std::uint32_t kDirtyVertexBuffers = 32;
 inline constexpr std::uint32_t kDirtyOffsets = 64;
 // Shifted left by the air::SlotKind whose descriptor set is stale.
 inline constexpr std::uint32_t kDirtySets = 128;
-inline constexpr std::uint32_t kDirtyEverything = 0x3FF;
+// After the three sets' bits: offsets of the uniform buffers, which go with their set.
+inline constexpr std::uint32_t kDirtyUniforms = 1024;
+inline constexpr std::uint32_t kDirtyEverything = 0x7FF;
 
 struct EmittedState {
     std::optional<VkViewport> viewport;

@@ -91,12 +91,18 @@ struct ShaderLayout {
         std::uint32_t binding = 0;
         bool storage = false;
         std::uint32_t push_offset = 0;
+        // Not 0 for a buffer read as a uniform buffer: the bytes bound.
+        std::uint32_t uniform_bytes = 0;
     };
     ~ShaderLayout();
 
     std::shared_ptr<Device> device;
     std::vector<Slot> slots;
     std::array<std::vector<std::uint32_t>, 3> by_set;
+    // The uniform buffers among `slots`, by binding, as Vulkan takes their offsets.
+    std::vector<std::uint32_t> uniforms;
+    // The same, as buffer slots by stage.
+    std::array<std::bitset<kBufferSlots>, 3> uniform_slots;
     std::array<std::array<std::bitset<kTextureSlots>, 3>, 3> reads;
     std::array<VkDescriptorSetLayout, 3> sets{};
 
@@ -197,7 +203,8 @@ public:
     // Fails for functions that do not translate, a stage in the wrong place,
     // or a format Vulkan lacks.
     static Result<std::unique_ptr<RenderPipeline>> Create(std::shared_ptr<Device> device,
-                                                          const RenderPipelineDescriptor& descriptor);
+                                                          const RenderPipelineDescriptor& descriptor,
+                                                          bool uniform = true);
     ~RenderPipeline();
     RenderPipeline(const RenderPipeline&) = delete;
     RenderPipeline& operator=(const RenderPipeline&) = delete;
@@ -217,6 +224,8 @@ public:
     // None for anything but rigid parts.
     const std::optional<PartVertices>& part() const { return part_; }
     Result<VkPipeline> Get(const RenderVariant& variant);
+    // The same pipeline with no uniform buffers, for a draw that binds one where Vulkan cannot. Made when asked for.
+    Result<std::shared_ptr<RenderPipeline>> Plain();
     bool Made(const RenderVariant& variant);
 
     // Makes the plain triangle variant on a background thread, so the first
@@ -247,6 +256,7 @@ private:
     std::condition_variable built_;
     std::uint32_t building_ = 0;  // one bit per variant key being made
     std::map<std::uint32_t, VkPipeline> made_;
+    std::shared_ptr<RenderPipeline> plain_;
 };
 
 class ComputePipeline final {
@@ -255,7 +265,7 @@ public:
     static constexpr std::uint32_t kPartUploadBytes = 128;
 
     static Result<std::unique_ptr<ComputePipeline>> Create(std::shared_ptr<Device> device,
-                                                           std::shared_ptr<Function> function);
+                                                           std::shared_ptr<Function> function, bool uniform = true);
     ~ComputePipeline();
     ComputePipeline(const ComputePipeline&) = delete;
     ComputePipeline& operator=(const ComputePipeline&) = delete;
@@ -263,6 +273,8 @@ public:
     const ShaderLayout& layout() const { return layout_; }
     // Metal sizes the threadgroup at each dispatch; Vulkan in the pipeline.
     Result<VkPipeline> Get(const std::array<std::uint32_t, 3>& threads_per_group);
+    // As RenderPipeline's.
+    Result<std::shared_ptr<ComputePipeline>> Plain();
     // The AO upsampler's constants and output slots, whose sizes follow the render scale.
     std::optional<std::array<std::uint32_t, 2>> ao_slots() const { return ao_slots_; }
     // The client's kernel that writes moved parts into its list, one an invocation.
@@ -278,6 +290,7 @@ private:
     bool uploads_parts_ = false;
     std::mutex lock_;
     std::map<std::array<std::uint32_t, 3>, VkPipeline> made_;
+    std::shared_ptr<ComputePipeline> plain_;
 };
 
 }

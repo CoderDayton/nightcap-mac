@@ -41,6 +41,11 @@ DeviceCapabilities QueryCapabilities(VkPhysicalDevice physical_device) {
     out.sample_counts = limits.framebufferColorSampleCounts & limits.framebufferDepthSampleCounts &
                         limits.framebufferStencilSampleCounts;
 
+    out.uniform_blocks =
+        std::min(limits.maxDescriptorSetUniformBuffersDynamic, limits.maxPerStageDescriptorUniformBuffers);
+    out.uniform_bytes = limits.maxUniformBufferRange;
+    out.uniform_alignment = static_cast<std::uint32_t>(limits.minUniformBufferOffsetAlignment);
+
     // The largest heap the GPU owns; on shared memory that is the system's.
     std::uint64_t largest_heap = 0;
     for (std::uint32_t i = 0; i < memory.memoryHeapCount; ++i) {

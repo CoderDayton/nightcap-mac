@@ -59,6 +59,8 @@ private:
         // Byte offset: `dynamic`, when not 0, plus `constant`.
         Id dynamic = 0;
         std::uint32_t constant = 0;
+        // A power of two that divides `dynamic`.
+        std::uint32_t multiple = 1;
     };
     // A block of the function, or one test of a switch.
     struct Node {
@@ -110,6 +112,8 @@ private:
     void FlattenConstant(LLVMValueRef constant, std::uint64_t offset, std::vector<std::uint32_t>& words);
     Id OffsetOf(const Pointer& pointer);
     Id WordAt(const Pointer& pointer, std::uint32_t offset);
+    // The 16 bytes of a uniform block that `at` is in.
+    Id RowAt(const Region& region, const Pointer& at);
     Id Load(LLVMTypeRef type, const Pointer& pointer, std::uint32_t offset);
     void Store(LLVMTypeRef type, Id value, const Pointer& pointer, std::uint32_t offset);
     // `value` kept to `bits`, as a narrower integer type's arithmetic would.
@@ -139,6 +143,8 @@ private:
 
     std::vector<Id> interface_;
     Id buffer_block_ = 0;
+    // By size in bytes.
+    std::map<std::uint32_t, Id> uniform_blocks_;
     std::vector<LLVMValueRef> buffers_;
     Id buffer_offsets_ = 0;
     LLVMValueRef position_ = nullptr;

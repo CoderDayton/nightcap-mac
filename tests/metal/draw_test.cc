@@ -970,10 +970,53 @@ TEST_F(MetalDrawTest, ASlotThePipelineDoesNotReadLeavesItsSetsAlone) {
     EXPECT_EQ(encode(true), encode(false));
 }
 
-TEST_F(MetalDrawTest, CountsOffsetPushesThatComeWithABufferSetBind) {
+TEST_F(MetalDrawTest, ReadsAUniformBlockWhereverMetalPutsIt) {
     auto target = Target(kRGBA8Unorm, kSize);
     auto pipeline = Pipeline(Describe(kTintFragmentShader));
     ASSERT_TRUE(target && pipeline);
+    ASSERT_EQ(pipeline->layout().uniforms.size(), 2U);
+    // Red, then green where most GPUs cannot bind a uniform buffer, then blue in the buffer's last 16 bytes.
+    std::vector<float> tints(68, 0.0F);
+    const std::array<std::uint64_t, 3> offsets{0, 20, 256};
+    for (std::size_t i = 0; i < offsets.size(); ++i) {
+        tints[offsets[i] / 4 + i] = 1.0F;
+        tints[offsets[i] / 4 + 3] = 1.0F;
+    }
+    const std::array<std::size_t, 6> rows{0, 2, 0, 1, 2, 0};
+    auto buffer = NewBuffer();
+    ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(target, {0, 0, 0, 1})));
+    buffer->SetRenderPipeline(pipeline);
+    buffer->SetBuffer(Stage::kVertex, 0, Covering(), 0);
+    buffer->SetBuffer(Stage::kVertex, 1, Holding<float>({0, 0, 0, 0}), 0);
+    buffer->SetBuffer(Stage::kFragment, 0, Holding(tints), 0);
+    for (std::uint32_t row = 0; row < rows.size(); ++row) {
+        // As the client does: a pipeline that was swapped for its plain one comes back.
+        if (row == 4) buffer->SetRenderPipeline(pipeline);
+        buffer->SetBufferOffset(Stage::kFragment, 0, offsets[rows[row]]);
+        buffer->SetScissor(0, row, kSize, 1);
+        const Result<void> drawn = buffer->Draw(Primitive::kTriangle, 0, 3, 1, 0);
+        ASSERT_TRUE(drawn) << drawn.error().message;
+    }
+    buffer->EndRenderPass();
+    (void)EncodeTotalsNow().Take();
+    Run(*buffer);
+    const EncodeCounts counts = EncodeTotalsNow().Take();
+    // Only the plain pipeline's draw pushes. Some AMD GPUs bind at any multiple of 4 and never need it.
+    EXPECT_EQ(counts.pushes, offsets[1] % device_->capabilities().uniform_alignment == 0 ? 0U : 1U);
+    EXPECT_EQ(counts.buffer_set_binds, 6U);
+
+    const std::vector<Pixel> pixels = Read(target);
+    const std::array<Pixel, 3> colors{Pixel{255, 0, 0, 255}, Pixel{0, 255, 0, 255}, Pixel{0, 0, 255, 255}};
+    for (std::uint32_t row = 0; row < rows.size(); ++row) EXPECT_EQ(pixels[At(3, row)], colors[rows[row]]) << row;
+}
+
+TEST_F(MetalDrawTest, CountsOffsetPushesThatComeWithABufferSetBind) {
+    auto target = Target(kRGBA8Unorm, kSize);
+    auto uniform = Pipeline(Describe(kTintFragmentShader));
+    ASSERT_TRUE(target && uniform);
+    const auto plain = uniform->Plain();
+    ASSERT_TRUE(plain) << plain.error().message;
+    const std::shared_ptr<RenderPipeline> pipeline = *plain;
     auto buffer = NewBuffer();
     ASSERT_TRUE(buffer->BeginRenderPass(ClearPass(target, {0, 0, 0, 1})));
     buffer->SetRenderPipeline(pipeline);
