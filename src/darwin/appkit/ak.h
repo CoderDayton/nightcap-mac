@@ -210,6 +210,8 @@ void start_window_drag(Id window, Sel, Id event);
 const std::vector<Id>& open_windows();
 bool any_window_visible();
 void note_window_closed();
+// Whether a dialog or sheet keeps the user from `window`.
+bool blocked_by_modal(Id window);
 void open_in_app(std::string link, std::string_view origin);
 bool open_in_browser(const std::string& url);
 // Asked when a window is ordered in or out; true when another process shows its content, so its

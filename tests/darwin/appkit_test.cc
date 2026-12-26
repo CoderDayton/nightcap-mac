@@ -785,6 +785,24 @@ TEST_F(DarwinAppKitPopups, MenusCloseWithTheFocusOrWhenTheWindowSystemAsks) {
     EXPECT_EQ(call("_probe_popup_closes"), 3);
     EXPECT_TRUE(backend()->opened(again));
 }
+TEST_F(DarwinAppKitPopups, AWindowADialogBlocksIgnoresItsCloseButton) {
+    const auto open_dialog = probe<int (*)(int)>(linker_, "_probe_open_dialog");
+    const auto end_dialog = probe<void (*)(int)>(linker_, "_probe_end_dialog");
+    const int first = open_dialog(0);
+    const int second = open_dialog(1);
+    send(window_, appkit::EventKind::kWindowClose);
+    send(first, appkit::EventKind::kWindowClose);
+    EXPECT_TRUE(backend()->opened(window_));
+    EXPECT_TRUE(backend()->opened(first));
+    send(second, appkit::EventKind::kWindowClose);
+    EXPECT_FALSE(backend()->opened(second));
+    end_dialog(1);
+    send(first, appkit::EventKind::kWindowClose);
+    EXPECT_FALSE(backend()->opened(first));
+    end_dialog(0);
+    send(window_, appkit::EventKind::kWindowClose);
+    EXPECT_FALSE(backend()->opened(window_));
+}
 TEST_F(DarwinAppKitPopups, MenusOutliveTheWindowTheyOpenedOver) {
     const int menu = call("_probe_open_menu");
     call("_probe_close_main_window");

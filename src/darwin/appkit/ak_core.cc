@@ -1991,7 +1991,8 @@ void window_deliver(Id window, const appkit::RawEvent& event) {
     case EventKind::kWindowClose:
         if (s.popup_of != nullptr) {
             dismiss_popup(window);
-        } else {
+        } else if (!host_displays() || !blocked_by_modal(window)) {
+            // Qt drops the close of a window a dialog blocks but still answers that it may close.
             window_perform_close(window, nullptr, nullptr);
         }
         break;

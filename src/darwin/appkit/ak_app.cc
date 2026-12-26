@@ -934,6 +934,13 @@ Id app_focused_element(Id, Sel) { return nullptr; }
 
 std::uint64_t pressed_buttons() { return g_pressed_buttons; }
 
+bool blocked_by_modal(Id window) {
+    if (object_prop(window, "attachedSheet") != nullptr) return true;
+    if (g_modal_sessions.empty() || g_modal_sessions.back()->window == window) return false;
+    return std::ranges::contains(g_modal_sessions, window, &ModalSession::window) ||
+           msg<signed char>(window, "worksWhenModal") == 0;
+}
+
 void set_current_event(Id event) {
     if (event == g_current_event) return;
     objc::retain(event);

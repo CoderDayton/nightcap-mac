@@ -1640,6 +1640,13 @@ static void stop_modal(void* unused) {
 }
 
 // Qt's dialogs run either a session they pump themselves or a blocking modal loop.
+static void* dialog_sessions[2];
+int probe_open_dialog(int which) {
+    id window = [[NSWindow alloc] initWithContentRect:(NSRect){{0, 0}, {50, 50}} styleMask:3 backing:2 defer:NO];
+    dialog_sessions[which] = [NSApp beginModalSessionForWindow:window];
+    return (int)[window windowNumber];
+}
+void probe_end_dialog(int which) { [NSApp endModalSession:dialog_sessions[which]]; }
 int probe_modal_session(void) {
     id window = [[NSWindow alloc] initWithContentRect:(NSRect){{0, 0}, {50, 50}} styleMask:1 backing:2 defer:NO];
     void* session = [NSApp beginModalSessionForWindow:window];
