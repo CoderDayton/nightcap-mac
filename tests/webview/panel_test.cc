@@ -34,6 +34,7 @@ protected:
         host.cursor = [this](std::uint32_t shape) { cursor_ = shape; };
         host.clipboard = [this] { return clipboard_; };
         host.copied = [this](std::string text) { clipboard_ = std::move(text); };
+        host.copied_image = [this](std::string png) { image_ = std::move(png); };
         auto opened = PanelDisplay::open(size, "keymap", std::move(host));
         ASSERT_TRUE(opened);
         display_ = std::move(*opened);
@@ -50,7 +51,7 @@ protected:
     std::unique_ptr<PanelDisplay> display_;
     int changes_ = 0;
     std::uint32_t cursor_ = 99;
-    std::string clipboard_;
+    std::string clipboard_, image_;
 };
 
 TEST_F(PanelTest, PageWindowFillsThePanelAndDrawsIntoIt) {
@@ -297,6 +298,34 @@ TEST_F(PanelTest, ClipboardGoesBothWays) {
     display_->set_focused(false);
     display_->set_focused(true);
     EXPECT_NE(find(exchange(), source, 2), nullptr);
+}
+
+TEST_F(PanelTest, ACopiedPictureLeavesThePanelAsAPng) {
+    const std::uint32_t manager = bind("wl_data_device_manager"), device = take();
+    send(manager, 1).u32(device).u32(seat_);
+    const Window w = window();
+    paint(w.surface, 200, 100, kRed);
+    display_->set_visible(true);
+    display_->set_focused(true);
+    exchange();
+    display_->key(46, true);
+    const std::uint32_t pressed = words(*find(exchange(), keyboard_, 3)).at(0);
+    const std::uint32_t source = take();
+    send(manager, 0).u32(source);
+    // WebKit offers a picture's address too.
+    for (const char* type : {"text/plain", "text/html", "image/png"}) send(source, 0).string(type);
+    send(device, 1).u32(source).u32(pressed);
+    const auto events = exchange();
+    ASSERT_NE(find(events, source, 1), nullptr);
+    {
+        ASSERT_FALSE(wire_->fds().empty());
+        const UniqueFd out = std::move(wire_->fds().back());
+        ASSERT_EQ(::write(out.get(), "\x89PNG\0", 5), 5);
+    }
+    exchange();
+    exchange();
+    EXPECT_EQ(image_, std::string("\x89PNG\0", 5));
+    EXPECT_EQ(clipboard_, "");
 }
 
 TEST_F(PanelTest, OnlyAPageInUseCopies) {

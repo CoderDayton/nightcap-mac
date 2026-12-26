@@ -156,6 +156,7 @@ public:
 
     virtual std::string clipboard() = 0;
     virtual void set_clipboard(const std::string& text) = 0;
+    virtual void set_clipboard_image(const std::string& png) { (void)png; }
     virtual void set_cursor_visible(bool visible) = 0;
     // Shape 0 arrow, 1 text, 2 pointing hand, 3 custom (rgba is w*h*4 bytes, hot spot in pixels), 4 crosshair,
     // 5 left-right resize, 6 up-down, 7 NE-SW, 8 NW-SE, 9 not allowed, 10 hand grab.
@@ -231,7 +232,9 @@ public:
     void poll(int, std::vector<RawEvent>& out) override;
     void wake() override;
     std::string clipboard() override { return clipboard_; }
-    void set_clipboard(const std::string& text) override { clipboard_ = text; }
+    void set_clipboard(const std::string& text) override { clipboard_ = text, clipboard_image_.clear(); }
+    void set_clipboard_image(const std::string& png) override { clipboard_image_ = png, clipboard_.clear(); }
+    const std::string& clipboard_image() const { return clipboard_image_; }
     void set_cursor_visible(bool) override {}
     struct CursorPicture {
         std::vector<unsigned char> rgba;
@@ -288,7 +291,7 @@ public:
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
-    std::string clipboard_;
+    std::string clipboard_, clipboard_image_;
     int cursor_shape_ = 0;
     CursorPicture cursor_picture_;
     double mouse_x_ = 0, mouse_y_ = 0;

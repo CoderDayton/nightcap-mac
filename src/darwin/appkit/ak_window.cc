@@ -358,6 +358,11 @@ public:
             std::fprintf(stderr, "[nightcap] %s\n", written.error().message.c_str());
         }
     }
+    void set_clipboard_image(const std::string& png) override {
+        if (const Result<void> written = platform::WriteClipboardPng(png); !written) {
+            std::fprintf(stderr, "[nightcap] %s\n", written.error().message.c_str());
+        }
+    }
     void set_cursor_visible(bool visible) override { cursor_hidden_ = !visible; }
     std::array<std::uint32_t, 4> key_characters(std::uint32_t mac_key) override {
         return platform::KeyLevelsOf(mac_key);

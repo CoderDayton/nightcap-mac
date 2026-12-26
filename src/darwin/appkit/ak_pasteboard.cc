@@ -3,8 +3,9 @@
 
 // The Carbon Pasteboard API, which Qt's clipboard is built on. Each named
 // pasteboard is one shared object; the clipboard's text flavors also go to
-// and come from the host clipboard.
+// and come from the host clipboard, and its pictures go there.
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cstring>
@@ -42,6 +43,7 @@ constexpr std::uint32_t kFlavorPromised = 1u << 9;
 constexpr std::string_view kClipboardName = "com.apple.pasteboard.clipboard";
 constexpr std::string_view kUtf8Text = "public.utf8-plain-text";
 constexpr std::string_view kUtf16Text = "public.utf16-plain-text";
+constexpr std::string_view kPicture = "public.tiff";  // a PNG inside: see image_io.cc
 
 using PromiseKeeper = std::int32_t (*)(Id board, void* item, Id flavor, void* context);
 
@@ -126,6 +128,17 @@ void adopt_host_text(Board& board, std::string text) {
 void write_host_text(Board& board, const std::string& text) {
     board.host_text = text;
     appkit_backend().set_clipboard(text);
+}
+
+// The host holds one or the other, and text wins.
+void write_host_picture(Board& board, Id data) {
+    const std::string_view png = fnd::data_view(data);
+    if (!png.starts_with("\x89PNG")) return;
+    for (const Item& item : board.items) {
+        if (std::ranges::any_of(item.flavors, [](const Flavor& flavor) { return is_text(flavor.type); })) return;
+    }
+    board.cleared_text.clear();
+    appkit_backend().set_clipboard_image(std::string(png));
 }
 
 Id board_named(const std::string& name) {
@@ -277,7 +290,7 @@ std::int32_t pasteboard_copy_flavor_data(Id self, void* id, Id type, Id* out) {
     return kBadFlavor;
 }
 
-void resolve_text_promises(void* raw) {
+void resolve_host_promises(void* raw) {
     Id self = static_cast<Id>(raw);
     Board& board = board_of(self);
     std::vector<std::pair<void*, std::string>> pending;
@@ -286,7 +299,8 @@ void resolve_text_promises(void* raw) {
         board.resolve_queued = false;
         for (const Item& item : board.items) {
             for (const Flavor& flavor : item.flavors) {
-                if (flavor.data == nullptr && is_text(flavor.type)) pending.emplace_back(item.id, flavor.type);
+                if (flavor.data == nullptr && (is_text(flavor.type) || flavor.type == kPicture))
+                    pending.emplace_back(item.id, flavor.type);
             }
         }
     }
@@ -309,14 +323,16 @@ std::int32_t pasteboard_put_flavor(Id self, void* id, Id type, Id data, std::uin
     if (flavor != nullptr && (flavor->data != nullptr || data == nullptr)) return kDuplicateFlavor;
     if (flavor == nullptr) flavor = &item->flavors.emplace_back(Flavor{name, nullptr, flags});
     flavor->data = data != nullptr ? objc::retain(data) : nullptr;
-    if (!board.clipboard || !is_text(name)) return kNoErr;
-    if (data != nullptr) {
+    if (!board.clipboard || (!is_text(name) && name != kPicture)) return kNoErr;
+    if (data != nullptr && name == kPicture) {
+        write_host_picture(board, data);
+    } else if (data != nullptr) {
         board.cleared_text.clear();
         write_host_text(board, text_of(name, data));
     } else if (!board.resolve_queued) {
         // Qt records its promise after this call returns; resolve once it has.
         board.resolve_queued = true;
-        queue_async_f(main_queue_object(), objc::retain(self), resolve_text_promises);
+        queue_async_f(main_queue_object(), objc::retain(self), resolve_host_promises);
     }
     return kNoErr;
 }

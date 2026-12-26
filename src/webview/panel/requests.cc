@@ -649,7 +649,7 @@ void PanelDisplay::Server::close_popups() {
     }
 }
 
-// ---- The clipboard. Text only, both ways.
+// ---- The clipboard. Text both ways; a picture only leaves the page.
 
 bool PanelDisplay::Server::answer_data(const Object& object, std::uint32_t id, std::uint16_t opcode, Arguments& in) {
     if (object.kind == Kind::kDataManager) {
@@ -687,11 +687,19 @@ bool PanelDisplay::Server::answer_data(const Object& object, std::uint32_t id, s
             if (key_focus_ != 0) offer_clipboard();
             return true;
         }
-        const auto type = std::ranges::find_if(found->second, text_type);
+        // A picture comes with its address as text.
+        auto type = host_.copied_image ? std::ranges::find(found->second, "image/png") : found->second.end();
+        const bool picture = type != found->second.end();
+        if (!picture) type = std::ranges::find_if(found->second, text_type);
         int ends[2] = {-1, -1};
         if (type == found->second.end() || ::pipe2(ends, O_CLOEXEC) != 0) return true;
         event(source, 1).string(*type).fd(UniqueFd(ends[1]));
-        transfers_.receive(UniqueFd(ends[0]), [this](std::string text) {
+        transfers_.receive(UniqueFd(ends[0]), [this, picture](std::string text) {
+            if (picture) {
+                copied_.clear();
+                host_.copied_image(std::move(text));
+                return;
+            }
             copied_ = text;
             if (host_.copied) host_.copied(std::move(text));
         });

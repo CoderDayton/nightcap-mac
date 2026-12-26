@@ -131,7 +131,8 @@ TEST_F(WebViewHelperTest, APageInAPanelPaintsAndTakesInput) {
                                      {.changed = {},
                                       .cursor = [&](std::uint32_t shape) { cursor = shape; },
                                       .clipboard = [&] { return clipboard; },
-                                      .copied = [&](std::string text) { clipboard = std::move(text); }});
+                                      .copied = [&](std::string text) { clipboard = std::move(text); },
+                                      .copied_image = {}});
     ASSERT_TRUE(opened);
     PanelDisplay& display = **opened;
     display.set_visible(true);

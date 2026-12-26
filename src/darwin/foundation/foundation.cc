@@ -388,8 +388,10 @@ loader::HostLibrary make_cfnetwork() {
 }
 
 loader::HostLibrary make_imageio() {
-    return string_constants("ImageIO", {},
-                            {{"kCGImagePropertyPixelWidth", "PixelWidth"}, {"kCGImagePropertyPixelHeight", "PixelHeight"}});
+    loader::HostLibrary library = string_constants(
+        "ImageIO", {}, {{"kCGImagePropertyPixelWidth", "PixelWidth"}, {"kCGImagePropertyPixelHeight", "PixelHeight"}});
+    register_image_io(library);
+    return library;
 }
 
 loader::HostLibrary make_diskarbitration() {

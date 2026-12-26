@@ -11,5 +11,6 @@ namespace nightcap::platform {
 
 Result<std::string> ReadClipboardText();
 Result<void> WriteClipboardText(const std::string& text);
+Result<void> WriteClipboardPng(std::string png);
 
 }

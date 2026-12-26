@@ -1699,6 +1699,64 @@ TEST_F(DarwinAppKit, ACopyWithoutTextSurvivesAClipboardManager) {
     host<std::int32_t (*)(void*)>(services, "_PasteboardClear")(board);
 }
 
+#ifdef NIGHTCAP_TEST_CG_DRAWS
+// Qt's way of copying a picture: it promises a TIFF and encodes it with ImageIO when asked for it.
+TEST_F(DarwinAppKit, ACopiedPictureReachesTheDesktopAsAPng) {
+    const loader::HostLibrary services = make_applicationservices();
+    static const loader::HostLibrary imageio = make_imageio();
+    static const loader::HostLibrary graphics = make_coregraphics();
+    const auto text = [](const char* utf8) {
+        return objc::send<objc::Id>(reinterpret_cast<objc::Id>(objc::class_named("NSString")),
+                                    objc::sel_register("stringWithUTF8String:"), utf8);
+    };
+    using Keeper = std::int32_t (*)(void*, void*, objc::Id, void*);
+    using Put = std::int32_t (*)(void*, void*, void*, void*, std::uint32_t);
+    static Put put;
+    put = host<Put>(services, "_PasteboardPutItemFlavor");
+    const Keeper keeper = [](void* board, void* item, objc::Id type, void*) -> std::int32_t {
+        static const std::uint32_t pixels[2] = {0xffff0000, 0x80000080};
+        const auto provider = host<void* (*)(void*, const void*, std::size_t, void*)>(
+            graphics, "_CGDataProviderCreateWithData")(nullptr, pixels, sizeof pixels, nullptr);
+        const auto space = host<void* (*)(void*)>(
+            graphics, "_CGColorSpaceCreateWithName")(*host<objc::Id*>(graphics, "_kCGColorSpaceSRGB"));
+        constexpr std::uint32_t kPremultipliedArgb = 2 | 2u << 12;
+        const auto image = host<void* (*)(std::size_t, std::size_t, std::size_t, std::size_t, std::size_t, void*,
+                                          std::uint32_t, void*, const double*, bool, std::int32_t)>(
+            graphics, "_CGImageCreate")(2, 1, 8, 32, 8, space, kPremultipliedArgb, provider, nullptr, false, 0);
+        objc::Id data = objc::send<objc::Id>(reinterpret_cast<objc::Id>(objc::class_named("NSMutableData")),
+                                             objc::sel_register("data"));
+        void* encoder = host<void* (*)(void*, void*, std::size_t, void*)>(imageio, "_CGImageDestinationCreateWithData")(
+            data, type, 1, nullptr);
+        if (encoder == nullptr) return -1;
+        host<void (*)(void*, void*, void*)>(imageio, "_CGImageDestinationAddImage")(encoder, image, nullptr);
+        if (!host<bool (*)(void*)>(imageio, "_CGImageDestinationFinalize")(encoder)) return -1;
+        objc::release(static_cast<objc::Id>(encoder));
+        return put(board, item, type, data, 0);
+    };
+    void* board = nullptr;
+    ASSERT_EQ(host<std::int32_t (*)(void*, void**)>(services, "_PasteboardCreate")(
+                  text("com.apple.pasteboard.clipboard"), &board),
+              0);
+    host<std::int32_t (*)(void*)>(services, "_PasteboardClear")(board);
+    host<std::int32_t (*)(void*, Keeper, void*)>(services, "_PasteboardSetPromiseKeeper")(board, keeper, nullptr);
+    ASSERT_EQ(put(board, &board, text("public.tiff"), nullptr, 0), 0);
+    call("_probe_pump");
+
+    const std::string png = backend()->clipboard_image();
+    ASSERT_GT(png.size(), 33U);
+    EXPECT_EQ(png.substr(0, 8), "\x89PNG\r\n\x1a\n");
+    EXPECT_EQ(png.substr(16, 8), std::string("\0\0\0\2\0\0\0\1", 8)) << "two pixels by one";
+
+    ASSERT_EQ(put(board, &board, text("public.utf8-plain-text"),
+                  objc::send<objc::Id>(text("words"), objc::sel_register("dataUsingEncoding:"), std::uint64_t{4}), 0),
+              0);
+    EXPECT_EQ(backend()->clipboard(), "words");
+    EXPECT_EQ(backend()->clipboard_image(), "") << "one copy replaces the other";
+    host<std::int32_t (*)(void*, Keeper, void*)>(services, "_PasteboardSetPromiseKeeper")(board, nullptr, nullptr);
+    host<std::int32_t (*)(void*)>(services, "_PasteboardClear")(board);
+}
+#endif
+
 class DarwinAppKitDrags : public DarwinAppKit {
 protected:
     void SetUp() override {

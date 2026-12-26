@@ -36,6 +36,7 @@ public:
         std::function<void(std::uint32_t)> cursor;
         std::function<std::string()> clipboard;
         std::function<void(std::string)> copied;
+        std::function<void(std::string)> copied_image;  // a PNG
     };
 
     static Result<std::unique_ptr<PanelDisplay>> open(PanelSize size, std::string keymap, Host host);

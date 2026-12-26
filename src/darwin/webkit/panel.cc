@@ -159,7 +159,8 @@ Result<std::unique_ptr<Panel>> Panel::open(Id view) {
         {.changed = [raw] { ak::overlay_changed(raw->view_, raw->display_->take_damage()); },
          .cursor = [raw](std::uint32_t shape) { raw->show_cursor(shape); },
          .clipboard = [] { return appkit_backend().clipboard(); },
-         .copied = [](const std::string& text) { appkit_backend().set_clipboard(text); }});
+         .copied = [](const std::string& text) { appkit_backend().set_clipboard(text); },
+         .copied_image = [](const std::string& png) { appkit_backend().set_clipboard_image(png); }});
     if (!display) return fail(display.error().message);
     panel->display_ = std::move(*display);
     static const bool added = (add_methods(), true);

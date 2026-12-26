@@ -141,6 +141,7 @@ add_library(nightcap_darwin STATIC
   graphics/cg.h
   graphics/cg_geometry.cc
   graphics/cg_color.cc
+  graphics/image_io.cc
   graphics/cg_image.cc
   graphics/cg_context.cc
   coretext/coretext.cc
