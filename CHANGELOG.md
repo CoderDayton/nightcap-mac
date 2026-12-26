@@ -11,6 +11,10 @@ This file lists Nightcap Mac's releases.
   camera, up to 200 pieces or as many as your PC has time for.
 - **Navy and magenta blotches in some games:** games that posterize with a huge fog color, such as Nullscape, turned
   grays navy and magenta and crushed soft lighting under Metal. Colors without fog now stay as the game made them.
+- **Lower input delay under a frame rate cap:** after a slow frame, every later frame waited longer before it was shown.
+  The wait now goes away again.
+- **Roblox's downloads are kept on disk:** they went to `/tmp`, which often takes up memory and is emptied on a reboot.
+  They're now in `~/.cache/nightcap/player`, and Clear Roblox cache clears them too.
 
 ## 0.2.7 - 2026-12-24
 

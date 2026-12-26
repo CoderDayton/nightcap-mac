@@ -197,9 +197,10 @@ private:
                 std::uint64_t due_ns = drawable->present_at_ns;
                 const std::uint64_t now_ns = graphics::pacing::Now();
                 if (drawable->min_interval_ns > 0) {
-                    due_ns = MinimumDurationDue(due_ns, drawable->min_interval_ns, last_slot_ns_, last_present_ns_);
+                    due_ns = pacer_.Due(due_ns, drawable->min_interval_ns, queued_ns, last_present_ns_);
+                } else {
+                    pacer_.Reset();
                 }
-                last_slot_ns_ = drawable->min_interval_ns > 0 ? due_ns : 0;
                 if (due_ns > now_ns) {
                     const auto until = std::chrono::steady_clock::now() +
                                        std::chrono::nanoseconds(std::min(due_ns - now_ns, kLongestHoldNs));
@@ -231,7 +232,7 @@ private:
     std::shared_ptr<Layer::Drawable> pending_;
     std::uint64_t queued_ns_ = 0;
     std::uint64_t last_present_ns_ = 0;
-    std::uint64_t last_slot_ns_ = 0;
+    PresentPacer pacer_;
     Result<void> failure_;
     bool busy_ = false;
     bool stopped_ = false;
