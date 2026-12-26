@@ -75,9 +75,9 @@ Result<void> remove_entry(const fs::path& path) {
 
 fs::path RobloxDataRoot(const Paths& paths) { return paths.home() / "Library/Roblox"; }
 
-fs::path RobloxTemporaryRoot(const Paths& paths) { return paths.cache_root() / "tmp"; }
+fs::path RobloxTemporaryRoot(const Paths& paths) { return paths.cache_root() / "player"; }
 
-fs::path StudioTemporaryRoot(const Paths& paths) { return paths.cache_root() / "studio" / "tmp"; }
+fs::path StudioTemporaryRoot(const Paths& paths) { return paths.cache_root() / "studio"; }
 
 fs::path RobloxDataLockPath(const Paths& paths) { return paths.state_root() / "in-use.lock"; }
 

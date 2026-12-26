@@ -17,7 +17,7 @@ using test_support::WriteFile;
 class ServicesTest : public ::testing::Test {
 protected:
     CachePaths cache() const {
-        return {scratch_.path() / "roblox", scratch_.path() / "tmp/Roblox", scratch_.path() / "roblox.lock"};
+        return {scratch_.path() / "roblox", scratch_.path() / "player/Roblox", scratch_.path() / "roblox.lock"};
     }
     test_support::ScratchDir scratch_;
 };
@@ -59,7 +59,7 @@ TEST_F(ServicesTest, LinkedStorageDoesNotKeepTheDownloadsFromBeingCleared) {
 TEST_F(ServicesTest, TheCacheStaysWhileStudioRuns) {
     CachePaths paths = cache();
     paths.studio_lock = scratch_.path() / "studio" / "instance.lock";
-    paths.studio_temporary = scratch_.path() / "studio/tmp/Roblox";
+    paths.studio_temporary = scratch_.path() / "studio/Roblox";
     const fs::path asset = paths.roblox_data / "rbx-storage" / "a";
     const fs::path studio_asset = paths.studio_temporary / "rbx-storage" / "0a" / "asset";
     WriteFile(asset, "x");
