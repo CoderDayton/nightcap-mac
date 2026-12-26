@@ -16,6 +16,9 @@
 namespace nightcap::runtime {
 
 std::filesystem::path RobloxDataRoot(const Paths& paths);
+// The client's temporary directory. It keeps its downloaded assets there, in RobloxTemporaryRoot() / "Roblox", so it is
+// on disk rather than in /tmp, which is often memory and is lost on a reboot.
+std::filesystem::path RobloxTemporaryRoot(const Paths& paths);
 std::filesystem::path RobloxDataLockPath(const Paths& paths);
 
 class RobloxDataLock {
@@ -36,5 +39,8 @@ Result<std::optional<RobloxDataLock>> AcquireRobloxDataLock(const std::filesyste
 std::uintmax_t RobloxCacheBytes(const std::filesystem::path& roblox_data_root);
 
 Result<std::uintmax_t> ClearRobloxCache(const RobloxDataLock& held, const std::filesystem::path& roblox_data_root);
+
+// Every start of the client leaves an empty ContentProvider_<pid> folder behind.
+void RemoveEmptyContentProviders(const RobloxDataLock& held, const std::filesystem::path& roblox_data_root);
 
 }

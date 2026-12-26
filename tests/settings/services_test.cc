@@ -16,7 +16,9 @@ using test_support::WriteFile;
 
 class ServicesTest : public ::testing::Test {
 protected:
-    CachePaths cache() const { return {scratch_.path() / "roblox", scratch_.path() / "roblox.lock"}; }
+    CachePaths cache() const {
+        return {scratch_.path() / "roblox", scratch_.path() / "player/Roblox", scratch_.path() / "roblox.lock"};
+    }
     test_support::ScratchDir scratch_;
 };
 
@@ -24,7 +26,9 @@ TEST_F(ServicesTest, ClearingTheCacheSaysWhatItClearedOrWhyItCouldNot) {
     WriteFile(cache().roblox_data / "rbx-storage" / "a", std::string(1000, 'x'));
     WriteFile(cache().roblox_data / "ContentProvider_1" / "b", std::string(24, 'x'));
     WriteFile(cache().roblox_data / "keep.txt", "x");
-    EXPECT_EQ(CacheBytes(cache()), 1024U);
+    WriteFile(cache().roblox_temporary / "rbx-storage" / "0a" / "asset", std::string(500, 'x'));
+    WriteFile(cache().roblox_temporary / "rwlock", "");
+    EXPECT_EQ(CacheBytes(cache()), 1524U);
     {
         Result<instance::InstanceLock> held = instance::InstanceLock::acquire(cache().lock_file);
         ASSERT_TRUE(held.has_value());
@@ -35,9 +39,21 @@ TEST_F(ServicesTest, ClearingTheCacheSaysWhatItClearedOrWhyItCouldNot) {
     Result<CacheClear> cleared = ClearCache(cache(), std::nullopt);
     ASSERT_TRUE(cleared.has_value());
     EXPECT_EQ(cleared->status, CacheClearStatus::kCleared);
-    EXPECT_EQ(cleared->bytes, 1024U);
+    EXPECT_EQ(cleared->bytes, 1524U);
     EXPECT_EQ(CacheBytes(cache()), 0U);
     EXPECT_TRUE(fs::exists(cache().roblox_data / "keep.txt"));
+    EXPECT_FALSE(fs::exists(cache().roblox_temporary / "rbx-storage" / "0a"));
+    EXPECT_TRUE(fs::exists(cache().roblox_temporary / "rwlock"));
+}
+
+TEST_F(ServicesTest, LinkedStorageDoesNotKeepTheDownloadsFromBeingCleared) {
+    WriteFile(scratch_.path() / "elsewhere" / "a", "x");
+    fs::create_directories(cache().roblox_data);
+    fs::create_directory_symlink(scratch_.path() / "elsewhere", cache().roblox_data / "rbx-storage");
+    WriteFile(cache().roblox_temporary / "rbx-storage" / "0a" / "asset", std::string(500, 'x'));
+    EXPECT_FALSE(ClearCache(cache(), std::nullopt).has_value());
+    EXPECT_EQ(CacheBytes(cache()), 0U);
+    EXPECT_TRUE(fs::exists(scratch_.path() / "elsewhere" / "a"));
 }
 
 TEST_F(ServicesTest, WithoutAnInstanceDirNightcapIsNotRunningAndCannotRestart) {
