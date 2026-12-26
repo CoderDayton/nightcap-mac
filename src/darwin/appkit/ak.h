@@ -231,6 +231,10 @@ void window_deliver(Id window, const appkit::RawEvent& event);
 void refit_open_windows(int shorter);
 void text_input_focus_changed();
 void text_input_follow_text_box();
+void text_input_qt_focus_moved();
+// Drop, or keep, what an input method is still composing. False when it wasn't composing.
+bool text_input_discard();
+bool text_input_finish();
 void text_input_caret_moved(Id view);
 void text_input_forget(Id object);
 void text_input_deliver(Id window, const appkit::RawEvent& event);

@@ -79,6 +79,7 @@ struct RawEvent {
 
 struct TextInputRect {
     double x = 0, y = 0, width = 0, height = 0;
+    bool operator==(const TextInputRect&) const = default;
 };
 
 struct Display {

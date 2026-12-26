@@ -844,6 +844,21 @@ TEST_F(DarwinAppKitPopups, FramelessToolWindowsOpenInPlaceAndTakeTheKeyboard) {
     send(window_, appkit::EventKind::kKeyDown);
     EXPECT_EQ(call("_probe_tool_panel_keys"), 1);
 }
+TEST_F(DarwinAppKitPopups, AToolWindowTakesTextInputThroughTheWindowThatHasTheKeyboard) {
+    const auto takes_text = probe<int (*)(int)>(linker_, "_probe_qt_input_takes_text");
+    ASSERT_NE(takes_text, nullptr);
+    use_host_displays(true);
+    call("_probe_open_tool_panel");
+    call("_probe_qt_input_focus_in_panel");
+    takes_text(1);
+    call("_probe_pump");
+    const appkit::HeadlessBackend::TextInputState state = backend()->text_input();
+    use_host_displays(false);
+    EXPECT_TRUE(state.active);
+    EXPECT_EQ(state.window, window_);
+    EXPECT_DOUBLE_EQ(state.caret.x, 150);
+    EXPECT_DOUBLE_EQ(state.caret.y, 34);
+}
 TEST_F(DarwinAppKitPopups, ToolWindowsLoseTheKeyboardToAClickOutsideOrAnotherApp) {
     const int panel = call("_probe_open_tool_panel");
     send(panel, appkit::EventKind::kMouseDown);
@@ -1373,6 +1388,60 @@ TEST_F(DarwinAppKitTextInput, AGameViewTakesTextInputOnlyWhileATextBoxIsFocused)
     call("_probe_game_editor_close_textbox");
     call("_probe_pump");
     EXPECT_FALSE(backend()->text_input().active);
+}
+
+// Moving between Qt's widgets leaves the same view first responder.
+TEST_F(DarwinAppKitTextInput, StudioTakesTextInputWhileAWidgetThatTakesTextHasFocus) {
+    const auto takes_text = probe<int (*)(int)>(linker_, "_probe_qt_input_takes_text");
+    ASSERT_NE(takes_text, nullptr);
+    use_host_displays(true);
+    call("_probe_qt_input_focus");
+    call("_probe_pump");
+    const bool in_the_3d_view = backend()->text_input().active;
+    const int has_context = takes_text(1);
+    call("_probe_pump");
+    const bool in_a_text_box = backend()->text_input().active;
+    const int stops = backend()->text_input().stops;
+    editing("\xe3\x81\x8b", 1);
+    const int clicked = call("_probe_qt_input_click");
+    const int marked = call("_probe_qt_input_marked");
+    const int clicked_again = call("_probe_qt_input_click");
+    const int restarts = backend()->text_input().stops - stops;
+    const bool after_the_click = backend()->text_input().active;
+    takes_text(0);
+    call("_probe_pump");
+    const bool back_in_the_3d_view = backend()->text_input().active;
+    use_host_displays(false);
+    EXPECT_FALSE(in_the_3d_view);
+    EXPECT_EQ(has_context, 1);
+    EXPECT_TRUE(in_a_text_box);
+    EXPECT_EQ(clicked, 1);
+    EXPECT_EQ(marked, 11) << "one character composed, then kept";
+    EXPECT_EQ(clicked_again, 0) << "nothing left to compose";
+    EXPECT_EQ(restarts, 1);
+    EXPECT_TRUE(after_the_click);
+    EXPECT_FALSE(back_in_the_3d_view);
+}
+
+TEST_F(DarwinAppKitTextInput, AClickKeepsStudiosHalfComposedTextAfterTheWindowLostFocus) {
+    const auto takes_text = probe<int (*)(int)>(linker_, "_probe_qt_input_takes_text");
+    ASSERT_NE(takes_text, nullptr);
+    use_host_displays(true);
+    call("_probe_qt_input_focus");
+    takes_text(1);
+    call("_probe_pump");
+    editing("\xe3\x81\x8b", 1);
+    appkit::RawEvent event;
+    event.kind = appkit::EventKind::kWindowBlur;
+    deliver(event);
+    call("_probe_pump");
+    event.kind = appkit::EventKind::kWindowFocus;
+    deliver(event);
+    const int clicked = call("_probe_qt_input_click");
+    const int marked = call("_probe_qt_input_marked");
+    use_host_displays(false);
+    EXPECT_EQ(clicked, 1);
+    EXPECT_EQ(marked, 11) << "one character composed, then kept";
 }
 
 TEST_F(DarwinAppKitTextInput, ADeadKeyComposesIntoOneCharacter) {

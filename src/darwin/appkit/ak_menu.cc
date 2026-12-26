@@ -17,6 +17,7 @@
 #include "ak.h"
 #include "ak_print.h"
 #include "graphics/cg.h"
+#include "nightcap/darwin/coregraphics.h"
 
 namespace nightcap::darwin::ak {
 
@@ -411,7 +412,15 @@ Id text_input_init(Id self, Sel, Id client) {
     set_link_prop(self, "client", client);
     return self;
 }
-Id text_input_current(Class, Sel) { return nullptr; }
+// Qt asks for this as its focus moves between widgets, and cancels half-composed text only if there is one.
+Id text_input_current(Class cls, Sel) {
+    if (!host_displays()) return nullptr;
+    static Id context = msg(cmsg(cls, "alloc"), "init");
+    text_input_qt_focus_moved();
+    return context;
+}
+signed char text_input_handle(Id, Sel, Id) { return text_input_finish() ? 1 : 0; }
+void text_input_discard_marked(Id, Sel) { text_input_discard(); }
 
 Id font_manager_convert(Id, Sel, Id font) { return font; }
 void font_manager_set_selected(Id self, Sel, Id font, signed char) { set_object_prop(self, "selectedFont", font); }
@@ -758,10 +767,10 @@ void define_menus() {
         .method("dealloc", ak_dealloc)
         .method("initWithClient:", text_input_init)
         .cmethod("currentInputContext", text_input_current)
-        .method("handleEvent:", no)
+        .method("handleEvent:", text_input_handle)
         .method("activate", noop)
         .method("deactivate", noop)
-        .method("discardMarkedText", noop)
+        .method("discardMarkedText", text_input_discard_marked)
         .method("invalidateCharacterCoordinates", noop);
     add_fallback(text_input);
     define_props(text_input, {{"client", 'w'}, {"acceptsGlyphInfo", 'b'}, {"allowedInputSourceLocales", '@'}});

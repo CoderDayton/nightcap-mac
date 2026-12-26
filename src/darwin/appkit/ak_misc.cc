@@ -11,6 +11,7 @@
 #include <atomic>
 #include <cctype>
 #include <charconv>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -1600,6 +1601,8 @@ namespace {
 
 Id g_text_input_view = nullptr;
 int g_text_input_window = 0;
+appkit::TextInputRect g_text_input_caret;
+bool g_composing = false;
 
 // RobloxPlayer's input view stays first responder all game and records in an ivar whether a TextBox is focused,
 // without telling AppKit when that changes. Text input left on during play lets the desktop's input method take held
@@ -1613,6 +1616,16 @@ bool wants_text_input(Id responder) {
            msg<signed char>(responder, "isEditable") != 0;
 }
 
+// Qt's view is first responder whichever widget has focus, and gives a caret only while that widget takes text.
+bool g_qt_focus_moved = false;
+std::chrono::steady_clock::time_point g_qt_asked;
+
+bool is_qt_input(Id responder) {
+    return host_displays() && responder != nullptr && !is_kind(responder, objc::class_named("NSTextView")) &&
+           responds(responder, "setMarkedText:selectedRange:replacementRange:") &&
+           responds(responder, "firstRectForCharacterRange:actualRange:");
+}
+
 void watch_text_box(Id responder) {
     const objc::Ivar* ivar =
         responder != nullptr ? objc::class_find_ivar(objc::class_of(responder), "_hasFocusedTextbox") : nullptr;
@@ -1621,10 +1634,13 @@ void watch_text_box(Id responder) {
     g_text_box_open = g_text_box_flag != nullptr && *g_text_box_flag != 0;
 }
 
-appkit::TextInputRect caret_rect(Id view, Id window) {
+Rect screen_caret(Id view) {
     NSRange actual{kNotFound, 0};
     const NSRange selected = msg<NSRange>(view, "selectedRange");
-    const Rect screen = msg<Rect>(view, "firstRectForCharacterRange:actualRange:", selected, &actual);
+    return msg<Rect>(view, "firstRectForCharacterRange:actualRange:", selected, &actual);
+}
+
+appkit::TextInputRect in_window(const Rect& screen, Id window) {
     const Rect& frame = S(window).frame;
     const Id content = S(window).content_view;
     const double content_height = content != nullptr ? S(content).frame.size.height : frame.size.height;
@@ -1634,6 +1650,43 @@ appkit::TextInputRect caret_rect(Id view, Id window) {
     out.width = screen.size.width;
     out.height = screen.size.height;
     return out;
+}
+
+appkit::TextInputRect caret_rect(Id view, Id window) { return in_window(screen_caret(view), window); }
+
+void serve_text_input(Id view, int window) {
+    if (view == g_text_input_view && window == g_text_input_window) return;
+    if (g_text_input_view != nullptr && g_text_input_window != 0) appkit_backend().stop_text_input(g_text_input_window);
+    g_text_input_view = view;
+    g_text_input_window = window;
+    g_composing = false;
+}
+
+void follow_qt_focus() {
+    constexpr std::chrono::milliseconds kAskEvery{30};
+    const auto now = std::chrono::steady_clock::now();
+    if (!g_qt_focus_moved && now - g_qt_asked < kAskEvery) return;
+    g_qt_focus_moved = false;
+    g_qt_asked = now;
+    Id key = key_window();
+    Id view = key != nullptr ? S(key).first_responder : nullptr;
+    if (!is_qt_input(view)) return;
+    const Rect screen = screen_caret(view);
+    const bool takes_text =
+        screen.origin.x != 0 || screen.origin.y != 0 || screen.size.width != 0 || screen.size.height != 0;
+    // A tool panel never has the window system's keyboard; the window it opened over does.
+    Id typed_in = key;
+    while (S(typed_in).popup_of != nullptr) typed_in = S(typed_in).popup_of;
+    const int window = takes_text ? S(typed_in).backend_id : 0;
+    if (window == 0) {
+        serve_text_input(nullptr, 0);
+        return;
+    }
+    const appkit::TextInputRect caret = in_window(screen, typed_in);
+    if (view == g_text_input_view && window == g_text_input_window && caret == g_text_input_caret) return;
+    serve_text_input(view, window);
+    g_text_input_caret = caret;
+    appkit_backend().start_text_input(window, caret);
 }
 
 std::size_t utf16_units(std::string_view utf8, int code_points) {
@@ -1654,18 +1707,43 @@ void text_input_focus_changed() {
     Id key = key_window();
     Id responder = key != nullptr ? S(key).first_responder : nullptr;
     watch_text_box(responder);
+    if (is_qt_input(responder)) {
+        // Asked later: Qt is still moving its focus here.
+        g_qt_focus_moved = true;
+        if (responder != g_text_input_view) serve_text_input(nullptr, 0);
+        return;
+    }
     const bool between_text_boxes = g_text_box_flag != nullptr && !g_text_box_open;
     Id wanted = wants_text_input(responder) && !between_text_boxes ? responder : nullptr;
     const int window = wanted != nullptr ? S(key).backend_id : 0;
     if (wanted == g_text_input_view && window == g_text_input_window) return;
-    if (g_text_input_view != nullptr && g_text_input_window != 0) appkit_backend().stop_text_input(g_text_input_window);
-    g_text_input_view = wanted;
-    g_text_input_window = window;
+    serve_text_input(wanted, window);
     if (wanted != nullptr && window != 0) appkit_backend().start_text_input(window, caret_rect(wanted, key));
 }
 
 void text_input_follow_text_box() {
     if (g_text_box_flag != nullptr && (*g_text_box_flag != 0) != g_text_box_open) text_input_focus_changed();
+    if (host_displays()) follow_qt_focus();
+}
+
+void text_input_qt_focus_moved() { g_qt_focus_moved = true; }
+
+bool text_input_discard() {
+    if (!std::exchange(g_composing, false) || g_text_input_window == 0) return false;
+    appkit_backend().stop_text_input(g_text_input_window);
+    appkit_backend().start_text_input(g_text_input_window, g_text_input_caret);
+    return true;
+}
+
+bool text_input_finish() {
+    Id view = g_text_input_view;
+    if (view == nullptr && key_window() != nullptr) view = S(key_window()).first_responder;
+    // Qt can still hold marked text after text input stopped, and drops every click until it is unmarked.
+    const bool marked =
+        is_qt_input(view) && responds(view, "hasMarkedText") && msg<signed char>(view, "hasMarkedText") != 0;
+    if (!text_input_discard() && !marked) return false;
+    if (responds(view, "unmarkText")) msg<void>(view, "unmarkText");
+    return true;
 }
 
 void text_input_caret_moved(Id view) {
@@ -1679,12 +1757,14 @@ void text_input_forget(Id object) {
     if (g_text_input_window != 0) appkit_backend().stop_text_input(g_text_input_window);
     g_text_input_view = nullptr;
     g_text_input_window = 0;
+    g_composing = false;
 }
 
 void text_input_deliver(Id window, const appkit::RawEvent& event) {
     Id target = window != nullptr ? S(window).first_responder : nullptr;
     if (target == nullptr) return;
     const NSRange nowhere{kNotFound, 0};
+    g_composing = host_displays() && event.kind == appkit::EventKind::kTextEditing && !event.text.empty();
     if (event.kind == appkit::EventKind::kTextInput) {
         if (event.text.empty()) return;
         if (responds(target, "insertText:replacementRange:")) {

@@ -558,6 +558,16 @@ public:
         SDL_DestroyProperties(props);
     }
     void start_text_input(int window, const TextInputRect& caret) override {
+        if (host_displays()) {
+            SDL_Window* const typed_in = find(window);
+            if (typed_in == nullptr) return;
+            const auto whole = [](double v) { return static_cast<int>(std::lround(v)); };
+            const SDL_Rect area{
+                whole(caret.x), whole(caret.y), std::max(1, whole(caret.width)), std::max(1, whole(caret.height))};
+            SDL_SetTextInputArea(typed_in, &area, 0);
+            if (!SDL_TextInputActive(typed_in)) SDL_StartTextInput(typed_in);
+            return;
+        }
         if (id_of(window) != window::host::GameWindowId()) return;
         window::ImeCaret ime;
         ime.x = static_cast<int>(std::lround(caret.x));
@@ -567,6 +577,10 @@ public:
         window::host::PublishImeCaret(ime);
     }
     void stop_text_input(int window) override {
+        if (host_displays()) {
+            if (SDL_Window* const typed_in = find(window)) SDL_StopTextInput(typed_in);
+            return;
+        }
         if (id_of(window) == window::host::GameWindowId()) window::host::PublishImeCaret(std::nullopt);
     }
 
@@ -682,7 +696,7 @@ private:
                 r.kind = EventKind::kFlagsChanged;
             } else {
                 r.kind = key->pressed ? EventKind::kKeyDown : EventKind::kKeyUp;
-                const bool typing = key->pressed && window::host::ImeLive();
+                const bool typing = key->pressed && !host_displays() && window::host::ImeLive();
                 if (platform::PastesIntoTextBox(key->scancode, key->modifiers, typing)) {
                     r.kind = EventKind::kPaste;
                 } else if (const std::uint32_t c =
@@ -693,6 +707,7 @@ private:
                     platform::KeyCharacters typed = platform::KeyCharactersFor(key->scancode, key->modifiers, typing);
                     r.text = std::move(typed.text);
                     r.unmodified_text = std::move(typed.ignoring_modifiers);
+                    if (key->pressed && text_follows(r.window, key->modifiers)) r.text.clear();
                 }
             }
         } else if (const auto* drop = std::get_if<platform::DropEvent>(&event.payload)) {
@@ -713,6 +728,7 @@ private:
         } else if (const auto* typed = std::get_if<platform::TextInputEvent>(&event.payload)) {
             r.kind = EventKind::kTextInput;
             r.text = typed->text;
+            if (host_displays() && join_key(r)) return;
         } else if (const auto* editing = std::get_if<platform::TextEditingEvent>(&event.payload)) {
             r.kind = EventKind::kTextEditing;
             r.text = editing->text;
@@ -736,12 +752,30 @@ private:
         } else {
             return;
         }
+        key_has_text_ = false;
         out_->push_back(std::move(r));
+    }
+
+    // SDL reports what a key typed right after the key; a dead key types nothing.
+    static bool text_follows(int window, std::uint32_t modifiers) {
+        SDL_Window* const typed_in = host_displays() ? find(window) : nullptr;
+        return typed_in != nullptr && SDL_TextInputActive(typed_in) &&
+               (modifiers & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) == 0;
+    }
+    // Puts typed text on the key press before it, as a Mac does, so Studio sees one key.
+    bool join_key(const RawEvent& typed) {
+        if (key_has_text_ || out_->empty()) return false;
+        RawEvent& key = out_->back();
+        if (key.kind != EventKind::kKeyDown || key.window != typed.window) return false;
+        if ((key.modifiers & (platform::kMacFlagCommand | platform::kMacFlagControl)) == 0) key.text = typed.text;
+        key_has_text_ = true;
+        return true;
     }
 
     std::filesystem::path looks_;
     std::vector<void*> contexts_;
     std::vector<RawEvent>* out_ = nullptr;
+    bool key_has_text_ = false;
     RawEvent dropped_;  // the files and text of a drop still arriving
     int dragged_over_ = 0;
     std::vector<int> dragged_buttons_;

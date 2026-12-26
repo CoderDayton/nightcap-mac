@@ -1277,6 +1277,56 @@ int probe_game_editor_close_textbox(void) {
     return 0;
 }
 
+@interface NSTextInputContext : NSObject
++ (id)currentInputContext;
+- (BOOL)handleEvent:(id)event;
+@end
+// Qt's view stays first responder, and gives a caret only while its focused widget takes text.
+@interface QtInput : NSView {
+@public
+    BOOL _takesText;
+    int _marked, _unmarked;
+}
+@end
+@implementation QtInput
+- (BOOL)acceptsFirstResponder {
+    return YES;
+}
+- (NSRange)selectedRange {
+    return (NSRange){0, 0};
+}
+- (NSRect)firstRectForCharacterRange:(NSRange)range actualRange:(NSRange*)actual {
+    return _takesText ? (NSRect){{200, 300}, {1, 16}} : (NSRect){{0, 0}, {0, 0}};
+}
+- (void)setMarkedText:(id)text selectedRange:(NSRange)selected replacementRange:(NSRange)range {
+    _marked = (int)[text length];
+}
+- (BOOL)hasMarkedText {
+    return _marked > 0 && _unmarked == 0;
+}
+- (void)unmarkText {
+    ++_unmarked;
+}
+@end
+
+static QtInput* g_qt_input;
+int probe_qt_input_focus(void) {
+    g_qt_input = [[QtInput alloc] initWithFrame:(NSRect){{0, 0}, {100, 100}}];
+    [[g_window contentView] addSubview:g_qt_input];
+    return [g_window makeFirstResponder:g_qt_input];
+}
+int probe_qt_input_focus_in_panel(void) {
+    g_qt_input = [[QtInput alloc] initWithFrame:(NSRect){{0, 0}, {100, 80}}];
+    [[g_panel contentView] addSubview:g_qt_input];
+    return [g_panel makeFirstResponder:g_qt_input];
+}
+int probe_qt_input_takes_text(int takes) {
+    g_qt_input->_takesText = takes != 0;
+    return [NSTextInputContext currentInputContext] != nil;
+}
+int probe_qt_input_marked(void) { return g_qt_input->_marked * 10 + g_qt_input->_unmarked; }
+int probe_qt_input_click(void) { return [[NSTextInputContext currentInputContext] handleEvent:nil]; }
+
 int probe_editor_resign(void) { return [g_window makeFirstResponder:[g_window contentView]]; }
 int probe_editor_focus(void) { return [g_window makeFirstResponder:g_editor]; }
 int probe_editor_read_only(void) {
@@ -2363,8 +2413,6 @@ static int g_linked_freed;
 @interface NSSplitView : NSView
 @end
 @interface NSFontManager : NSObject
-@end
-@interface NSTextInputContext : NSObject
 @end
 
 static id link_of(id holder, int i) {
