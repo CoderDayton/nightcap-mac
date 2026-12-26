@@ -546,6 +546,11 @@ static int g_launch_step, g_will_at, g_open_at, g_did_at, g_opened, g_last_link_
     g_opened += (int)[urls count];
     g_last_link_length = (int)[[[urls firstObject] absoluteString] length];
 }
+- (void)application:(id)app openFiles:(id)paths {
+    g_open_at = ++g_launch_step;
+    g_opened += (int)[paths count];
+    g_last_link_length = (int)[(NSString*)[paths firstObject] length];
+}
 - (void)applicationDidFinishLaunching:(id)notification {
     g_did_at = ++g_launch_step;
 }

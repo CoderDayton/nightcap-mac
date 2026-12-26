@@ -32,6 +32,7 @@ install(FILES third_party/licenses/VulkanMemoryAllocator.txt DESTINATION "${_lic
 install(FILES third_party/licenses/nlohmann-json.txt DESTINATION "${_licenses}" RENAME nlohmann-json)
 install(FILES "${NIGHTCAP_IDENTITY_DIR}/${_app_id}.desktop" "${NIGHTCAP_IDENTITY_DIR}/${NIGHTCAP_STUDIO_ID}.desktop"
         DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
+install(FILES "${NIGHTCAP_IDENTITY_DIR}/${NIGHTCAP_STUDIO_ID}.xml" DESTINATION "${CMAKE_INSTALL_DATADIR}/mime/packages")
 install(FILES "${NIGHTCAP_IDENTITY_DIR}/${_app_id}.metainfo.xml" DESTINATION "${CMAKE_INSTALL_DATADIR}/metainfo")
 install(FILES "packaging/${_app_id}.svg" "packaging/${NIGHTCAP_STUDIO_ID}.svg" DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps")
 install(DIRECTORY packaging/icons/hicolor DESTINATION "${CMAKE_INSTALL_DATADIR}/icons")

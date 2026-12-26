@@ -86,6 +86,7 @@ Result<void> remove_entry(const AppMenuPlaces& places) {
     }
     if (places.studio_entry.empty()) return {};
     NIGHTCAP_TRY_VOID(remove_file(places.studio_entry));
+    if (!places.studio_types.empty()) NIGHTCAP_TRY_VOID(remove_file(places.studio_types));
     if (!present(places.studio_icon_choice)) {
         NIGHTCAP_TRY_VOID(remove_file(places.studio_icon));
         touch_theme(places.studio_icon);
@@ -102,6 +103,17 @@ Result<void> copy_icon(const fs::path& source, const fs::path& icon) {
     return {};
 }
 
+// True when the file changed.
+Result<bool> copy_types(const fs::path& source, const fs::path& types) {
+    if (types.empty() || !present(source)) return false;
+    const runtime::TextRead read = runtime::ReadTextFile(source, false, kEntryLimit);
+    if (!read) return fail("cannot read the AppImage's file types " + source.string() + ": " + read.error);
+    const runtime::TextRead current = runtime::ReadTextFile(types, true, kEntryLimit);
+    if (current && !current.missing && current.text == read.text) return false;
+    NIGHTCAP_TRY_VOID(write_file(types, read.text));
+    return true;
+}
+
 }
 
 AppMenuPlaces app_menu_places(const runtime::Environment& environment, const runtime::Paths& paths) {
@@ -115,6 +127,7 @@ AppMenuPlaces app_menu_places(const runtime::Environment& environment, const run
     places.studio_entry = home / "applications" / kStudioMenuEntryName;
     places.studio_icon = home / "icons/hicolor/scalable/apps" / (std::string(kStudioId) + ".svg");
     places.studio_icon_choice = paths.data_root() / "studio-app-icon";
+    places.studio_types = home / "mime/packages" / (std::string(kStudioId) + ".appimage.xml");
     places.package_entries.push_back(home / "applications" / (id + ".desktop"));
     places.application_dirs.push_back(home / "applications");
     // The AppImage puts its own folders on the XDG lists; those aren't installed.
@@ -189,7 +202,8 @@ Result<std::string> app_menu_entry(const fs::path& appimage, bool studio) {
                                           "\nComment=" + kStudioComment + "\n"
                                     : std::string("Name=") + kAppName + "\nGenericName=" + kAppGenericName +
                                           "\nComment=" + kAppComment + "\n";
-    const std::string start = studio ? "Exec=" + exec + " --studio\nTerminal=false\nCategories=Development;\n"
+    const std::string start = studio ? "Exec=" + exec + " --studio %f\nTerminal=false\nCategories=Development;\n" +
+                                           "MimeType=" + kPlaceType + ";\n"
                                      : "Exec=" + exec +
                                            " %u\nTerminal=false\nCategories=Game;\n"
                                            "MimeType=x-scheme-handler/roblox-player;x-scheme-handler/roblox;\n";
@@ -255,6 +269,10 @@ Result<AppMenuUpdate> update_app_menu(const AppMenuPlaces& places, const fs::pat
             icon_source.empty() ? fs::path() : icon_source.parent_path() / (std::string(kStudioId) + ".svg");
         NIGHTCAP_TRY(wrote_studio, write_entry(places.studio_entry, studio_source, places.studio_icon, true));
         wrote = wrote || wrote_studio;
+        const auto types = copy_types(
+            icon_source.parent_path() / "share/mime/packages" / (std::string(kStudioId) + ".xml"), places.studio_types);
+        if (!types) update.warnings.push_back(types.error().message);
+        wrote = wrote || (types && *types);
     }
     if (wrote) update.change = ours ? AppMenuChange::kUpdated : AppMenuChange::kAdded;
     const auto took = take_roblox_links(places.link_defaults, places.user_link_defaults, kAppMenuEntryName);

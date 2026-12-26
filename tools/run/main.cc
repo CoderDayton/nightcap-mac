@@ -1003,6 +1003,7 @@ bool any_screen_can_do_vrr() {
 // Config, instance lock, network setup and session log, in that order, so a
 // second launch hands its link over without touching files the running one
 // uses, and leaves no log behind. Returns nothing when the launch must stop.
+// `link` is the place file to open when `studio` is set.
 std::optional<Session> start_session(const nightcap::runtime::Environment& environment,
                                      const nightcap::runtime::Paths& paths, bool* headless, const std::string& link,
                                      bool* forwarded, bool studio) {
@@ -1037,9 +1038,19 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
         std::fprintf(stderr, "nightcap: %s\n", dir.error().message.c_str());
         return std::nullopt;
     }
+    const bool hands_place = studio && !canary && !link.empty();
     // A cache clear holds Studio's lock for as long as it runs.
-    auto lock = nightcap::instance::InstanceLock::acquire_within(dir->lock_path(),
-                                                                 std::chrono::seconds(studio && !canary ? 5 : 0));
+    constexpr std::chrono::seconds kCacheClear{5};
+    auto lock = nightcap::instance::InstanceLock::acquire_within(
+        dir->lock_path(), studio && !canary && !hands_place ? kCacheClear : std::chrono::seconds(0));
+    if (lock && !lock->owned() && hands_place) {
+        if (nightcap::instance::send_place(*dir, link, kCacheClear)) {
+            std::fputs("nightcap: handed the place to the running Studio\n", stderr);
+            *forwarded = true;
+            return std::nullopt;
+        }
+        lock = nightcap::instance::InstanceLock::acquire_within(dir->lock_path(), kCacheClear);
+    }
     if (!lock) {
         std::fprintf(stderr, "nightcap: %s\n", lock.error().message.c_str());
         return std::nullopt;
@@ -1094,6 +1105,7 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
         nightcap::instance::ChannelOptions channel_options;
         channel_options.on_quit = quit_app;
         channel_options.on_restart = restart_self;
+        if (studio) channel_options.opens = nightcap::instance::is_roblox_place_path;
         auto started = nightcap::instance::Channel::start(
             *dir, std::move(channel_options), link.empty() ? std::nullopt : std::optional<std::string>(link));
         if (started) {
@@ -1240,17 +1252,25 @@ void sync_theme(const nightcap::runtime::Paths& paths, nightcap::config::Theme s
                  dark ? "dark" : "light");
 }
 
-// Desktops that read mimeinfo.cache learn of a new link handler from it. Run
-// from the host's own folders: the AppImage's copy of PATH leads into it.
-void refresh_app_cache(const std::filesystem::path& applications) {
+// Run from the host's own folders: the AppImage's copy of PATH leads into it.
+void run_host_tool(const char* name, std::vector<std::string> arguments) {
     for (const char* dir : {"/usr/local/bin", "/usr/bin", "/bin"}) {
-        const std::filesystem::path program = std::filesystem::path(dir) / "update-desktop-database";
+        const std::filesystem::path program = std::filesystem::path(dir) / name;
         if (::access(program.c_str(), X_OK) != 0) continue;
+        arguments.insert(arguments.begin(), program.string());
         const nightcap::Result<void> started = nightcap::instance::spawn_detached(
-            {program, {program.string(), "-q", applications.string()}, {"PATH=/usr/local/bin:/usr/bin:/bin"}, {}});
+            {program, std::move(arguments), {"PATH=/usr/local/bin:/usr/bin:/bin"}, {}});
         if (!started) std::fprintf(stderr, "[appimage] %s\n", started.error().message.c_str());
         return;
     }
+}
+
+void refresh_app_cache(const std::filesystem::path& applications) {
+    run_host_tool("update-desktop-database", {"-q", applications.string()});
+    const std::filesystem::path types = applications.parent_path() / "mime";
+    std::error_code error;
+    if (std::filesystem::is_directory(types / "packages", error))
+        run_host_tool("update-mime-database", {types.string()});
 }
 
 int set_up_desktop(const nightcap::runtime::Environment& environment, const nightcap::runtime::Paths& paths,
@@ -1737,6 +1757,8 @@ int main(int argc, char** argv, char** envp) {
     if (!command.child && !studio) {
         if (const std::optional<int> status = run_launch_options(environment, paths, argc, argv)) return *status;
     }
+    // A place is the last argument. Kept, a restart would hand it to the Studio that is closing.
+    if (!command.place.empty()) g_this_launch.arguments.pop_back();
     // A restart drops the link; without --play the bare command would open the launcher.
     if (g_this_launch.arguments.size() == 1) g_this_launch.arguments.emplace_back("--play");
     nightcap::runtime::ScrubCommandLineLaunchArguments(command, argc, argv);
@@ -1752,7 +1774,7 @@ int main(int argc, char** argv, char** envp) {
     const bool child = command.child;
     options.unbound_calls_return_zero = command.continue_unbound;
     if (!command.system_root.empty()) options.system_root = command.system_root;
-    const std::string& link = command.link;
+    const std::string& link = studio ? command.place : command.link;
     const bool installed = command.executable_index < 0;
     const int first = installed ? argc : command.executable_index;
 #ifndef NIGHTCAP_HAS_UPDATER
@@ -1799,7 +1821,7 @@ int main(int argc, char** argv, char** envp) {
         session->support_watch = start_support_watch(session->log, headless);
         report_launch_policy(launch_policy);
         if (!start_performance(session->settings, performance)) return 1;
-        nightcap::darwin::set_open_url_source(take_launch_links);
+        (studio ? nightcap::darwin::set_open_file_source : nightcap::darwin::set_open_url_source)(take_launch_links);
         nightcap::darwin::set_opened_link_observer(note_opened_link);
     }
 #ifdef NIGHTCAP_HAS_UPDATER

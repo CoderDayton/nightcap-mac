@@ -66,6 +66,7 @@ std::vector<Id> g_posted;
 // Studio's undelivered input. A handler that waits, as a drag does, gets what followed its own event from here.
 std::deque<appkit::RawEvent> g_waiting;
 std::atomic<OpenUrlSource> g_url_source{nullptr};
+std::atomic<OpenUrlSource> g_file_source{nullptr};
 std::atomic<OpenedLinkObserver> g_link_observer{nullptr};
 std::mutex g_own_links_lock;
 std::vector<std::pair<std::string, std::string>> g_own_links;
@@ -692,12 +693,25 @@ void open_links(Id app) {
     if (!urls.empty()) msg<void>(delegate, "application:openURLs:", app, array_from(urls));
 }
 
+void open_files(Id app) {
+    const OpenUrlSource source = g_file_source.load();
+    Id delegate = S(app).delegate;
+    if (source == nullptr || delegate == nullptr || !responds(delegate, "application:openFiles:")) return;
+    std::vector<Id> paths;
+    for (const std::string& path : source()) paths.push_back(string_utf8(path));
+    if (paths.empty()) return;
+    std::fprintf(stderr, "[nightcap] opening %zu file(s) from the desktop\n", paths.size());
+    if (Id front = main_window()) appkit_backend().raise(S(front).backend_id);
+    msg<void>(delegate, "application:openFiles:", app, array_from(paths));
+}
+
 void app_finish_launching(Id app, Sel) {
     if (g_launched) return;
     g_launched = true;
     tell_delegate(app,
                   "applicationWillFinishLaunching:", notification("NSApplicationWillFinishLaunchingNotification", app));
     open_links(app);
+    open_files(app);
     tell_delegate(app,
                   "applicationDidFinishLaunching:", notification("NSApplicationDidFinishLaunchingNotification", app));
     post("NSApplicationDidFinishLaunchingNotification", app);
@@ -988,7 +1002,10 @@ void app_pump(int timeout_ms) {
         const std::uint64_t done = now();
         if (done - ran >= kTracedNs) trace->Slice("main run loop", "runloop", ran, done);
     }
-    if (g_launched) open_links(app);
+    if (g_launched) {
+        open_links(app);
+        open_files(app);
+    }
     quit_if_last_window_closed(app);
     quit_if_reply_overdue(app);
 }
@@ -1039,6 +1056,7 @@ void note_window_closed() {
 }
 
 void set_url_source(OpenUrlSource source) { g_url_source.store(source); }
+void set_file_source(OpenUrlSource source) { g_file_source.store(source); }
 
 void open_in_app(std::string link, std::string_view origin) {
     {
@@ -1053,6 +1071,7 @@ void open_in_app(std::string link, std::string_view origin) {
 namespace nightcap::darwin {
 
 void set_open_url_source(OpenUrlSource source) { ak::set_url_source(source); }
+void set_open_file_source(OpenUrlSource source) { ak::set_file_source(source); }
 
 void set_opened_link_observer(OpenedLinkObserver observer) { ak::g_link_observer.store(observer); }
 

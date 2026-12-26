@@ -8,6 +8,7 @@ namespace nightcap::runtime {
 std::string CommandLineUsage() {
     return "usage: nightcap [--play | --studio] [options]\n"
            "       nightcap [options] <roblox-player: or roblox: link>\n"
+           "       nightcap --studio <.rbxl or .rbxlx file>\n"
            "       nightcap --launcher | --settings\n"
            "       nightcap [--add-to-app-menu] [--open-roblox-links]\n"
            "       nightcap [options] <executable> [args...]\n"

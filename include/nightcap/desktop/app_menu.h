@@ -29,6 +29,8 @@ struct AppMenuPlaces {
     std::filesystem::path studio_entry;
     std::filesystem::path studio_icon;
     std::filesystem::path studio_icon_choice;
+    // Tells the desktop which files are Roblox places.
+    std::filesystem::path studio_types;
     std::vector<std::filesystem::path> package_entries;
     // Where desktops look up the default app for a link, in the spec's order.
     std::vector<std::filesystem::path> link_defaults;
@@ -60,7 +62,7 @@ struct AppMenuUpdate {
     std::vector<std::string> warnings;
 };
 
-// Studio's icon is read from beside `icon_source`.
+// Studio's icon and file type are read from the folder of `icon_source`.
 Result<AppMenuUpdate> update_app_menu(const AppMenuPlaces& places, const std::filesystem::path& appimage,
                                       const std::filesystem::path& icon_source, bool wanted);
 

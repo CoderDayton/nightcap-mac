@@ -390,6 +390,22 @@ TEST_F(DarwinAppKit, LaunchLinksReachTheDelegateBetweenWillAndDidFinishLaunching
     set_open_url_source(nullptr);
 }
 
+TEST_F(DarwinAppKit, FilesFromTheDesktopReachTheDelegateAtLaunchAndLater) {
+    const std::string cold = "/home/u/My place é.rbxl", warm = "/home/u/b.rbxlx";
+    reset_app_launch_for_testing();
+    queued_links() = {cold};
+    set_open_file_source(take_queued_links);
+    EXPECT_EQ(call("_probe_launch"), 123);
+    EXPECT_EQ(call("_probe_links_opened"), 1);
+    EXPECT_EQ(call("_probe_last_link_length"), static_cast<int>(cold.size()) - 1) << "é is two bytes and one character";
+
+    queued_links() = {warm};
+    call("_probe_pump");
+    EXPECT_EQ(call("_probe_links_opened"), 2);
+    EXPECT_EQ(call("_probe_last_link_length"), static_cast<int>(warm.size()));
+    set_open_file_source(nullptr);
+}
+
 TEST_F(DarwinAppKit, ObserversHearAViewJoinAWindowUntilRemoved) { EXPECT_EQ(call("_probe_window_observed"), 3); }
 
 TEST_F(DarwinAppKit, ScrollEventsCarryTheirDelta) {

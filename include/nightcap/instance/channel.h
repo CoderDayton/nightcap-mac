@@ -21,6 +21,7 @@
 #include "nightcap/base/result.h"
 #include "nightcap/base/fd.h"
 #include "nightcap/instance/instance_dir.h"
+#include "nightcap/instance/launch_link.h"
 
 namespace nightcap::instance {
 
@@ -41,6 +42,8 @@ struct ChannelOptions {
     std::size_t maximum_pending_links = 8;
     std::function<void()> on_quit;
     std::function<Result<void>()> on_restart;
+    // What it takes to open: the Player's links, or Studio's place files.
+    bool (*opens)(std::string_view) = is_roblox_launch_link;
 };
 
 class Channel {
@@ -81,6 +84,9 @@ private:
 
 Result<void> send_link(const InstanceDir& dir, std::string_view link,
                        std::chrono::milliseconds timeout = std::chrono::seconds(30));
+
+Result<void> send_place(const InstanceDir& dir, std::string_view path,
+                        std::chrono::milliseconds timeout = std::chrono::seconds(30));
 
 struct RunningDescription {
     pid_t pid = 0;

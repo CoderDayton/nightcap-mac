@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright 2026 CoderDayton -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="@NIGHTCAP_PLACE_TYPE@">
+    <comment>Roblox place</comment>
+    <icon name="@NIGHTCAP_STUDIO_ID@"/>
+    <glob pattern="*.rbxl"/>
+    <glob pattern="*.rbxlx"/>
+  </mime-type>
+</mime-info>

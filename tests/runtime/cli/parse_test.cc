@@ -7,6 +7,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -91,6 +92,17 @@ TEST(CommandLineTest, StudioStartsTheInstalledStudioAlone) {
     EXPECT_FALSE(Parse({"--studio", "roblox-player:1+launchmode:play"}));
     EXPECT_FALSE(Parse({"--studio", "/app/RobloxStudio"}));
     EXPECT_FALSE(Parse({"--launcher", "--studio"}));
+}
+
+TEST(CommandLineTest, StudioTakesOnePlaceFile) {
+    const CommandLineParseResult place = Parse({"--studio", "/home/u/My Place.rbxl"});
+    ASSERT_TRUE(place) << place.error;
+    EXPECT_EQ(place.options.place, "/home/u/My Place.rbxl");
+    EXPECT_EQ(place.options.executable_index, -1);
+    EXPECT_FALSE(StartsInLauncher(place.options));
+    EXPECT_EQ(Parse({"--studio", "b.RBXLX"}).options.place, (std::filesystem::current_path() / "b.RBXLX").string());
+    EXPECT_FALSE(Parse({"--studio", "/home/u/model.rbxm"}));
+    EXPECT_FALSE(Parse({"--studio", "/a.rbxl", "/b.rbxl"}));
 }
 
 TEST(CommandLineTest, OptionsStopAtTheExecutable) {

@@ -12,6 +12,8 @@ namespace nightcap::instance {
 inline constexpr std::size_t kMaximumLaunchLinkBytes = 64 * 1024;
 
 bool is_roblox_launch_link(std::string_view text);
+// An absolute path to a file type Roblox Studio opens, .rbxl or .rbxlx.
+bool is_roblox_place_path(std::string_view text);
 std::string redact_launch_links(std::string_view text);
 
 }

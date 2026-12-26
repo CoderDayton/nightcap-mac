@@ -3,8 +3,10 @@
 
 #include <cstddef>
 #include <cstring>
+#include <filesystem>
 #include <optional>
 #include <string_view>
+#include <system_error>
 #include <utility>
 
 #include "nightcap/instance/launch_link.h"
@@ -114,6 +116,14 @@ CommandLineParseResult ParseCommandLine(int argc, const char* const argv[]) {
         if (!take_link(argv[index], index)) return result;
         ++index;
     }
+    if (options.studio && index + 1 == argc) {
+        std::error_code error;
+        const std::filesystem::path place = std::filesystem::absolute(argv[index], error);
+        if (!error && instance::is_roblox_place_path(place.native())) {
+            options.place = place.string();
+            ++index;
+        }
+    }
     if (index < argc) {
         if (!options.link.empty()) return fail("a Roblox link opens in the installed client, not with an executable");
         options.executable_index = index;
@@ -122,8 +132,7 @@ CommandLineParseResult ParseCommandLine(int argc, const char* const argv[]) {
     if (options.studio) {
         if (options.play) return fail("--play and --studio cannot be combined");
         if (!options.link.empty()) return fail("a Roblox link opens in Roblox, not with --studio");
-        if (options.executable_index >= 0)
-            return fail("--studio starts the installed Roblox Studio, not an executable");
+        if (options.executable_index >= 0) return fail("--studio takes one .rbxl or .rbxlx file, or nothing");
     }
     if (options.mode == CommandMode::kLauncher && argc != 2) {
         return fail(options.launcher_page == LauncherPage::kHome ? "--launcher must be used on its own"

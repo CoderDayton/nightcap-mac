@@ -4,9 +4,10 @@ Name=@NIGHTCAP_STUDIO_NAME@
 GenericName=@NIGHTCAP_STUDIO_GENERIC_NAME@
 Comment=@NIGHTCAP_STUDIO_COMMENT@
 Icon=@NIGHTCAP_STUDIO_ID@
-Exec=nightcap --studio
+Exec=nightcap --studio %f
 Terminal=false
 Categories=Development;
+MimeType=@NIGHTCAP_PLACE_TYPE@;
 StartupWMClass=@NIGHTCAP_STUDIO_ID@
 Actions=launcher;settings;
 

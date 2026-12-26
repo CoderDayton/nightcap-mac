@@ -221,7 +221,7 @@ uninstall() {
   if [[ -e $appimage || -L $link ]]; then
     found=1
     run rm -f "$appimage" "$link" "$data/applications/$app_id.appimage.desktop" \
-      "$data/applications/$app_id-studio.appimage.desktop"
+      "$data/applications/$app_id-studio.appimage.desktop" "$data/mime/packages/$app_id-studio.appimage.xml"
   fi
   if command -v flatpak >/dev/null && flatpak info --user "$app_id" >/dev/null 2>&1; then
     found=1

@@ -21,8 +21,6 @@
 
 #include <nlohmann/json.hpp>
 
-#include "nightcap/instance/launch_link.h"
-
 namespace nightcap::instance {
 namespace {
 
@@ -196,6 +194,23 @@ Result<Reply> ask_once(const InstanceDir& dir, std::string_view verb, std::chron
     return exchange(connection->get(), path, verb, {}, deadline);
 }
 
+Result<void> send_open(const InstanceDir& dir, std::string_view what, std::string_view payload,
+                       std::chrono::milliseconds timeout) {
+    const fs::path path = dir.channel_path();
+    const auto deadline = Clock::now() + timeout;
+    for (;;) {
+        NIGHTCAP_TRY(connection, connect_channel(path, deadline));
+        if (connection) {
+            NIGHTCAP_TRY(answer, exchange(connection->get(), path, "open", payload, deadline));
+            if (answer.status != ChannelStatus::kAccepted) return status_error(answer, what);
+            return {};
+        }
+        const auto now = Clock::now();
+        if (now >= deadline) return not_running(path);
+        std::this_thread::sleep_for(std::min<Clock::duration>(kConnectRetry, deadline - now));
+    }
+}
+
 Result<RunningDescription> parse_description(std::string_view text) {
     const nlohmann::json document = nlohmann::json::parse(text, nullptr, false);
     if (document.is_discarded() || !document.is_object())
@@ -229,8 +244,8 @@ Result<std::shared_ptr<Channel>> Channel::start(const InstanceDir& dir, ChannelO
     if (options.maximum_pending_links < kMinimumPendingLinks || options.maximum_pending_links > kMaximumPendingLinks) {
         return fail("the instance channel holds 1 to 64 pending links");
     }
-    if (first_link && !is_roblox_launch_link(*first_link)) {
-        return fail("the first link is not a roblox-player: or roblox: link");
+    if (first_link && !options.opens(*first_link)) {
+        return fail("the first link is not one this Nightcap opens");
     }
     const fs::path path = dir.channel_path();
     NIGHTCAP_TRY(address, socket_address(path));
@@ -331,7 +346,7 @@ void Channel::stop() {
 }
 
 ChannelStatus Channel::queue_link(std::string_view link) {
-    if (!is_roblox_launch_link(link)) return ChannelStatus::kInvalid;
+    if (!options_.opens(link)) return ChannelStatus::kInvalid;
     std::lock_guard<std::mutex> hold(mutex_);
     if (stopping_) return ChannelStatus::kStopping;
     if (links_.size() >= options_.maximum_pending_links) return ChannelStatus::kQueueFull;
@@ -424,19 +439,12 @@ void Channel::serve(int peer, std::vector<char>& buffer) {
 
 Result<void> send_link(const InstanceDir& dir, std::string_view link, std::chrono::milliseconds timeout) {
     if (!is_roblox_launch_link(link)) return fail("not a roblox-player: or roblox: link");
-    const fs::path path = dir.channel_path();
-    const auto deadline = Clock::now() + timeout;
-    for (;;) {
-        NIGHTCAP_TRY(connection, connect_channel(path, deadline));
-        if (connection) {
-            NIGHTCAP_TRY(answer, exchange(connection->get(), path, "open", link, deadline));
-            if (answer.status != ChannelStatus::kAccepted) return status_error(answer, "link");
-            return {};
-        }
-        const auto now = Clock::now();
-        if (now >= deadline) return not_running(path);
-        std::this_thread::sleep_for(std::min<Clock::duration>(kConnectRetry, deadline - now));
-    }
+    return send_open(dir, "link", link, timeout);
+}
+
+Result<void> send_place(const InstanceDir& dir, std::string_view path, std::chrono::milliseconds timeout) {
+    if (!is_roblox_place_path(path)) return fail("not a .rbxl or .rbxlx file");
+    return send_open(dir, "place", path, timeout);
 }
 
 Result<RunningDescription> describe(const InstanceDir& dir, std::chrono::milliseconds timeout) {

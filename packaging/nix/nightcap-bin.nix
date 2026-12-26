@@ -43,6 +43,9 @@ appimageTools.wrapAppImage {
       install -Dm644 ${contents}/share/applications/${appId}-studio.desktop -t $out/share/applications
       install -Dm644 ${contents}/${appId}-studio.svg -t $out/share/icons/hicolor/scalable/apps
     fi
+    if [ -e ${contents}/share/mime/packages/${appId}-studio.xml ]; then
+      install -Dm644 ${contents}/share/mime/packages/${appId}-studio.xml -t $out/share/mime/packages
+    fi
   '';
 
   meta = {

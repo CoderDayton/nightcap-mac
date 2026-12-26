@@ -19,6 +19,8 @@ struct CommandLineOptions {
     bool play = false;
     // --studio: start the installed Roblox Studio.
     bool studio = false;
+    // The absolute path of the place file Studio opens.
+    std::string place;
     WindowMode window_mode = WindowMode::kUnspecified;
     VrChoice vr = VrChoice::kUnspecified;
     std::string graphics_backend;
