@@ -186,6 +186,7 @@ public:
     virtual void paint(std::uint32_t* pixels, int width, int height, int x, int y, graphics::Box box) = 0;
     virtual void pointer_left() = 0;
     virtual void keys_left() = 0;
+    virtual void keyboard_layout_changed() = 0;
 };
 // Neither is retained; null takes it off, which the view's owner does before the view goes.
 void set_overlay(Id view, Overlay* overlay);
@@ -193,6 +194,7 @@ void set_overlay(Id view, Overlay* overlay);
 void overlay_changed(Id view, const graphics::Damage& damage);
 // The view the pointer's events go to, or null once it has left the window.
 void note_pointer_view(Id view);
+void note_keyboard_layout();
 Id main_window();
 Id key_window();
 // The window that gets keys sent to `window`: a tool window open over it, or itself.

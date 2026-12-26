@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <format>
 #include <iterator>
+#include <set>
+#include <string_view>
 
 #include "nightcap/webview/panel_keys.h"
 
@@ -121,6 +123,13 @@ constexpr Key kKeys[] = {
     {62, 126, 0, 0, "Super_R"},
 };
 
+struct Modifier {
+    std::string_view name;
+    std::array<std::uint8_t, 2> keys;
+};
+constexpr Modifier kModifiers[] = {{"Shift", {42, 54}}, {"Lock", {58}},       {"Control", {29, 97}},
+                                   {"Mod1", {56}},      {"Mod4", {125, 126}}, {"Mod5", {100}}};
+
 std::string symbol(std::uint32_t character) {
     if ((character & kDeadKey) != 0) return std::format("{:#x}", character & ~kDeadKey);
     return character >= 0x20 && character != 0x7f && character <= 0x10ffff ? std::format("U{:04X}", character)
@@ -158,25 +167,33 @@ std::optional<std::uint32_t> linux_key(std::uint32_t mac_key) {
 std::string panel_keymap(const KeyLayout& layout) {
     std::string codes = "xkb_keymap {\nxkb_keycodes { minimum = 8; maximum = 255;\n";
     std::string symbols = "xkb_symbols { name[Group1] = \"Desktop\";\n";
+    std::set<std::uint8_t> composing;
     for (const Key& key : kKeys) {
         // An xkb key code is the Linux one plus 8.
         std::format_to(std::back_inserter(codes), "<K{}> = {};\n", key.linux, key.linux + 8);
+        KeyLevels levels = layout ? layout(key.mac) : KeyLevels{};
         if (key.symbol != nullptr) {
+            const bool composes = levels[0] == kComposeKey;
+            if (composes) composing.insert(key.linux);
             std::format_to(std::back_inserter(symbols), "key <K{}> {{ type = \"ONE\", [ {} ] }};\n", key.linux,
-                           key.symbol);
+                           composes ? "Multi_key" : key.symbol);
             continue;
         }
-        KeyLevels levels = layout ? layout(key.mac) : KeyLevels{};
         if (levels[0] == 0 && levels[1] == 0)
             levels = {static_cast<std::uint32_t>(key.plain), static_cast<std::uint32_t>(key.shifted), 0, 0};
         std::format_to(std::back_inserter(symbols), "key <K{}> {{ type = \"{}\", [ {}, {}, {}, {} ] }};\n", key.linux,
                        letter(levels) ? "LETTER" : "KEY", symbol(levels[0]), symbol(levels[1]), symbol(levels[2]),
                        symbol(levels[3]));
     }
-    symbols +=
-        "modifier_map Shift { <K42>, <K54> };\nmodifier_map Lock { <K58> };\nmodifier_map Control { <K29>, <K97> };\n"
-        "modifier_map Mod1 { <K56> };\nmodifier_map Mod4 { <K125>, <K126> };\nmodifier_map Mod5 { <K100> };\n};\n};\n";
-    return codes + "};\n" + std::string(kTypes) + symbols;
+    for (const Modifier& modifier : kModifiers) {
+        std::string keys;
+        for (const std::uint8_t key : modifier.keys) {
+            if (key != 0 && !composing.contains(key)) keys += std::format("{}<K{}>", keys.empty() ? "" : ", ", key);
+        }
+        if (!keys.empty())
+            std::format_to(std::back_inserter(symbols), "modifier_map {} {{ {} }};\n", modifier.name, keys);
+    }
+    return codes + "};\n" + std::string(kTypes) + symbols + "};\n};\n";
 }
 
 }  // namespace nightcap::webview

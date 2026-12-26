@@ -49,6 +49,7 @@ public:
     void resize(PanelSize size);
     void set_visible(bool visible);
     void set_focused(bool focused);
+    void set_keymap(std::string keymap);
 
     void motion(double x, double y);
     void leave();

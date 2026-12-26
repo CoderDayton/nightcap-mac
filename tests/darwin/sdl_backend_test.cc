@@ -160,6 +160,16 @@ TEST_F(SdlBackendTest, StudioGetsCtrlAsCommand) {
     EXPECT_EQ(ctrl.modifiers, platform::kMacFlagCommand);
 }
 
+TEST_F(SdlBackendTest, OnlyStudioHearsOfANewKeyboardLayout) {
+    SDL_Event event{};
+    event.type = SDL_EVENT_KEYMAP_CHANGED;
+    ASSERT_TRUE(SDL_PushEvent(&event));
+    EXPECT_TRUE(Poll().empty());
+    use_host_displays(true);
+    ASSERT_TRUE(SDL_PushEvent(&event));
+    Only(EventKind::kKeyboardLayout);
+}
+
 TEST_F(SdlBackendTest, TheKeypadFollowsNumLockInStudio) {
     use_host_displays(true);
     const RawEvent digit = Press(SDL_SCANCODE_KP_7, SDL_KMOD_NUM);

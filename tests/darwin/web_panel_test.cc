@@ -248,6 +248,42 @@ TEST_F(DarwinWebPanel, AModifierHeldSinceBeforeThePageHadTheKeysIsNotPressedByIt
     EXPECT_EQ(shift(false), 0);
 }
 
+TEST_F(DarwinWebPanel, AnOpenPageFollowsTheKeyboardLayout) {
+    using enum appkit::EventKind;
+    auto& backend = static_cast<appkit::HeadlessBackend&>(appkit_backend());
+    open_page();
+    mouse(kMouseDown, 60, 175);
+    mouse(kMouseUp, 60, 175);
+    exchange();
+    const auto right_alt = [&] {
+        appkit::RawEvent event;
+        event.kind = kFlagsChanged, event.key = 61;
+        inject(event);
+        const auto events = exchange();
+        const auto* key = find(events, keyboard_, 3);
+        return key != nullptr ? static_cast<int>(words(*key).at(3)) : -1;
+    };
+    const auto change_layout = [&] {
+        appkit::RawEvent event;
+        event.kind = kKeyboardLayout;
+        inject(event);
+        return find(exchange(), keyboard_, 0) != nullptr;
+    };
+    EXPECT_EQ(right_alt(), -1);
+    EXPECT_FALSE(change_layout()) << "nothing changed";
+
+    // Compose on Right Alt holds no modifier.
+    backend.dead[KEY_RIGHTALT] = {0xff20, 0xff20, 0xff20, 0xff20};
+    EXPECT_TRUE(change_layout());
+    EXPECT_EQ(right_alt(), 1);
+    EXPECT_EQ(right_alt(), 0);
+    backend.dead.clear();
+    backend.typed[0] = {'q', 'Q', 0, 0};
+    EXPECT_TRUE(change_layout());
+    EXPECT_EQ(right_alt(), -1);
+    backend.typed.clear();
+}
+
 TEST_F(DarwinWebPanel, APageRepaintWakesTheApp) {
     open_page();
     PanelClient::paint(page_.surface, 200, 100, kGreen);

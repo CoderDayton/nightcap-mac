@@ -1109,6 +1109,10 @@ void note_pointer_view(Id view) {
     }
 }
 
+void note_keyboard_layout() {
+    for (const Overlaid& o : g_overlays) o.overlay->keyboard_layout_changed();
+}
+
 void display_dirty_windows() {
     if (!g_overlays.empty()) follow_overlays();
     if (g_views_changed.load(std::memory_order_relaxed)) {

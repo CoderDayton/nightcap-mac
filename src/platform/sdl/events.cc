@@ -128,6 +128,7 @@ Payload FromDevices(const SDL_Event& event) {
     case SDL_EVENT_AUDIO_DEVICE_ADDED:
     case SDL_EVENT_AUDIO_DEVICE_REMOVED:
     case SDL_EVENT_AUDIO_DEVICE_FORMAT_CHANGED: return AudioDevicesChangedEvent{};
+    case SDL_EVENT_KEYMAP_CHANGED: return KeyboardLayoutChangedEvent{};
     default: return std::nullopt;
     }
 }

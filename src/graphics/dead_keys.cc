@@ -53,9 +53,9 @@ const Xkb* LoadXkb() {
     return loaded;
 }
 
-// The dead_* symbols of xkbcommon-keysyms.h; accessibility keys sit between the two runs.
+// The dead_* symbols of xkbcommon-keysyms.h and Multi_key; accessibility keys sit between the two runs.
 bool Dead(std::uint32_t symbol) {
-    return (symbol >= 0xfe50 && symbol <= 0xfe6f) || (symbol >= 0xfe80 && symbol <= 0xfe93);
+    return symbol == 0xff20 || (symbol >= 0xfe50 && symbol <= 0xfe6f) || (symbol >= 0xfe80 && symbol <= 0xfe93);
 }
 
 // A keyboard of our own, bound only long enough to be told the keymap and the group in use.

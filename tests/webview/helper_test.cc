@@ -71,6 +71,7 @@ protected:
 KeyLevels us_letters(std::uint32_t mac_key) {
     constexpr std::pair<std::uint32_t, char> kLetters[] = {{0, 'a'}, {8, 'c'}, {9, 'v'}, {6, 'z'}, {14, 'e'}};
     if (mac_key == 24) return {kDeadKey | 0xfe51, 0, 0, 0};
+    if (mac_key == 61) return {kComposeKey, 0, 0, 0};
     for (const auto& [key, letter] : kLetters) {
         if (key == mac_key) return {static_cast<std::uint32_t>(letter), static_cast<std::uint32_t>(letter - 32), 0, 0};
     }
@@ -180,6 +181,8 @@ TEST_F(WebViewHelperTest, APageInAPanelPaintsAndTakesInput) {
         t.oninput = () => {
             if (t.value == 'aApasted') s.background = '#ffff00';
             if (t.value == '\u00e9') s.background = '#010203';
+            if (t.value == '\u00e8') s.background = '#040506';
+            if (t.value == 'q') s.background = '#070809';
         };
         window.onresize = () => { if (innerWidth == 480 && innerHeight == 320) s.background = '#00ffff'; };
         0;
@@ -217,6 +220,19 @@ TEST_F(WebViewHelperTest, APageInAPanelPaintsAndTakesInput) {
     press(14, 0);
     EXPECT_TRUE(pump([&] { return pixel(5, 5) == 0xff010203; }))
         << "a dead accent and a letter type one character: " << std::hex << pixel(5, 5);
+    press(0, kPanelControl);
+    press(61, 0);
+    press(50, 0);
+    press(14, 0);
+    EXPECT_TRUE(pump([&] { return pixel(5, 5) == 0xff040506; }))
+        << "Compose, a grave and a letter type one character: " << std::hex << pixel(5, 5);
+    press(0, kPanelControl);
+    display.set_keymap(
+        panel_keymap([](std::uint32_t key) { return key == 0 ? KeyLevels{'q', 'Q', 0, 0} : us_letters(key); }));
+    press(0, 0);
+    EXPECT_TRUE(pump([&] { return pixel(5, 5) == 0xff070809; }))
+        << "an open page types in the new layout: " << std::hex << pixel(5, 5);
+    display.set_keymap(panel_keymap(us_letters));
 
     clipboard = "copied elsewhere";
     display.set_focused(false);

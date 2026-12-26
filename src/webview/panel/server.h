@@ -30,6 +30,7 @@ public:
     void resize(PanelSize size);
     void set_visible(bool visible);
     void set_focused(bool focused);
+    void set_keymap(std::string keymap);
     void motion(double x, double y);
     void leave();
     void button(std::uint32_t button, bool down);
@@ -139,6 +140,7 @@ private:
     void follow_pointer();
     void end_pointer_events();
     void follow_focus();
+    bool send_keymap(std::uint32_t keyboard);
     void send_modifiers();
     void offer_clipboard();
     void finish();

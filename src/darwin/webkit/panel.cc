@@ -137,20 +137,25 @@ std::uint32_t held_flag(std::uint32_t mac_key) {
 
 }  // namespace
 
-Result<std::unique_ptr<Panel>> Panel::open(Id view) {
-    std::unique_ptr<Panel> panel(new Panel(view));
-    Panel* const raw = panel.get();
+std::string Panel::read_keymap() {
     const auto dead_keys = appkit_backend().dead_keys();
-    const auto layout = [&](std::uint32_t key) {
+    compose_keys_.clear();
+    return webview::panel_keymap([&](std::uint32_t key) {
         webview::KeyLevels levels = appkit_backend().key_characters(key);
         const auto dead = dead_keys.find(webview::linux_key(key).value_or(0));
         for (std::size_t i = 0; dead != dead_keys.end() && i < levels.size(); ++i) {
             if (dead->second[i] != 0) levels[i] = webview::kDeadKey | dead->second[i];
         }
+        if (levels[0] == webview::kComposeKey) compose_keys_.insert(key);
         return levels;
-    };
+    });
+}
+
+Result<std::unique_ptr<Panel>> Panel::open(Id view) {
+    std::unique_ptr<Panel> panel(new Panel(view));
+    Panel* const raw = panel.get();
     auto display = webview::PanelDisplay::open(
-        kUnplaced, webview::panel_keymap(layout),
+        kUnplaced, raw->read_keymap(),
         {.changed = [raw] { ak::overlay_changed(raw->view_, raw->display_->take_damage()); },
          .cursor = [raw](std::uint32_t shape) { raw->show_cursor(shape); },
          .clipboard = [] { return appkit_backend().clipboard(); },
@@ -245,13 +250,14 @@ void Panel::key(Id event, bool down) {
         display_->key(*key, down);
 }
 
-// The event names the key, not whether it went down: with its flag clear, no key of that kind is held.
+// The event names the key, not whether it went down: with its flag clear, no key of that kind is held. A key without
+// a flag, such as Compose, goes down and up in turn.
 void Panel::modifier_key(Id event) {
     follow_modifiers(event);
     const auto mac_key = static_cast<std::uint32_t>(ak::number_prop(event, "keyCode"));
     const auto key = webview::linux_key(mac_key);
     if (!key) return;
-    const std::uint32_t flag = held_flag(mac_key);
+    const std::uint32_t flag = compose_keys_.contains(mac_key) ? 0 : held_flag(mac_key);
     const bool held = flag == 0 || (static_cast<std::uint32_t>(ak::number_prop(event, "modifierFlags")) & flag) != 0;
     const bool down = held && modifier_keys_.insert(*key).second;
     // Held since before the page had the keys, so the page never saw it go down.

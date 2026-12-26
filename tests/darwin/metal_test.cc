@@ -212,6 +212,7 @@ public:
     }
     void pointer_left() override {}
     void keys_left() override {}
+    void keyboard_layout_changed() override {}
 };
 
 // Studio's Creator Store: a web page over a panel the GPU draws.

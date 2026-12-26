@@ -63,6 +63,7 @@ bool PanelDisplay::alive() const { return server_->alive(); }
 void PanelDisplay::resize(PanelSize size) { server_->resize(usable(size)); }
 void PanelDisplay::set_visible(bool visible) { server_->set_visible(visible); }
 void PanelDisplay::set_focused(bool focused) { server_->set_focused(focused); }
+void PanelDisplay::set_keymap(std::string keymap) { server_->set_keymap(std::move(keymap)); }
 void PanelDisplay::motion(double x, double y) { server_->motion(x, y); }
 void PanelDisplay::leave() { server_->leave(); }
 void PanelDisplay::button(std::uint32_t button, bool down) { server_->button(button, down); }
@@ -338,6 +339,15 @@ void PanelDisplay::Server::send_modifiers() {
     if (key_focus_ == 0) return;
     for (const std::uint32_t id : all(Kind::kKeyboard))
         event(id, 4).u32(next_serial()).u32(held_).u32(0).u32(locked_).u32(0);
+}
+
+void PanelDisplay::Server::set_keymap(std::string keymap) {
+    if (keymap == keymap_) return;
+    keymap_ = std::move(keymap);
+    for (const std::uint32_t id : all(Kind::kKeyboard)) (void)send_keymap(id);
+    // A client starts a new keymap with nothing held.
+    send_modifiers();
+    finish();
 }
 
 void PanelDisplay::Server::modifiers(std::uint32_t held, std::uint32_t locked) {

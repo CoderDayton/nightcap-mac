@@ -368,17 +368,22 @@ bool PanelDisplay::Server::answer_shm(const Object& object, std::uint32_t id, st
 
 // ---- The seat and the screen.
 
+bool PanelDisplay::Server::send_keymap(std::uint32_t keyboard) {
+    UniqueFd keymap = file_with(keymap_);
+    if (keymap.get() < 0) return false;
+    // The size counts the text's closing NUL, which a file reads as past its end.
+    if (::ftruncate(keymap.get(), static_cast<off_t>(keymap_.size() + 1)) != 0) return false;
+    event(keyboard, 0).u32(1).fd(std::move(keymap)).u32(static_cast<std::uint32_t>(keymap_.size() + 1));
+    return true;
+}
+
 bool PanelDisplay::Server::answer_seat(const Object& object, std::uint32_t id, std::uint16_t opcode, Arguments& in) {
     if (object.kind == Kind::kSeat && opcode < 3) {
         const std::uint32_t device = in.u32();
         constexpr Kind kDevices[] = {Kind::kPointer, Kind::kKeyboard, Kind::kTouch};
         if (!in.ok() || !add(device, {kDevices[opcode], object.version})) return false;
         if (opcode == 1) {
-            UniqueFd keymap = file_with(keymap_);
-            if (keymap.get() < 0) return false;
-            // The size counts the text's closing NUL, which a file reads as past its end.
-            if (::ftruncate(keymap.get(), static_cast<off_t>(keymap_.size() + 1)) != 0) return false;
-            event(device, 0).u32(1).fd(std::move(keymap)).u32(static_cast<std::uint32_t>(keymap_.size() + 1));
+            if (!send_keymap(device)) return false;
             // Repeats come from the client itself.
             if (object.version >= 4) event(device, 5).i32(25).i32(500);
             if (const Surface* s = surface(key_focus_)) {

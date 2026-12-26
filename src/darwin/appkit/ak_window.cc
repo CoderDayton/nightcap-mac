@@ -643,6 +643,9 @@ private:
         } else if (std::holds_alternative<platform::AudioDevicesChangedEvent>(event.payload)) {
             audio_devices_changed();
             return;
+        } else if (std::holds_alternative<platform::KeyboardLayoutChangedEvent>(event.payload)) {
+            if (!host_displays()) return;
+            r.kind = EventKind::kKeyboardLayout;
         } else {
             return;
         }

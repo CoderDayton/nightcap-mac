@@ -80,6 +80,9 @@ TEST_F(SdlEventsTest, QuitIsTheSessionAndCloseIsTheWindow) {
     event.type = SDL_EVENT_AUDIO_DEVICE_ADDED;
     ASSERT_TRUE(ConvertSdlEvent(nullptr, event, false, &out));
     EXPECT_TRUE(std::holds_alternative<AudioDevicesChangedEvent>(out.payload));
+    event.type = SDL_EVENT_KEYMAP_CHANGED;
+    ASSERT_TRUE(ConvertSdlEvent(nullptr, event, false, &out));
+    EXPECT_TRUE(std::holds_alternative<KeyboardLayoutChangedEvent>(out.payload));
 }
 
 TEST_F(SdlEventsTest, CarriesTextEditingWithItsSelection) {

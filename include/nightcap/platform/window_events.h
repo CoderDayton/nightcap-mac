@@ -10,6 +10,7 @@ namespace nightcap::platform {
 
 struct QuitEvent {};
 struct AudioDevicesChangedEvent {};
+struct KeyboardLayoutChangedEvent {};
 
 enum class WindowChange : std::uint8_t {
     kResized,

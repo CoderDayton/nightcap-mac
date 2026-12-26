@@ -55,6 +55,7 @@ enum class EventKind : std::uint8_t {
     // Ctrl+V in a focused text box, sent as the Edit menu's paste: action.
     kPaste,
     kDrop,
+    kKeyboardLayout,
 };
 
 struct RawEvent {
@@ -165,7 +166,7 @@ public:
         (void)mac_key;
         return {};
     }
-    // As graphics::DeadKeys: by Linux key code, the xkb symbols of the dead ones.
+    // As graphics::DeadKeys: by Linux key code, the xkb symbols of the dead ones and of Compose.
     virtual std::map<std::uint32_t, std::array<std::uint32_t, 4>> dead_keys() { return {}; }
 
     // OpenGL contexts; 0 is failure. Core profile 3.2 or later.
@@ -240,6 +241,12 @@ public:
         cursor_picture_ = {{}, width, height, hot_x, hot_y};
         if (rgba != nullptr) cursor_picture_.rgba.assign(rgba, rgba + width * height * 4);
     }
+    std::map<std::uint32_t, std::array<std::uint32_t, 4>> typed, dead;
+    std::array<std::uint32_t, 4> key_characters(std::uint32_t mac_key) override {
+        const auto found = typed.find(mac_key);
+        return found != typed.end() ? found->second : std::array<std::uint32_t, 4>{};
+    }
+    std::map<std::uint32_t, std::array<std::uint32_t, 4>> dead_keys() override { return dead; }
     int cursor_shape() const { return cursor_shape_; }
     const CursorPicture& cursor_picture() const { return cursor_picture_; }
     void move_mouse(double x, double y) { mouse_x_ = x, mouse_y_ = y; }

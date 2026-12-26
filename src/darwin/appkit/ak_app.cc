@@ -489,6 +489,7 @@ void convert_raw(const appkit::RawEvent& raw, Id app) {
     case EventKind::kDrop:
         if (window != nullptr) drop_from_outside(window, raw);
         return;
+    case EventKind::kKeyboardLayout: note_keyboard_layout(); return;
     case EventKind::kQuit: msg<void>(app, "terminate:", nullptr); return;
     case EventKind::kNone:
     case EventKind::kWake: return;

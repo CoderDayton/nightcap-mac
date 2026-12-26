@@ -21,6 +21,8 @@ inline constexpr std::uint32_t kPanelShift = 1u << 0, kPanelLock = 1u << 1, kPan
 using KeyLevels = std::array<std::uint32_t, 4>;
 // Set on a level that is a dead key; the rest of it is then an xkb symbol, not a character.
 inline constexpr std::uint32_t kDeadKey = 1U << 31;
+// The Compose key, which people put on keys that otherwise type nothing, such as Right Alt.
+inline constexpr std::uint32_t kComposeKey = kDeadKey | 0xff20;
 using KeyLayout = std::function<KeyLevels(std::uint32_t mac_key)>;
 
 std::string panel_keymap(const KeyLayout& layout);

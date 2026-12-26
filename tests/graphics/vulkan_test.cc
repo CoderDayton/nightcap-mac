@@ -50,17 +50,19 @@ TEST(WindowLooks, ATitleBarsTextReadsOnItsColor) {
 TEST(DeadKeysTest, AreFoundInTheLayoutInUseAtEveryLevel) {
     if (dlopen("libxkbcommon.so.0", RTLD_NOW) == nullptr) GTEST_SKIP() << "no libxkbcommon";
     constexpr std::string_view kKeymap = R"(xkb_keymap {
-xkb_keycodes { minimum = 8; maximum = 255; <A> = 21; <B> = 48; <C> = 30; };
+xkb_keycodes { minimum = 8; maximum = 255; <A> = 21; <B> = 48; <C> = 30; <D> = 108; };
 xkb_types { type "FOUR" { modifiers = Shift+Mod5; map[Shift] = Level2; map[Mod5] = Level3; map[Shift+Mod5] = Level4;
 level_name[Level1] = "1"; level_name[Level2] = "2"; level_name[Level3] = "3"; level_name[Level4] = "4"; }; };
 xkb_compatibility { };
 xkb_symbols { name[Group1] = "One"; name[Group2] = "Two";
 key <A> { type = "FOUR", [ equal, plus, NoSymbol, NoSymbol ], [ dead_acute, dead_grave, dead_cedilla, dead_ogonek ] };
 key <B> { type = "FOUR", [ dead_circumflex, asciicircum, NoSymbol, dead_greek ], [ a, A, NoSymbol, NoSymbol ] };
-key <C> { type = "FOUR", [ grave, asciitilde, AccessX_Enable, NoSymbol ], [ b, B, NoSymbol, NoSymbol ] }; }; };
+key <C> { type = "FOUR", [ grave, asciitilde, AccessX_Enable, NoSymbol ], [ b, B, NoSymbol, NoSymbol ] };
+key <D> { type = "FOUR", [ Alt_R, Meta_R, NoSymbol, NoSymbol ], [ Multi_key, Multi_key, NoSymbol, NoSymbol ] }; }; };
 )";
     EXPECT_EQ(DeadKeysIn(kKeymap, 0), (DeadKeys{{40, {0xfe52, 0, 0, 0xfe8c}}}));
-    EXPECT_EQ(DeadKeysIn(kKeymap, 1), (DeadKeys{{13, {0xfe51, 0xfe50, 0xfe5b, 0xfe5c}}}));
+    EXPECT_EQ(DeadKeysIn(kKeymap, 1),
+              (DeadKeys{{13, {0xfe51, 0xfe50, 0xfe5b, 0xfe5c}}, {100, {0xff20, 0xff20, 0, 0}}}));
     EXPECT_TRUE(DeadKeysIn("", 0).empty());
     EXPECT_TRUE(DeadKeysIn("xkb_keymap {", 0).empty());
 }

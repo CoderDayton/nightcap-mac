@@ -469,6 +469,38 @@ TEST(PanelKeysTest, MacKeysBecomeLinuxKeysAndCommandIsControl) {
     }
 }
 
+TEST_F(PanelTest, ANewKeymapReachesAnOpenPageOnce) {
+    open({200, 100, 1});
+    display_->set_visible(true);
+    display_->set_focused(true);
+    paint(window().surface, 200, 100, kRed);
+    exchange();
+    display_->modifiers(kPanelShift, 0);
+    exchange();
+    display_->set_keymap("another");
+    const auto events = exchange();
+    ASSERT_NE(find(events, keyboard_, 0), nullptr);
+    EXPECT_EQ(words(*find(events, keyboard_, 0)), (std::vector<std::uint32_t>{1, sizeof "another"}));
+    ASSERT_NE(find(events, keyboard_, 4), nullptr) << "a new keymap starts with nothing held";
+    EXPECT_EQ(words(*find(events, keyboard_, 4)).at(1), kPanelShift);
+    display_->set_keymap("another");
+    EXPECT_EQ(find(exchange(), keyboard_, 0), nullptr);
+}
+
+TEST(PanelKeysTest, ComposeTakesTheKeyItIsPutOn) {
+    const auto keymap_with_compose_on = [](std::uint32_t compose) {
+        return panel_keymap([=](std::uint32_t key) { return key == compose ? KeyLevels{kComposeKey} : KeyLevels{}; });
+    };
+    const std::string plain = keymap_with_compose_on(0xffff);
+    EXPECT_NE(plain.find("key <K100> { type = \"ONE\", [ ISO_Level3_Shift ] }"), std::string::npos);
+    EXPECT_NE(plain.find("modifier_map Mod5 { <K100> };"), std::string::npos);
+    EXPECT_NE(plain.find("modifier_map Control { <K29>, <K97> };"), std::string::npos);
+    const std::string right_alt = keymap_with_compose_on(61);
+    EXPECT_NE(right_alt.find("key <K100> { type = \"ONE\", [ Multi_key ] }"), std::string::npos) << right_alt;
+    EXPECT_EQ(right_alt.find("modifier_map Mod5"), std::string::npos) << right_alt;
+    EXPECT_NE(keymap_with_compose_on(54).find("modifier_map Control { <K29> };"), std::string::npos);
+}
+
 TEST_F(PanelTest, ADeadKeyStaysDeadInTheKeymap) {
     const std::string keymap = panel_keymap([](std::uint32_t key) {
         return key == 24 ? KeyLevels{kDeadKey | 0xfe51, kDeadKey | 0xfe50, 0, '~'} : KeyLevels{};
