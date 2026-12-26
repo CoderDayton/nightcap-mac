@@ -15,6 +15,8 @@ void refresh_qt_widget_colors();
 // Studio's style library sizes a short menu too narrow for its text. Submenus also open sooner than Qt's 256 ms. Does
 // nothing in an app without Qt.
 void style_qt_menus();
+// Whether a menu that style_qt_menus() covers is open. Main thread only.
+bool qt_menu_is_open();
 // The title bar color of Studio's theme, which says whether menus are dark or light. Main thread only.
 void set_qt_theme_color(std::uint32_t rgb);
 

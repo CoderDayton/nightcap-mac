@@ -171,6 +171,15 @@ void track_move(Id window, Id target, Point at, Id event) {
     }
 }
 
+// Qt's -mouseDown: drops a click that closes a menu, as on a Mac. Its -otherMouseDown: takes any button and passes the
+// click on to what is under it, as Linux apps do. Control-clicks stay with -mouseDown:, which makes them right clicks.
+bool click_passes_menu(Id target, Id event) {
+    constexpr std::uint64_t kControlFlag = 1U << 18;
+    Class qt_view = objc::class_named("QNSView");
+    return qt_view != nullptr && objc::class_inherits(objc::class_of(target), qt_view) &&
+           (static_cast<std::uint64_t>(number_prop(event, "modifierFlags")) & kControlFlag) == 0 && qt_menu_is_open();
+}
+
 void window_send_event(Id window, Sel, Id event) {
     const auto type = static_cast<std::int64_t>(number_prop(event, "type"));
     const char* selector = selector_for(type);
@@ -194,6 +203,7 @@ void window_send_event(Id window, Sel, Id event) {
             if (type == kLeftUp || type == kRightUp || type == kOtherUp) *held = nullptr;
         }
         note_pointer_view(target);
+        if (type == kLeftDown && click_passes_menu(target, event)) selector = "otherMouseDown:";
     }
     if (input_trace() && type != kMoved && type != kLeftDrag && type != kRightDrag && type != kOtherDrag) {
         std::fprintf(stderr, "[nightcap] input %s -> %s\n", selector,

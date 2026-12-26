@@ -165,6 +165,7 @@ struct QtMenus {
     void* (*active_action)(const void* menu);
     void* (*submenu)(const void* action);
     void (*open_submenu)(void* menu);  // of the active action, if it has one that isn't open
+    void* (*active_popup)();
 };
 
 // The File menu's look, which Roblox draws itself.
@@ -208,7 +209,8 @@ std::optional<QtMenus> find_qt_menus() {
                        find(menus.set_style_sheet, "__ZN7QWidget13setStyleSheetERK7QString") &&
                        find(menus.active_action, "__ZNK5QMenu12activeActionEv") &&
                        find(menus.submenu, "__ZNK7QAction4menuEv") &&
-                       find(menus.open_submenu, "__ZN5QMenu20internalDelayedPopupEv");
+                       find(menus.open_submenu, "__ZN5QMenu20internalDelayedPopupEv") &&
+                       find(menus.active_popup, "__ZN12QApplication17activePopupWidgetEv");
     return found ? std::optional(menus) : std::nullopt;
 }
 
@@ -295,6 +297,11 @@ void style_qt_menus() {
     g_menus->make_string(&g_dark_menu, dark.data(), static_cast<int>(dark.size()));
     g_menus->make_string(&g_light_menu, light.data(), static_cast<int>(light.size()));
     g_menus->listen(kEventNotifyCallback, &before_qt_event);
+}
+
+bool qt_menu_is_open() {
+    void* popup = g_menus ? g_menus->active_popup() : nullptr;
+    return popup != nullptr && is_a(popup, "QMenu");
 }
 
 void set_qt_theme_color(std::uint32_t rgb) {
