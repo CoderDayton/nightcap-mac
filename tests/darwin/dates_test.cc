@@ -268,6 +268,24 @@ TEST_F(DarwinDates, StringsWriteThemselvesToFiles) {
     std::filesystem::remove_all(dir);
 }
 
+// Studio compares the identifiers with isEqualToData: before it saves over a file.
+TEST_F(DarwinDates, VolumeIdentifiersCompareAsData) {
+    const auto volume = [&](const char* path) {
+        Id value = nullptr;
+        msg<signed char>(msg(cls("NSURL"), "fileURLWithPath:", text(path)), "getResourceValue:forKey:error:", &value,
+                         text("NSURLVolumeIdentifierKey"), static_cast<Id*>(nullptr));
+        return value;
+    };
+    Id root = volume("/");
+    Id proc = volume("/proc");
+    ASSERT_NE(root, nullptr);
+    ASSERT_NE(proc, nullptr);
+    ASSERT_TRUE(fnd::is_kind(root, objc::class_named("NSData")));
+    EXPECT_NE(msg<signed char>(root, "isEqualToData:", volume("/")), 0);
+    EXPECT_EQ(msg<signed char>(root, "isEqualToData:", proc), 0);
+    EXPECT_EQ(volume("/nightcap-missing"), nullptr);
+}
+
 TEST_F(DarwinDates, KeyConstantsHoldApplesValues) {
     const loader::HostLibrary foundation = make_foundation();
     const auto value = [&](const char* symbol) {

@@ -601,7 +601,8 @@ Id resource_value(const std::string& path, const struct stat& link, const std::s
     }
     struct stat target{};
     if (stat(path.c_str(), &target) != 0) return nullptr;
-    if (key == "NSURLVolumeIdentifierKey") return number_integer(static_cast<std::int64_t>(target.st_dev));
+    // Data, as on a Mac: Studio compares two with isEqualToData:.
+    if (key == "NSURLVolumeIdentifierKey") return data_from(&target.st_dev, sizeof target.st_dev);
     if (key == "NSURLVolumeURLKey") {
         // Walk up from where a link leads, not from the link itself.
         std::error_code ec;
