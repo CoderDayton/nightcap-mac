@@ -154,6 +154,28 @@ define void @main0(ptr addrspace(1) %out, ptr addrspace(1) %in, <3 x i32> %gid) 
 !5 = !{i32 2, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint3", !"air.arg_name", !"gid"}
 )air";
 
+// buffer 0[0] = mix(buffer 1[0], buffer 1[1], buffer 1[2]).
+inline constexpr const char* kMixKernelShader = R"air(
+target triple = "air64-apple-macosx10.11.0"
+define void @main0(ptr addrspace(1) %out, ptr addrspace(1) %in) {
+  %yp = getelementptr inbounds float, ptr addrspace(1) %in, i64 1
+  %ap = getelementptr inbounds float, ptr addrspace(1) %in, i64 2
+  %x = load float, ptr addrspace(1) %in, align 4
+  %y = load float, ptr addrspace(1) %yp, align 4
+  %a = load float, ptr addrspace(1) %ap, align 4
+  %mixed = call float @air.mix.f32(float %x, float %y, float %a)
+  store float %mixed, ptr addrspace(1) %out, align 4
+  ret void
+}
+declare float @air.mix.f32(float, float, float)
+!air.kernel = !{!0}
+!0 = !{ptr @main0, !1, !2}
+!1 = !{}
+!2 = !{!3, !4}
+!3 = !{i32 0, !"air.buffer", !"air.buffer_size", i32 4, !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"Out", !"air.arg_name", !"out"}
+!4 = !{i32 1, !"air.buffer", !"air.buffer_size", i32 12, !"air.location_index", i32 1, i32 1, !"air.read", !"air.arg_type_size", i32 12, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"In", !"air.arg_name", !"in"}
+)air";
+
 // texture 0 at each thread's (x, y) = 10 * y + x.
 inline constexpr const char* kTextureKernelShader = R"air(
 target triple = "air64-apple-macosx10.11.0"

@@ -81,15 +81,15 @@ Spirv::Id Translator::Math(LLVMValueRef call, std::string_view name) {
     const auto argument = [&](unsigned i) { return Use(LLVMGetOperand(call, i)); };
 
     // Named after GLSL.std.450, and taking the call's arguments as they are.
-    constexpr std::array<std::pair<std::string_view, GLSLstd450>, 24> extended{{
-        {"fast_clamp", GLSLstd450NClamp},      {"mix", GLSLstd450FMix},         {"fast_fmax", GLSLstd450NMax},
-        {"fast_fmin", GLSLstd450NMin},         {"fast_fract", GLSLstd450Fract}, {"fast_sqrt", GLSLstd450Sqrt},
-        {"fast_rsqrt", GLSLstd450InverseSqrt}, {"fast_fabs", GLSLstd450FAbs},   {"fast_floor", GLSLstd450Floor},
-        {"fast_ceil", GLSLstd450Ceil},         {"fast_exp", GLSLstd450Exp},     {"fast_exp2", GLSLstd450Exp2},
-        {"fast_log2", GLSLstd450Log2},         {"fast_pow", GLSLstd450Pow},     {"fast_sin", GLSLstd450Sin},
-        {"fast_cos", GLSLstd450Cos},           {"fast_atan", GLSLstd450Atan},   {"fast_atan2", GLSLstd450Atan2},
-        {"fast_rint", GLSLstd450RoundEven},    {"fma", GLSLstd450Fma},          {"sign", GLSLstd450FSign},
-        {"clamp.s", GLSLstd450SClamp},         {"max.s", GLSLstd450SMax},       {"min.u", GLSLstd450UMin},
+    constexpr std::array<std::pair<std::string_view, GLSLstd450>, 23> extended{{
+        {"fast_clamp", GLSLstd450NClamp}, {"fast_fmax", GLSLstd450NMax},   {"fast_fmin", GLSLstd450NMin},
+        {"fast_fract", GLSLstd450Fract},  {"fast_sqrt", GLSLstd450Sqrt},   {"fast_rsqrt", GLSLstd450InverseSqrt},
+        {"fast_fabs", GLSLstd450FAbs},    {"fast_floor", GLSLstd450Floor}, {"fast_ceil", GLSLstd450Ceil},
+        {"fast_exp", GLSLstd450Exp},      {"fast_exp2", GLSLstd450Exp2},   {"fast_log2", GLSLstd450Log2},
+        {"fast_pow", GLSLstd450Pow},      {"fast_sin", GLSLstd450Sin},     {"fast_cos", GLSLstd450Cos},
+        {"fast_atan", GLSLstd450Atan},    {"fast_atan2", GLSLstd450Atan2}, {"fast_rint", GLSLstd450RoundEven},
+        {"fma", GLSLstd450Fma},           {"sign", GLSLstd450FSign},       {"clamp.s", GLSLstd450SClamp},
+        {"max.s", GLSLstd450SMax},        {"min.u", GLSLstd450UMin},
     }};
     for (const auto& [intrinsic, instruction] : extended) {
         if (base != intrinsic) continue;
@@ -112,6 +112,19 @@ Spirv::Id Translator::Math(LLVMValueRef call, std::string_view name) {
         return spirv_.Value(op, type, {argument(0)});
     }
 
+    if (base == "mix") {
+        // NVIDIA and llvmpipe compute FMix as x + (y - x) * a, which rounds y to x's precision even where a is 1.
+        // Under a huge fog color, as in Nullscape, that crushes the scene's grays to navy and magenta. Written out,
+        // and kept from being fused, a = 1 gives y exactly.
+        const Id x = argument(0), y = argument(1), a = argument(2);
+        const auto exact = [&](spv::Op op, Id left, Id right) {
+            const Id value = spirv_.Value(op, type, {left, right});
+            spirv_.Decorate(value, spv::Decoration::NoContraction);
+            return value;
+        };
+        const Id rest = exact(spv::Op::OpFSub, Splat(shape, spirv_.ConstantFloat(1.0F)), a);
+        return exact(spv::Op::OpFAdd, exact(spv::Op::OpFMul, x, rest), exact(spv::Op::OpFMul, y, a));
+    }
     if (base == "abs.s") return spirv_.Extended(GLSLstd450SAbs, type, {argument(0)});
     if (base == "fast_round") {
         // Halves round away from zero in Metal; GLSL's Round leaves them open.
