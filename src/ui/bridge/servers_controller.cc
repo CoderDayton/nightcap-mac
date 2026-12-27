@@ -4,9 +4,6 @@
 #include "bridge/servers_controller.h"
 
 #include <QDateTime>
-#include <QImage>
-#include <QPainter>
-#include <QPainterPath>
 #include <QLocale>
 #include <QUrl>
 
@@ -20,6 +17,7 @@
 #include <utility>
 
 #include "bridge/launch_controller.h"
+#include "bridge/thumbnails.h"
 #include "bridge/value_convert.h"
 #include "nightcap/config/load.h"
 #include "nightcap/runtime/env.h"
@@ -53,58 +51,11 @@ std::int64_t Now() { return QDateTime::currentSecsSinceEpoch(); }
 constexpr qsizetype kRecent = 3;
 // Twice the largest tile, for 2x screens.
 constexpr int kThumbnailPixels = 128;
-// The tile's corner radius over its width (8 of 48 px), baked in: the launcher's software renderer draws a
-// shader-rounded image upside down.
+// The tile's corner radius over its width (8 of 48 px).
 constexpr double kThumbnailCorner = kThumbnailPixels * 8.0 / 48.0;
-constexpr std::int64_t kThumbnailFreshSeconds = 7 * 86400;
 
 std::filesystem::path ThumbnailFile(const std::filesystem::path& dir, std::int64_t place) {
     return dir / ("place-" + std::to_string(place) + ".png");
-}
-
-// Only Roblox's image CDN, whatever the history file says.
-bool CdnImage(std::string_view url) {
-    constexpr std::string_view kScheme = "https://";
-    if (!url.starts_with(kScheme)) return false;
-    url.remove_prefix(kScheme.size());
-    const std::string_view host = url.substr(0, url.find_first_of("/?#\\"));
-    return !host.contains('@') && host.ends_with(".rbxcdn.com");
-}
-
-// Seconds since the epoch, or nullopt when the file is missing.
-std::optional<std::int64_t> Written(const std::filesystem::path& file) {
-    std::error_code error;
-    const auto written = std::filesystem::last_write_time(file, error);
-    if (error) return std::nullopt;
-    const auto system = std::chrono::clock_cast<std::chrono::system_clock>(written);
-    return std::chrono::duration_cast<std::chrono::seconds>(system.time_since_epoch()).count();
-}
-
-bool Fresh(std::int64_t written) { return Now() - written < kThumbnailFreshSeconds; }
-
-bool SaveThumbnail(const std::string& body, const std::filesystem::path& file) {
-    QImage image;
-    if (!image.loadFromData(QByteArray::fromRawData(body.data(), static_cast<qsizetype>(body.size())))) return false;
-    image = image.scaled(kThumbnailPixels, kThumbnailPixels, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
-    QImage rounded(kThumbnailPixels, kThumbnailPixels, QImage::Format_ARGB32_Premultiplied);
-    rounded.fill(Qt::transparent);
-    {
-        QPainter paint(&rounded);
-        paint.setRenderHint(QPainter::Antialiasing);
-        paint.setRenderHint(QPainter::SmoothPixmapTransform);
-        QPainterPath corners;
-        corners.addRoundedRect(rounded.rect(), kThumbnailCorner, kThumbnailCorner);
-        paint.setClipPath(corners);
-        paint.drawImage(QPoint((kThumbnailPixels - image.width()) / 2, (kThumbnailPixels - image.height()) / 2), image);
-    }
-    image = std::move(rounded);
-    std::error_code error;
-    std::filesystem::create_directories(file.parent_path(), error);
-    std::filesystem::path temp = file;
-    temp += ".tmp";
-    if (!image.save(QString::fromStdString(temp.string()), "PNG")) return false;
-    std::filesystem::rename(temp, file, error);
-    return !error;
 }
 
 std::map<std::int64_t, std::int64_t> KeepThumbnails(const std::filesystem::path& dir,
@@ -136,17 +87,6 @@ struct Icon {
     // False when cancelled, so a later refresh tries again.
     bool done = false;
 };
-
-#ifdef NIGHTCAP_HAS_ONLINE_LOOKUPS
-session::FetchText MakeFetch(std::shared_ptr<network::HttpClient> http) {
-    return [http](const std::string& url, const std::atomic<bool>& cancel) -> Result<std::string> {
-        network::HttpResult got = http->Get(url, &cancel);
-        if (!got) return fail(network::DescribeHttpError(got.error()));
-        if (got->status != 200) return fail("HTTP " + std::to_string(got->status));
-        return std::move(got->body);
-    };
-}
-#endif
 
 #ifdef NIGHTCAP_HAS_ONLINE_LOOKUPS
 // The sign-in is read for each request and wiped after it; only Roblox's API host and join service get it.
@@ -378,7 +318,8 @@ void ServersController::FetchIcons(const std::map<std::int64_t, std::string>& pi
                 const Result<std::string> body = fetch(url, cancel);
                 if (cancel) return icon;
                 icon.done = true;
-                if (body && SaveThumbnail(*body, file)) icon.written = Written(file);
+                if (body && SaveThumbnail(*body, file, {kThumbnailPixels, kThumbnailPixels}, kThumbnailCorner))
+                    icon.written = Written(file);
                 return icon;
             },
             [this](Icon icon) {

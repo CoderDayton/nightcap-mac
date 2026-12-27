@@ -54,6 +54,10 @@ public:
     Q_INVOKABLE void openStudio();
     Q_INVOKABLE void closeStudio();
     Q_INVOKABLE void removeStudio();
+    // A stand-in `nightcap` that notes what it was run with, until switched off.
+    Q_INVOKABLE void recordLaunches(bool on);
+    // The last run's arguments, joined by spaces.
+    Q_INVOKABLE QString launched() const;
 
 signals:
     void warningsChanged();

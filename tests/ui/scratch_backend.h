@@ -54,6 +54,8 @@ inline BackendOptions ScratchOptions(const std::filesystem::path& root,
     options.texture_overrides = root / "data" / "textures";
     options.data_root = root / "data";
     options.server_history = root / "state" / "servers.json";
+    options.home = root / "home";
+    options.studio_preferences = root / "home/Library/Preferences/com.Roblox.RobloxStudio.plist";
     options.online = false;
     options.icon_theme_root = root / "icons" / "hicolor";
     options.links = {

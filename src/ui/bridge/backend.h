@@ -39,6 +39,7 @@
 #include "bridge/record_list.h"
 #include "bridge/restart_controller.h"
 #include "bridge/search_index.h"
+#include "bridge/experiences_controller.h"
 #include "bridge/servers_controller.h"
 #include "bridge/theme_controller.h"
 #include "bridge/storage_controller.h"
@@ -94,6 +95,10 @@ struct BackendOptions {
     LinkPlaces links;
     desktop::StudioEntryPlaces studio_entry;
     StudioMcpSetup studio_mcp;
+    // Studio's preferences, which hold what it opened lately, and where the paths in them really are.
+    std::filesystem::path studio_preferences;
+    std::vector<std::pair<std::string, std::filesystem::path>> studio_path_prefixes;
+    std::filesystem::path home;
     std::function<void(const std::filesystem::path&)> refresh_app_cache;
     std::optional<std::filesystem::path> updater;
     std::optional<instance::InstanceDir> running;
@@ -138,6 +143,7 @@ class Backend : public QObject {
     // "player" or "studio": which app the launcher shows, kept across starts.
     Q_PROPERTY(QString side READ side WRITE setSide NOTIFY sideChanged)
     Q_PROPERTY(nightcap::ui::ServersController* servers READ servers CONSTANT)
+    Q_PROPERTY(nightcap::ui::ExperiencesController* experiences READ experiences CONSTANT)
     Q_PROPERTY(nightcap::ui::SearchIndex* search READ search CONSTANT)
     Q_PROPERTY(nightcap::ui::PresencePreview* presence READ presence CONSTANT)
     Q_PROPERTY(nightcap::ui::AppInfo* app READ app CONSTANT)
@@ -180,6 +186,7 @@ public:
     QString side() const { return side_; }
     void setSide(const QString& side);
     ServersController* servers() const { return servers_; }
+    ExperiencesController* experiences() const { return experiences_; }
     SearchIndex* search() const { return search_; }
     PresencePreview* presence() const { return presence_; }
     AppInfo* app() const { return app_; }
@@ -267,6 +274,7 @@ private:
     StudioController* studio_;
     QString side_ = QStringLiteral("player");
     ServersController* servers_;
+    ExperiencesController* experiences_;
     SearchIndex* search_;
     PresencePreview* presence_;
     AppInfo* app_;

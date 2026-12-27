@@ -863,6 +863,53 @@ TestCase {
         harness.settle()
     }
 
+    function test_experiences_lists_yours_and_your_groups_and_launches() {
+        const side = window.side
+        harness.recordLaunches(true)
+        harness.offerStudio("current 0.751.0.1 0.751.0.1")
+        window.switchSide("studio")
+        window.show("experiences")
+        harness.settle()
+        const page = findChild(window.contentItem, "experiencesPage")
+        verify(page !== null && page.visible)
+        verify(findChild(window.contentItem, "experiencesNav").visible)
+        const published = findChild(page, "publishedGrid")
+        const files = findChild(page, "fileGrid")
+        tryCompare(published.records, "count", 2)
+        tryCompare(files.records, "count", 1)
+        compare(harness.unnamed(window.contentItem).join(", "), "")
+
+        const launch = findChild(published, "launchExperience")
+        tryVerify(() => launch.enabled)
+        mouseClick(launch)
+        tryVerify(() => harness.launched() === "--studio --place-id 10 --universe-id 1", 5000, harness.launched())
+
+        const owner = findChild(page, "experienceOwner")
+        compare(owner.options.length, 2)
+        owner.picked("7")
+        tryCompare(published.records, "count", 1)
+        compare(findChild(published, "experienceName").text, "Group Arena")
+
+        // A running Studio takes a place file, not a published place.
+        harness.openStudio()
+        const file = findChild(files, "launchExperience")
+        tryVerify(() => file.enabled, 8000)
+        verify(!findChild(published, "launchExperience").enabled)
+        verify(findChild(page, "closeStudioNote").visible)
+        mouseClick(file)
+        tryVerify(() => harness.launched().endsWith("Obby prototype.rbxl"), 5000, harness.launched())
+
+        owner.picked("0")
+        harness.closeStudio()
+        harness.removeStudio()
+        harness.recordLaunches(false)
+        window.switchSide("player")
+        compare(window.view, "home")
+        verify(!findChild(window.contentItem, "experiencesNav").visible)
+        window.switchSide(side)
+        harness.settle()
+    }
+
     function test_servers_has_a_join_field() {
         window.show("servers")
         harness.settle()

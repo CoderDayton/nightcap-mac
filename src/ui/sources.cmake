@@ -54,6 +54,8 @@ set(NIGHTCAP_UI_SETTINGS_SOURCES
   bridge/font_controller.h
   bridge/gpu_controller.cc
   bridge/gpu_controller.h
+  bridge/experiences_controller.cc
+  bridge/experiences_controller.h
   bridge/launch_controller.cc
   bridge/launch_controller.h
   bridge/pages.cc
@@ -102,6 +104,8 @@ set(NIGHTCAP_UI_SETTINGS_SOURCES
   bridge/studio_controller.h
   bridge/studio_mcp_controller.cc
   bridge/studio_mcp_controller.h
+  bridge/thumbnails.cc
+  bridge/thumbnails.h
   bridge/studio_menu_controller.cc
   bridge/studio_menu_controller.h
   bridge/updates_controller.cc
@@ -149,6 +153,7 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/components/NumberField.qml
   qml/components/SecretControl.qml
   qml/components/ServerRow.qml
+  qml/components/ExperienceCard.qml
   qml/components/Segment.qml
   qml/components/SettingControl.qml
   qml/components/SettingRow.qml
@@ -191,6 +196,7 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/pages/SettingsCard.qml
   qml/pages/ServersPage.qml
   qml/pages/AiToolsPage.qml
+  qml/pages/ExperiencesPage.qml
   qml/pages/SettingsPage.qml
   qml/pages/SoundsCard.qml
   qml/pages/StorageCard.qml

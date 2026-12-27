@@ -1772,6 +1772,13 @@ int main(int argc, char** argv, char** envp) {
     }
     // A place is the last argument. Kept, a restart would hand it to the Studio that is closing.
     if (!command.place.empty()) g_this_launch.arguments.pop_back();
+    // Only Nightcap's own: a program's arguments may hold the same words.
+    if (command.place_id > 0) {
+        for (const char* option : {"--place-id", "--universe-id"}) {
+            const auto found = std::ranges::find(g_this_launch.arguments, option);
+            if (found != g_this_launch.arguments.end()) g_this_launch.arguments.erase(found, found + 2);
+        }
+    }
     // A restart drops the link; without --play the bare command would open the launcher.
     if (g_this_launch.arguments.size() == 1) g_this_launch.arguments.emplace_back("--play");
     if (command.mode == nightcap::runtime::CommandMode::kStudioMcp) {
@@ -2105,6 +2112,14 @@ int main(int argc, char** argv, char** envp) {
     std::string executable_arg = executable.string();
     std::vector<char*> args(argv + first, argv + argc);
     if (installed) args.push_back(executable_arg.data());
+    // A published place goes to Studio as Studio passes one to another copy of itself.
+    std::vector<std::string> task;
+    if (command.place_id > 0) {
+        task = {"-task",       "EditPlace",
+                "-placeId",    std::to_string(command.place_id),
+                "-universeId", std::to_string(command.universe_id)};
+    }
+    for (std::string& argument : task) args.push_back(argument.data());
     args.push_back(nullptr);
     const int count = static_cast<int>(args.size()) - 1;
     // start_session's setenv calls may have moved the block main was given.

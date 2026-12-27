@@ -76,6 +76,8 @@ BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& envir
     options.server_history = session::ServerHistoryFile(paths.state_root());
     options.sign_in_file = paths.cookie_file();
     options.thumbnails = paths.cache_root() / "thumbnails";
+    options.home = paths.home();
+    options.studio_preferences = paths.home() / "Library/Preferences/com.Roblox.RobloxStudio.plist";
     // A Flatpak can't write the host's icon theme.
     if (!environment.HasNonEmpty("FLATPAK_ID")) {
         const std::string data_home = environment.GetOr("XDG_DATA_HOME", "");
@@ -162,6 +164,11 @@ Backend::Backend(BackendOptions options, QObject* parent)
                                    options_.game_program, &network_worker_, this)),
       servers_(
           new ServersController(options_.server_history, options_.config.config_file, launch_, options_.online, this)),
+      experiences_(new ExperiencesController(
+          {options_.studio_preferences, options_.studio_path_prefixes, options_.home,
+           options_.thumbnails.empty() ? options_.thumbnails : options_.thumbnails / "studio",
+           options_.config.config_file, options_.data_root / "studio" / "auth" / "roblox.cookie"},
+          studio_, options_.online, this)),
       search_(new SearchIndex(this, options_.appimage)),
       presence_(new PresencePreview(config_, this)),
       app_(new AppInfo(options_.logs_root, desktop_, &worker_, this)),

@@ -6,6 +6,7 @@
 #include <string>
 
 #include "nightcap/desktop/dialog.h"
+#include "support/plist.h"
 #include "support/scratch.h"
 #include "ui/scratch_backend.h"
 
@@ -14,6 +15,42 @@ namespace {
 
 using test_support::WriteFile;
 
+}
+
+void SeedStudioFiles(const std::filesystem::path& root, int files) {
+    constexpr const char* kNames[] = {"Obby prototype.rbxl", "Lobby.rbxlx", "Race track.rbxl"};
+    std::vector<std::pair<std::string, test_support::PlistValue>> entries;
+    for (int i = 0; i < files && i < 3; ++i) {
+        const std::filesystem::path file = root / "home" / "Desktop" / kNames[i];
+        WriteFile(file, "");
+        const std::string key = "7rbxRecentFiles_v03." + std::to_string(i);
+        entries.emplace_back(key + "name", file.string());
+        // Seconds since 2001, so "a while ago" whenever the shots are taken.
+        entries.emplace_back(key + "lastReadTime", test_support::PlistDate{800000000.0 - i * 86400});
+    }
+    WriteFile(root / "home/Library/Preferences/com.Roblox.RobloxStudio.plist", test_support::BinaryPlist(entries));
+}
+
+void SeedExperiences(ExperiencesController& experiences, int mine) {
+    experiences.set_fetch(
+        [mine](const std::string& url, const std::atomic<bool>&) -> Result<std::optional<std::string>> {
+            if (url.ends_with("canmanage"))
+                return std::optional<std::string>(R"({"data":[{"id":7,"name":"Night Shift Studios"}]})");
+            constexpr const char* kNames[] = {
+                "Obby Shrink", "Glowseed Garden", "AI Lab Tycoon", "Lantern Harbour",
+                "A very long experience name that cannot fit"};
+            std::string data;
+            const bool group = url.contains("/groups/");
+            for (int i = 0; i < (group ? 1 : mine); ++i) {
+                data += (data.empty() ? "" : ",") + std::string("{\"id\":") + std::to_string(group ? 100 : i + 1) +
+                        ",\"rootPlaceId\":" + std::to_string(group ? 1000 : (i + 1) * 10) + ",\"name\":\"" +
+                        (group ? "Group Arena" : kNames[i % 5]) + "\",\"privacyType\":\"" +
+                        (i % 2 == 0 ? "Private" : "Public") + "\",\"updated\":\"2026-0" + std::to_string(9 - i % 9) +
+                        "-01T00:00:00Z\"}";
+            }
+            return std::optional<std::string>("{\"data\":[" + data + "]}");
+        },
+        [](const std::string&, const std::atomic<bool>&) -> Result<std::string> { return std::string(); });
 }
 
 void SeedSettings(const std::filesystem::path& root) {

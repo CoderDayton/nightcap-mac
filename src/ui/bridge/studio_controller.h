@@ -7,6 +7,7 @@
 #include <QString>
 #include <QtQml/qqmlregistration.h>
 
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 
@@ -49,6 +50,10 @@ public:
 
     void probe();
     Q_INVOKABLE void launch();
+    // A running Studio opens the file too.
+    void openFile(const std::filesystem::path& place);
+    // A running Studio takes only files, so this needs it closed.
+    void openPlace(std::int64_t place, std::int64_t universe);
     Q_INVOKABLE void dismissErrors();
 
 signals:
@@ -56,6 +61,9 @@ signals:
     void closed();
 
 private:
+    // Installed and not downloading, with `running` up to date.
+    bool ready();
+
     std::filesystem::path lock_;
     UpdatesController* updates_;
     LaunchController* launch_;

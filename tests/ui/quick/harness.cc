@@ -4,6 +4,7 @@
 #include "ui/quick/harness.h"
 
 #include <QAccessible>
+#include <QFile>
 #include <QImage>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -54,12 +55,14 @@ Harness::Harness(QQmlEngine* engine) : QObject(engine) {
                       100);
         }
     });
+    SeedStudioFiles(scratch_.path(), 1);
     BackendOptions options = ScratchOptions(scratch_.path(), std::make_shared<FakeAudio>());
     options.cache.studio_lock = scratch_.path() / "studio.lock";
     backend_ = std::make_unique<Backend>(std::move(options));
     backend_->desktop()->set_opener([](const QUrl&) { return true; });
     QQmlEngine::setObjectOwnership(backend_.get(), QQmlEngine::CppOwnership);
     backend_->servers()->load();
+    SeedExperiences(*backend_->experiences(), 2);
     connect(engine, &QQmlEngine::warnings, this, &Harness::Note);
 }
 
@@ -187,6 +190,21 @@ void Harness::closeStudio() { studio_lock_.reset(); }
 void Harness::removeStudio() {
     std::filesystem::remove(scratch_.path() / "data" / "studio" / "current.json");
     backend_->studio()->updates()->load();
+}
+
+void Harness::recordLaunches(bool on) {
+    const std::filesystem::path program = scratch_.path() / "bin" / "nightcap";
+    const std::filesystem::path record = scratch_.path() / "launched";
+    std::filesystem::remove(program);
+    std::filesystem::remove(record);
+    if (!on) return;
+    test_support::WriteFile(program, "#!/bin/sh\necho \"$*\" > '" + record.string() + "'\n");
+    std::filesystem::permissions(program, std::filesystem::perms::owner_all);
+}
+
+QString Harness::launched() const {
+    QFile record(QString::fromStdString((scratch_.path() / "launched").string()));
+    return record.open(QIODevice::ReadOnly) ? QString::fromUtf8(record.readAll()).trimmed() : QString();
 }
 
 void Setup::qmlEngineAvailable(QQmlEngine* engine) {

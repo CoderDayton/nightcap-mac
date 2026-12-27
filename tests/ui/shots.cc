@@ -433,6 +433,28 @@ bool ShootLauncher(const QString& out, const QString& theme) {
                                 R"({"version_name":"0.751.0.7511598","client_version":"version-f8"})");
         backend.studio()->updates()->load();
         studio_shot("studio-ready");
+        // Four experiences have a picture; the fifth keeps the placeholder.
+        std::filesystem::create_directories(root / "thumbnails" / "studio");
+        const std::uint32_t colours[] = {0xff2f6fd6u, 0xff2f9e6au, 0xff8a4fd0u, 0xffd0803au};
+        for (int universe = 1; universe <= 4; ++universe) {
+            QImage picture(480, 270, QImage::Format_ARGB32_Premultiplied);
+            picture.fill(Qt::transparent);
+            QPainter paint(&picture);
+            paint.setRenderHint(QPainter::Antialiasing);
+            QLinearGradient fill(0, 0, 480, 270);
+            fill.setColorAt(0, QColor::fromRgba(colours[universe - 1]));
+            fill.setColorAt(1, QColor(20, 20, 40));
+            paint.setPen(Qt::NoPen);
+            paint.setBrush(fill);
+            paint.drawRoundedRect(picture.rect(), 16, 16);
+            paint.end();
+            picture.save(QString::fromStdString(
+                (root / "thumbnails" / "studio" / ("universe-" + std::to_string(universe) + ".png")).string()));
+        }
+        SeedStudioFiles(root, 2);
+        SeedExperiences(*backend.experiences(), 5);
+        window->setProperty("view", QStringLiteral("experiences"));
+        studio_shot("studio-experiences");
         test_support::WriteFile(root / "home" / ".claude.json", "{\"mcpServers\": {\"robloxstudio\": {}}}");
         window->setProperty("view", QStringLiteral("aitools"));
         studio_shot("studio-ai-tools");

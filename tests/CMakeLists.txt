@@ -612,7 +612,8 @@ add_executable(session_test
   session/game_status_test.cc
   session/join_log_test.cc
   session/server_history_test.cc
-  session/server_status_test.cc)
+  session/server_status_test.cc
+  session/studio_recent_test.cc)
 target_link_libraries(session_test PRIVATE
   Nightcap::GameSession
   nlohmann_json::nlohmann_json

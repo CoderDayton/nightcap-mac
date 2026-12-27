@@ -8,12 +8,13 @@ import QtQuick.Layouts
 import QtQuick.Templates as T
 import org.kde.kirigami as Kirigami
 
-// Home, Servers and the settings pages down the side; the Studio side has no Servers and only its own pages.
+// Home, Servers and the settings pages down the side; the Studio side has Experiences in Servers' place and only its
+// own pages.
 Rectangle {
     id: bar
 
     required property RecordList pages
-    // "home", "servers", "aitools", or "" while a settings page shows.
+    // "home", "servers", "experiences", "aitools", or "" while a settings page shows.
     property string view: "home"
     property int current: 0
     property bool pagesShown: true
@@ -34,6 +35,7 @@ Rectangle {
     signal picked(int index)
     signal homeRequested
     signal serversRequested
+    signal experiencesRequested
     signal aiToolsRequested
     signal searchRequested
     signal aboutRequested
@@ -331,6 +333,16 @@ Rectangle {
                     current: bar.view === "servers"
                     compact: bar.compact
                     onClicked: bar.serversRequested()
+                }
+                NavItem {
+                    objectName: "experiencesNav"
+                    visible: bar.side === "studio"
+                    Layout.fillWidth: true
+                    text: qsTr("Experiences")
+                    glyph: "game"
+                    current: bar.view === "experiences"
+                    compact: bar.compact
+                    onClicked: bar.experiencesRequested()
                 }
 
                 Repeater {

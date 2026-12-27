@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 namespace nightcap::runtime {
@@ -22,6 +23,9 @@ struct CommandLineOptions {
     bool studio = false;
     // The absolute path of the place file Studio opens.
     std::string place;
+    // The published place Studio opens, and its experience.
+    std::int64_t place_id = 0;
+    std::int64_t universe_id = 0;
     WindowMode window_mode = WindowMode::kUnspecified;
     VrChoice vr = VrChoice::kUnspecified;
     std::string graphics_backend;

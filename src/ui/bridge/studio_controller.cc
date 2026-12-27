@@ -48,10 +48,22 @@ void StudioController::probe() {
     if (!running) emit closed();
 }
 
-void StudioController::launch() {
+bool StudioController::ready() {
     probe();
-    if (installed().isEmpty() || updates_->downloading() || running_) return;
-    launch_->Join({"--studio"});
+    return !installed().isEmpty() && !updates_->downloading();
+}
+
+void StudioController::launch() {
+    if (ready() && !running_) launch_->Join({"--studio"});
+}
+
+void StudioController::openFile(const std::filesystem::path& place) {
+    if (ready()) launch_->Join({"--studio", place.string()});
+}
+
+void StudioController::openPlace(std::int64_t place, std::int64_t universe) {
+    if (ready() && !running_)
+        launch_->Join({"--studio", "--place-id", std::to_string(place), "--universe-id", std::to_string(universe)});
 }
 
 void StudioController::dismissErrors() {

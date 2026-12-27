@@ -114,6 +114,19 @@ TEST(CommandLineTest, StudioTakesOnePlaceFile) {
     EXPECT_FALSE(Parse({"--studio", "/a.rbxl", "/b.rbxl"}));
 }
 
+TEST(CommandLineTest, StudioTakesAPublishedPlace) {
+    const CommandLineParseResult place = Parse({"--studio", "--place-id", "920587237", "--universe-id", "383310974"});
+    ASSERT_TRUE(place) << place.error;
+    EXPECT_EQ(place.options.place_id, 920587237);
+    EXPECT_EQ(place.options.universe_id, 383310974);
+    EXPECT_FALSE(StartsInLauncher(place.options));
+    EXPECT_FALSE(Parse({"--studio", "--place-id", "1"}));
+    EXPECT_FALSE(Parse({"--place-id", "1", "--universe-id", "2"}));
+    EXPECT_FALSE(Parse({"--studio", "--place-id", "1x", "--universe-id", "2"}));
+    EXPECT_FALSE(Parse({"--studio", "--place-id", "0", "--universe-id", "2"}));
+    EXPECT_FALSE(Parse({"--studio", "--place-id", "1", "--universe-id", "2", "/a.rbxl"}));
+}
+
 TEST(CommandLineTest, OptionsStopAtTheExecutable) {
     const CommandLineParseResult result =
         Parse({"--continue", "--headless", "--system-root", "/root", "/app/RobloxPlayer", "--headless", "x"});

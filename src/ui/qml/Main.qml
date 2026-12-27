@@ -13,7 +13,7 @@ QQC2.ApplicationWindow {
     required property Backend backend
     // "home" or "settings": what --launcher and --settings asked for.
     property string startPage: "home"
-    // "home", "servers", "aitools", or "" while settings page `page` shows.
+    // "home", "servers", "experiences", "aitools", or "" while settings page `page` shows.
     property string view: window.startPage === "home" ? "home" : ""
     property int page: 0
     // "player" or "studio": which app the dock, Home and the sidebar are for.
@@ -192,8 +192,9 @@ QQC2.ApplicationWindow {
     }
     // Leaves a view the side doesn't have for Home.
     function fitSide() {
-        const kept = window.view === "home" || window.side === "player" && window.view !== "aitools"
-            || window.side === "studio" && window.view === "aitools"
+        const studioView = window.view === "experiences" || window.view === "aitools"
+        const kept = window.view === "home" || window.side === "player" && !studioView
+            || window.side === "studio" && studioView
             || window.view === "" && window.onStudioPage
         if (!kept)
             window.show("home")
@@ -221,6 +222,7 @@ QQC2.ApplicationWindow {
     // "Page — App", as KDE apps name their windows.
     title: qsTr("%1 — Nightcap").arg(window.view === "home" ? qsTr("Home")
         : window.view === "servers" ? qsTr("Servers")
+        : window.view === "experiences" ? qsTr("Experiences")
         : window.view === "aitools" ? qsTr("AI tools")
         : window.backend.pages.value(window.page, "title"))
     width: Style.px(1040)
@@ -492,6 +494,7 @@ QQC2.ApplicationWindow {
                 onPicked: index => window.goTo(index)
                 onHomeRequested: window.show("home")
                 onServersRequested: window.show("servers")
+                onExperiencesRequested: window.show("experiences")
                 onAiToolsRequested: window.show("aitools")
                 onSearchRequested: search.open()
                 onAboutRequested: about.open()
@@ -511,12 +514,14 @@ QQC2.ApplicationWindow {
                         anchors.fill: parent
                         anchors.topMargin: window.view === "home" ? 0
                             : (window.ownTitleBar ? titleBar.height : 0) + (updateBanner.status !== "" ? updateBanner.height : 0)
-                        // Home, Servers, AI tools, the settings pages, then the page that says why config.yaml can't be read.
+                        // Home, Servers, Experiences, AI tools, the settings pages, then the page that says why config.yaml
+                        // can't be read.
                         currentIndex: window.view === "home" ? 0
                             : window.view === "servers" ? 1
-                            : window.view === "aitools" ? 2
-                            : window.ready ? 3 + window.page
-                            : 3 + window.backend.pages.count
+                            : window.view === "experiences" ? 2
+                            : window.view === "aitools" ? 3
+                            : window.ready ? 4 + window.page
+                            : 4 + window.backend.pages.count
 
                         HomePage {
                             objectName: "home"
@@ -536,6 +541,10 @@ QQC2.ApplicationWindow {
                                 objectName: "servers"
                                 backend: window.backend
                             }
+                        }
+                        ExperiencesPage {
+                            objectName: "experiencesPage"
+                            backend: window.backend
                         }
                         AiToolsPage {
                             objectName: "aiToolsPage"
