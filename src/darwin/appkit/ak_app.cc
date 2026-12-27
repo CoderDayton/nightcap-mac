@@ -142,6 +142,15 @@ bool on_responder_chain(Id target, Id window, Id object) {
     return object == window;
 }
 
+// Whether `at`, in window coordinates, is in one of `view`'s tracking areas.
+bool in_area(Id view, Id area, Point at) {
+    if ((static_cast<std::uint64_t>(number_prop(area, "options")) & kTrackingInVisibleRect) != 0) return true;
+    const Point local = msg<Point, Point, Id>(view, "convertPoint:fromView:", at, nullptr);
+    const Slot& rect = slot(area, "rect");
+    return local.x >= rect.v[0] && local.y >= rect.v[1] && local.x < rect.v[0] + rect.v[2] &&
+           local.y < rect.v[1] + rect.v[3];
+}
+
 // Areas that ask for moves get them at their owner: Qt's views leave -mouseMoved: to a helper object. Owners on
 // the responder chain already have the move. A handler may change the areas or take the view out of its window, so
 // `target` must be retained and the rest is held here.
@@ -157,13 +166,7 @@ void track_move(Id window, Id target, Point at, Id event) {
             Id owner = link_prop(area, "owner");
             if (owner == nullptr || on_responder_chain(target, window, owner) || !responds(owner, "mouseMoved:"))
                 continue;
-            if ((options & kTrackingInVisibleRect) == 0) {
-                const Point local = msg<Point, Point, Id>(view, "convertPoint:fromView:", at, nullptr);
-                const Slot& rect = slot(area, "rect");
-                if (local.x < rect.v[0] || local.y < rect.v[1] || local.x >= rect.v[0] + rect.v[2] ||
-                    local.y >= rect.v[1] + rect.v[3])
-                    continue;
-            }
+            if (!in_area(view, area, at)) continue;
             msg<void>(owner, "mouseMoved:", event);
         }
         for (Id area : areas) objc::release(area);
@@ -172,6 +175,38 @@ void track_move(Id window, Id target, Point at, Id event) {
         objc::release(view);
         view = parent;
     }
+}
+
+// The view under the pointer and the area last asked for its cursor. Only compared, never used: the area may be gone.
+Id g_cursor_view = nullptr, g_cursor_area = nullptr;
+
+// The nearest area around the pointer that sets a cursor: `target`'s, or one of the views it is in.
+Id cursor_area(Id target, Point at) {
+    constexpr std::uint64_t kTrackingCursorUpdate = 0x04;
+    for (Id view = target; view != nullptr; view = S(view).superview) {
+        for (Id area : S(view).tracking_areas) {
+            const auto options = static_cast<std::uint64_t>(number_prop(area, "options"));
+            if ((options & kTrackingCursorUpdate) != 0 && in_area(view, area, at)) return area;
+        }
+    }
+    return nullptr;
+}
+
+// A view the pointer comes over is asked for its cursor, or it keeps the last one's: Studio's 3D view showed the resize
+// arrow past the edge that can be dragged.
+void ask_for_cursor(Id window, Id target, Point at) {
+    constexpr std::int64_t kCursorUpdate = 17;
+    if (!host_displays()) return;
+    Id area = cursor_area(target, at);
+    const bool same_view = std::exchange(g_cursor_view, target) == target;
+    const bool same_area = std::exchange(g_cursor_area, area) == area;
+    if (area == nullptr || (same_view && same_area)) return;
+    Id owner = link_prop(area, "owner");
+    if (owner == nullptr || !responds(owner, "cursorUpdate:")) return;
+    Id event = make_event(kCursorUpdate, window, at);
+    set_object_prop(event, "trackingArea", area);
+    msg<void>(owner, "cursorUpdate:", event);
+    objc::release(event);
 }
 
 bool is_qt_view(Id view) {
@@ -233,9 +268,10 @@ void window_send_event(Id window, Sel, Id event) {
         return;
     }
     objc::retain(target);
+    const Point at{slot(event, "locationInWindow").v[0], slot(event, "locationInWindow").v[1]};
+    ask_for_cursor(window, target, at);
     objc::send<void>(target, objc::sel_register(selector), event);
-    const Slot& at = slot(event, "locationInWindow");
-    track_move(window, target, Point{at.v[0], at.v[1]}, event);
+    track_move(window, target, at, event);
     objc::release(target);
 }
 
@@ -338,7 +374,7 @@ void place_pointer_in(Id window) {
 void deliver_crossing(Id window, bool entered) {
     if (window == nullptr || S(window).content_view == nullptr) return;
     g_client_inside = entered;
-    if (!entered) note_pointer_view(nullptr);
+    if (!entered) note_pointer_view(nullptr), g_cursor_view = nullptr;
     cross_view(S(window).content_view, window, entered);
 }
 
@@ -1151,6 +1187,7 @@ void start_window_drag(Id window, Sel, Id) {
 }
 
 void forget_drag_target(Id view) {
+    if (g_cursor_view == view) g_cursor_view = nullptr;
     for (Id& held : g_drag_targets) {
         if (held == view) held = nullptr;
     }

@@ -882,6 +882,9 @@ void trace_view_cursor(Id window, Id view) {
     trace.Arg("shape", cursor != nullptr ? static_cast<std::int64_t>(number_prop(cursor, "shape")) : -1);
 }
 
+// No view had a cursor of its own.
+void window_cursor_update(Id, Sel, Id) { msg<void>(cmsg(objc::class_named("NSCursor"), "arrowCursor"), "set"); }
+
 void window_invalidate_cursor_rects(Id self, Sel, Id view) {
     trace_view_cursor(self, view);
     if (view == nullptr || !responds(view, "resetCursorRects")) return;
@@ -2254,6 +2257,7 @@ void define_core() {
     add_drag_methods(window);
     window.method("initWithContentRect:styleMask:backing:defer:", window_init)
         .method("initWithContentRect:styleMask:backing:defer:screen:", window_init_screen)
+        .method("cursorUpdate:", window_cursor_update)
         .method("frame", window_frame)
         .method("setFrame:display:", window_set_frame_display)
         .method("setFrame:display:animate:", window_set_frame_animate)

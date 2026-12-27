@@ -1066,6 +1066,43 @@ TEST_F(DarwinAppKit, MovesReachTheOwnerOfATrackingAreaThatAsksForThem) {
     EXPECT_EQ(call("_probe_view_moves"), 1);
 }
 
+TEST_F(DarwinAppKit, AStudioViewWithoutACursorDoesNotKeepItsNeighbours) {
+    const auto shape_at = [this](double x) {
+        appkit::RawEvent moved;
+        moved.kind = appkit::EventKind::kMouseMoved;
+        moved.x = x;
+        moved.y = 50;
+        deliver(moved);
+        return backend()->cursor_shape();
+    };
+    use_host_displays(true);
+    call("_probe_splitter_add");
+    EXPECT_EQ(shape_at(102), 5);
+    EXPECT_EQ(shape_at(105), 0);
+    EXPECT_EQ(shape_at(102), 5);
+    use_host_displays(false);
+}
+
+TEST_F(DarwinAppKit, AStudioViewWithoutACursorAreaTakesTheCursorOfTheViewAroundIt) {
+    const auto shape_at = [this](double x) {
+        appkit::RawEvent moved;
+        moved.kind = appkit::EventKind::kMouseMoved;
+        moved.x = x;
+        moved.y = 50;
+        deliver(moved);
+        return backend()->cursor_shape();
+    };
+    use_host_displays(true);
+    call("_probe_splitter_add");
+    call("_probe_cursor_holder_add");
+    ASSERT_EQ(shape_at(110), 0);
+    EXPECT_EQ(shape_at(60), 0);
+    EXPECT_EQ(shape_at(20), 5);
+    EXPECT_EQ(shape_at(110), 0);
+    EXPECT_EQ(shape_at(20), 5);
+    use_host_displays(false);
+}
+
 TEST_F(DarwinAppKit, AnAreaRemovedDuringAMoveGetsNoMove) {
     call("_probe_track_removed");
     appkit::RawEvent moved;

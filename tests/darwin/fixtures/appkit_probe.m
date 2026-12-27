@@ -2082,6 +2082,39 @@ int probe_track_removed(void) {
 int probe_view_moves(void) { return g_view_moves; }
 int probe_tracker_moves(void) { return g_tracker_moves; }
 
+// Studio's splitter sets its cursor on every move; the view beside it sets none.
+@interface Splitter : NSView
+@end
+@implementation Splitter
+- (void)mouseMoved:(id)event {
+    [[NSCursor _windowResizeEastWestCursor] set];
+}
+@end
+int probe_splitter_add(void) {
+    id splitter = [[Splitter alloc] initWithFrame:(NSRect){{100, 0}, {4, 300}}];
+    id beside = [[NSView alloc] initWithFrame:(NSRect){{104, 0}, {200, 300}}];
+    [beside addTrackingArea:moves_area((NSRect){{0, 0}, {0, 0}}, 0x204, beside)];
+    [[g_window contentView] addSubview:splitter];
+    [[g_window contentView] addSubview:beside];
+    return 0;
+}
+// Its area covers its left half; the view inside it, over both halves, has none.
+@interface CursorHolder : NSView
+@end
+@implementation CursorHolder
+- (void)cursorUpdate:(id)event {
+    [[NSCursor _windowResizeEastWestCursor] set];
+}
+@end
+int probe_cursor_holder_add(void) {
+    id holder = [[CursorHolder alloc] initWithFrame:(NSRect){{0, 0}, {80, 300}}];
+    id inside = [[NSView alloc] initWithFrame:(NSRect){{10, 0}, {60, 300}}];
+    [holder addTrackingArea:moves_area((NSRect){{0, 0}, {40, 300}}, 0x4, holder)];
+    [holder addSubview:inside];
+    [[g_window contentView] addSubview:holder];
+    return 0;
+}
+
 int probe_cursor_left_right(void) {
     [[NSCursor _windowResizeEastWestCursor] set];
     return 0;
