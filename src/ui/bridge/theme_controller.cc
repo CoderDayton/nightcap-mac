@@ -125,8 +125,7 @@ std::vector<ThemeController::Preset> ThemeController::Presets() const {
 QVariantList ThemeController::themes() const {
     QVariantList list;
     for (const BuiltIn& theme : kBuiltIns) {
-        list.append(Tile(QLatin1String(theme.id), QLatin1String(theme.name), tr("Built in"), !own_colors_,
-                         studio_ ? themeAccent().name() : QString()));
+        list.append(Tile(QLatin1String(theme.id), QLatin1String(theme.name), tr("Built in"), !own_colors_, QString()));
     }
     for (const UserTheme& theme : user_) {
         const auto accent = theme.file.values.find("accent");
@@ -182,9 +181,7 @@ bool ThemeController::choose(const QString& id) {
 }
 
 QColor ThemeController::themeAccent() const {
-    // A desktop at a stock blue gets Nightcap's violet from DesktopPalette, so Studio's blue stands in for it there too.
-    const QColor accent = own_colors_ ? kNightcapAccent : DesktopPalette().color(QPalette::Highlight);
-    return studio_ && accent == kNightcapAccent ? kStudioAccent : accent;
+    return own_colors_ ? kNightcapAccent : DesktopPalette().color(QPalette::Highlight);
 }
 
 QVariantList ThemeController::accents() const {
@@ -286,13 +283,6 @@ void ThemeController::ApplyColors() const {
 void ThemeController::FollowWithColors() {
     colors_ = true;
     ApplyColors();
-}
-
-void ThemeController::SetStudio(bool studio) {
-    if (studio_ == studio) return;
-    studio_ = studio;
-    if (colors_) ApplyColors();
-    emit changed();
 }
 
 void ThemeController::Refresh() {

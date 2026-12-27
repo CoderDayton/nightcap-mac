@@ -25,8 +25,6 @@ void ReportFirstFrame(QObject* root, const QElapsedTimer& started);
 
 // Nightcap's violet, also used while the desktop leaves the accent at a toolkit's stock blue.
 inline constexpr QColor kNightcapAccent(0x5b, 0x4a, 0x9c);
-// The same violet turned to the Studio tile's blue: its OKLCH lightness and chroma, hue 266°.
-inline constexpr QColor kStudioAccent(0x3a, 0x54, 0xa1);
 
 // Nightcap's dark palette and purple, unless the launcher's theme asks for the desktop's.
 QPalette NightcapPalette();

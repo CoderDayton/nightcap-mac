@@ -252,7 +252,6 @@ Backend::Backend(BackendOptions options, QObject* parent)
         saved.open(QIODevice::ReadOnly) && saved.readAll().trimmed() == "studio") {
         side_ = QStringLiteral("studio");
     }
-    theme_->SetStudio(side_ == QLatin1String("studio"));
     connect(updates_, &UpdatesController::assessed, this, [this] {
         JoinIfReady();
         AutoUpdate();
@@ -389,7 +388,6 @@ void Backend::JoinIfReady() {
 void Backend::setSide(const QString& side) {
     if (side == side_ || (side != QLatin1String("player") && side != QLatin1String("studio"))) return;
     side_ = side;
-    theme_->SetStudio(side_ == QLatin1String("studio"));
     emit sideChanged();
     std::error_code ignored;
     std::filesystem::create_directories(options_.data_root, ignored);
