@@ -4,6 +4,13 @@ This file lists Nightcap Mac's releases.
 
 ## 0.2.8 - unreleased
 
+### Launcher
+
+- **A flatter, cleaner look:** buttons, drop-downs and the current page are flat with a soft shadow, corners are
+  tighter and Play is just the word.
+- **Settings in a tidier order:** switches and drop-downs are grouped together instead of alternating.
+- **A sidebar that lines up:** the logo, search box, page names and status now share one edge.
+
 ### Game
 
 - **Sharp moving characters in a crowd:** with many characters on screen, SGSR 2, FSR 3.1 and TAA followed only the few

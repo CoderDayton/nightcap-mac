@@ -104,7 +104,7 @@ Rectangle {
     }
 
     implicitHeight: Style.px(68)
-    color: Qt.alpha(Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.textColor, 0.045)), dock.fill)
+    color: Qt.alpha(Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.textColor, 0.015)), dock.fill)
     Accessible.role: Accessible.ToolBar
     Accessible.name: qsTr("Play")
 
@@ -116,7 +116,7 @@ Rectangle {
 
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: Style.unit * 5
+        anchors.leftMargin: Style.unit * 7
         anchors.rightMargin: Style.unit * 4
         spacing: Style.unit * 4
 
@@ -125,7 +125,7 @@ Rectangle {
             visible: !dock.downloading
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            spacing: Style.unit * 2.5
+            spacing: Style.unit * 3
 
             // One dot for both apps, in a soft halo.
             Item {
@@ -314,7 +314,7 @@ Rectangle {
             objectName: "play"
             Layout.preferredWidth: dock.restartable ? -1 : Style.px(dock.narrow ? 96 : 150)
             primary: true
-            glyph: dock.restartable ? "reset" : "play"
+            glyph: dock.restartable ? "reset" : ""
             text: dock.restartable ? qsTr("Restart") : dock.joining ? qsTr("Join game") : qsTr("Play")
             tip: dock.restartable ? qsTr("Closes the game and starts it again with the new settings")
                 : dock.joining ? qsTr("Joins now with the Roblox you have") : ""
