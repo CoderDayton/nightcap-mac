@@ -433,10 +433,10 @@ bool ShootLauncher(const QString& out, const QString& theme) {
                                 R"({"version_name":"0.751.0.7511598","client_version":"version-f8"})");
         backend.studio()->updates()->load();
         studio_shot("studio-ready");
-        // Four experiences have a picture; the fifth keeps the placeholder.
+        // Two experiences have a picture; the rest get the launcher's own.
         std::filesystem::create_directories(root / "thumbnails" / "studio");
         const std::uint32_t colours[] = {0xff2f6fd6u, 0xff2f9e6au, 0xff8a4fd0u, 0xffd0803au};
-        for (int universe = 1; universe <= 4; ++universe) {
+        for (int universe = 1; universe <= 2; ++universe) {
             QImage picture(480, 270, QImage::Format_ARGB32_Premultiplied);
             picture.fill(Qt::transparent);
             QPainter paint(&picture);
@@ -449,12 +449,21 @@ bool ShootLauncher(const QString& out, const QString& theme) {
             paint.drawRoundedRect(picture.rect(), 16, 16);
             paint.end();
             picture.save(QString::fromStdString(
-                (root / "thumbnails" / "studio" / ("universe-" + std::to_string(universe) + ".png")).string()));
+                (root / "thumbnails" / "studio" / ("experience-" + std::to_string(universe) + ".png")).string()));
         }
         SeedStudioFiles(root, 2);
         SeedExperiences(*backend.experiences(), 5);
         window->setProperty("view", QStringLiteral("experiences"));
         studio_shot("studio-experiences");
+        QObject* sheet = window->findChild<QObject*>(QStringLiteral("experienceSheet"));
+        ok = sheet != nullptr &&
+             QMetaObject::invokeMethod(
+                 sheet, "show", Q_ARG(QVariant, QVariant(backend.experiences()->details(QStringLiteral("2"))))) &&
+             ok;
+        studio_shot("studio-experience-info");
+        if (sheet != nullptr) QMetaObject::invokeMethod(sheet, "close");
+        window->setProperty("view", QStringLiteral("home"));
+        studio_shot("studio-home-recent");
         test_support::WriteFile(root / "home" / ".claude.json", "{\"mcpServers\": {\"robloxstudio\": {}}}");
         window->setProperty("view", QStringLiteral("aitools"));
         studio_shot("studio-ai-tools");

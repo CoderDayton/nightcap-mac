@@ -48,13 +48,15 @@ What Nightcap stores and what it connects to.
   browser, then looks up the game on Roblox's public website without it. Both go
   through your configured proxy. The sign-in is read for that request only. For
   this, the launcher sends it to these two Roblox services and no other host.
-- **Studio's Experiences page** reads your experiences and your groups' from
-  Roblox's develop API (`develop.roblox.com`) with Studio's own sign-in, and
-  looks up their pictures on Roblox's public website and image CDN without it,
-  both through your configured proxy, when the page is shown and when you return
-  to it. Pictures are kept in `~/.cache/nightcap/thumbnails/studio` and fetched
-  again after 7 days. Recent place files are read from Studio's preferences on
-  this machine.
+- **Studio's Home and Experiences pages** read your experiences and your groups'
+  from Roblox's develop API (`develop.roblox.com`) with Studio's own sign-in,
+  including the published places Studio opened last. Without the sign-in, they
+  look up pictures on Roblox's public website and image CDN, and the player,
+  visit, favorite and vote counts of public experiences. All of it goes through
+  your configured proxy, when either page is shown and when you return to it.
+  Pictures are kept in `~/.cache/nightcap/thumbnails/studio` and fetched again
+  after 7 days. Recent places and place files are read from Studio's preferences
+  on this machine.
 - **Server location** in the overlay is off by default. When on, it downloads
   Nightcap's list of measured Roblox servers from GitHub once a day and a
   community list once a week, and finds the server in them, so no address is

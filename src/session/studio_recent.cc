@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <charconv>
 #include <cmath>
 #include <map>
 #include <optional>
@@ -139,44 +140,73 @@ private:
     std::string_view data_;
 };
 
-// Newest first, each file once, at most the limit.
-void Tidy(std::vector<StudioFile>& files) {
-    std::ranges::stable_sort(files, std::ranges::greater{}, &StudioFile::opened);
-    std::vector<StudioFile> kept;
-    for (StudioFile& file : files) {
-        if (kept.size() == kStudioFileLimit) break;
-        if (std::ranges::find(kept, file.path, &StudioFile::path) == kept.end()) kept.push_back(std::move(file));
+struct Entry {
+    std::string value;
+    std::int64_t opened = 0;
+};
+
+// One of the start page's lists: each entry's `field` and when it was last opened, newest first, each value once, at
+// most the limit. It flattens to keys holding the list's name, a '.', the entry's number and then the field, not
+// always directly (".d0gameId", ".d0elastReadTime").
+std::vector<Entry> ReadList(std::string_view plist, std::string_view list, std::string_view field) {
+    std::map<std::string, Entry> entries;
+    for (const auto& [key, value] : Plist(plist).TopDictionary()) {
+        if (!key.contains(list)) continue;
+        constexpr std::string_view kDigits = "0123456789";
+        const std::size_t number = key.find_first_of(kDigits, key.rfind('.') + 1);
+        if (number == std::string::npos) continue;
+        const std::string entry = key.substr(0, key.find_first_not_of(kDigits, number));
+        if (const auto* text = std::get_if<std::string>(&value); text != nullptr && key.ends_with(field)) {
+            entries[entry].value = *text;
+        } else if (const auto* date = std::get_if<Date>(&value); date != nullptr && key.ends_with("lastReadTime")) {
+            entries[entry].opened = date->unix_seconds;
+        }
     }
-    files = std::move(kept);
+
+    std::vector<Entry> found;
+    for (auto& [name, entry] : entries) {
+        if (!entry.value.empty()) found.push_back(std::move(entry));
+    }
+    std::ranges::stable_sort(found, std::ranges::greater{}, &Entry::opened);
+    std::vector<Entry> kept;
+    for (Entry& entry : found) {
+        if (kept.size() == kStudioFileLimit) break;
+        if (std::ranges::find(kept, entry.value, &Entry::value) == kept.end()) kept.push_back(std::move(entry));
+    }
+    return kept;
+}
+
+std::string ReadPreferences(const std::filesystem::path& preferences) {
+    runtime::TextRead read = runtime::ReadTextFile(preferences, true, kLargestPreferences);
+    return read ? std::move(read.text) : std::string();
 }
 
 }
 
 std::vector<StudioFile> ParseStudioFiles(std::string_view plist) {
-    // The list flattens to "<user id>rbxRecentFiles_v03.<entry><field>" keys.
-    std::map<std::string, StudioFile> entries;
-    for (const auto& [key, value] : Plist(plist).TopDictionary()) {
-        if (!key.contains("rbxRecentFiles_v03.")) continue;
-        constexpr std::string_view kName = "name";
-        constexpr std::string_view kTime = "lastReadTime";
-        if (const auto* path = std::get_if<std::string>(&value); path != nullptr && key.ends_with(kName)) {
-            entries[key.substr(0, key.size() - kName.size())].path = *path;
-        } else if (const auto* date = std::get_if<Date>(&value); date != nullptr && key.ends_with(kTime)) {
-            entries[key.substr(0, key.size() - kTime.size())].opened = date->unix_seconds;
-        }
-    }
-
     std::vector<StudioFile> files;
-    for (auto& [entry, found] : entries) {
-        if (!found.path.empty()) files.push_back(std::move(found));
-    }
-    Tidy(files);
+    for (Entry& entry : ReadList(plist, "rbxRecentFiles_v03.", "name"))
+        files.push_back({std::move(entry.value), entry.opened});
     return files;
 }
 
 std::vector<StudioFile> ReadStudioFiles(const std::filesystem::path& preferences) {
-    const runtime::TextRead read = runtime::ReadTextFile(preferences, true, kLargestPreferences);
-    return read ? ParseStudioFiles(read.text) : std::vector<StudioFile>{};
+    return ParseStudioFiles(ReadPreferences(preferences));
+}
+
+std::vector<StudioGame> ParseStudioGames(std::string_view plist) {
+    std::vector<StudioGame> games;
+    for (const Entry& entry : ReadList(plist, "rbxRecentRobloxApiGames_v02_", "gameId")) {
+        StudioGame game{0, entry.opened};
+        const char* end = entry.value.data() + entry.value.size();
+        const auto [stopped, error] = std::from_chars(entry.value.data(), end, game.universe);
+        if (error == std::errc() && stopped == end && game.universe > 0) games.push_back(game);
+    }
+    return games;
+}
+
+std::vector<StudioGame> ReadStudioGames(const std::filesystem::path& preferences) {
+    return ParseStudioGames(ReadPreferences(preferences));
 }
 
 }

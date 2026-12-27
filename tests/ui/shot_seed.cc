@@ -28,6 +28,9 @@ void SeedStudioFiles(const std::filesystem::path& root, int files) {
         // Seconds since 2001, so "a while ago" whenever the shots are taken.
         entries.emplace_back(key + "lastReadTime", test_support::PlistDate{800000000.0 - i * 86400});
     }
+    // The second experience, opened between the first file and the second.
+    entries.emplace_back("rbxRecentRobloxApiGames_v02_7.d0gameId", std::string("2"));
+    entries.emplace_back("rbxRecentRobloxApiGames_v02_7.d0elastReadTime", test_support::PlistDate{800000000.0 - 43200});
     WriteFile(root / "home/Library/Preferences/com.Roblox.RobloxStudio.plist", test_support::BinaryPlist(entries));
 }
 
@@ -41,16 +44,28 @@ void SeedExperiences(ExperiencesController& experiences, int mine) {
                 "A very long experience name that cannot fit"};
             std::string data;
             const bool group = url.contains("/groups/");
-            for (int i = 0; i < (group ? 1 : mine); ++i) {
-                data += (data.empty() ? "" : ",") + std::string("{\"id\":") + std::to_string(group ? 100 : i + 1) +
-                        ",\"rootPlaceId\":" + std::to_string(group ? 1000 : (i + 1) * 10) + ",\"name\":\"" +
-                        (group ? "Group Arena" : kNames[i % 5]) + "\",\"privacyType\":\"" +
-                        (i % 2 == 0 ? "Private" : "Public") + "\",\"updated\":\"2026-0" + std::to_string(9 - i % 9) +
-                        "-01T00:00:00Z\"}";
+            // Looked up by number: only the second experience is asked for.
+            const bool named = url.contains("/multiget?");
+            for (int i = named ? 1 : 0; i < (group ? 1 : named ? 2 : mine); ++i) {
+                data +=
+                    (data.empty() ? "" : ",") + std::string("{\"id\":") + std::to_string(group ? 100 : i + 1) +
+                    ",\"rootPlaceId\":" + std::to_string(group ? 1000 : (i + 1) * 10) + ",\"name\":\"" +
+                    (group ? "Group Arena" : kNames[i % 5]) + "\",\"privacyType\":\"" +
+                    (i % 2 == 0 ? "Private" : "Public") + "\",\"updated\":\"2026-0" + std::to_string(9 - i % 9) +
+                    "-01T00:00:00Z\",\"created\":\"2025-03-14T00:00:00Z\",\"description\":\"" +
+                    (i % 2 == 0 ? "" : "Grow glowing seeds, trade them with friends and light up the whole island.") +
+                    "\"}";
             }
             return std::optional<std::string>("{\"data\":[" + data + "]}");
         },
-        [](const std::string&, const std::atomic<bool>&) -> Result<std::string> { return std::string(); });
+        [](const std::string& url, const std::atomic<bool>&) -> Result<std::string> {
+            if (url.contains("games/votes")) return std::string(R"({"data":[{"id":2,"upVotes":912,"downVotes":88}]})");
+            if (url.contains("/v1/games?"))
+                return std::string(
+                    R"({"data":[{"id":2,"playing":37,"visits":1284000,"favoritedCount":5200,"maxPlayers":12,)"
+                    R"("genre_l1":"Simulation"}]})");
+            return std::string();
+        });
 }
 
 void SeedSettings(const std::filesystem::path& root) {

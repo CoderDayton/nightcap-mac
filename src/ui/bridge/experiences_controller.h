@@ -28,14 +28,16 @@ namespace nightcap::ui {
 
 class StudioController;
 
-// The signed-in Studio user's experiences and their groups', and the place files opened lately.
+// The signed-in Studio user's experiences and their groups', and what Studio opened lately.
 class ExperiencesController : public QObject {
     Q_OBJECT
     QML_ELEMENT
     QML_UNCREATABLE("Provided by the application")
-    // The chosen owner's experiences: name, detail, note, thumbnail, thumbnailLoading, openable.
+    // The chosen owner's experiences: name, detail, badge, stats, note, thumbnail, thumbnailLoading, openable.
     Q_PROPERTY(nightcap::ui::RecordList* games READ games CONSTANT)
     Q_PROPERTY(nightcap::ui::RecordList* files READ files CONSTANT)
+    // The last three things Studio opened, published or on disk, with `published` besides.
+    Q_PROPERTY(nightcap::ui::RecordList* recent READ recent CONSTANT)
     // The dropdown's {label, value}: the user, then their groups. Empty until listed.
     Q_PROPERTY(QVariantList owners READ owners NOTIFY changed)
     Q_PROPERTY(QString owner READ owner NOTIFY changed)
@@ -64,6 +66,7 @@ public:
 
     RecordList* games() const { return games_; }
     RecordList* files() const { return files_; }
+    RecordList* recent() const { return last_; }
     QVariantList owners() const;
     QString owner() const { return QString::number(owner_); }
     bool loading() const { return reading_ || listing_; }
@@ -75,8 +78,9 @@ public:
 
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void choose(const QString& owner);
-    Q_INVOKABLE void openGame(int row);
-    Q_INVOKABLE void openFile(int row);
+    // A row's `key`: a universe, or a place file's path.
+    Q_INVOKABLE void open(const QString& key);
+    Q_INVOKABLE QVariantMap details(const QString& key) const;
 
 signals:
     void changed();
@@ -88,14 +92,20 @@ private:
     void Apply(Listing listing);
     void FetchPictures();
     void Show();
+    void ShowRecent(std::int64_t now);
+    const session::Experience* Find(std::int64_t universe) const;
     std::filesystem::path PictureFile(std::int64_t universe) const;
+    QString Picture(std::int64_t universe) const;
 
     Places places_;
     StudioController* studio_;
     bool online_;
     RecordList* games_;
     RecordList* files_;
+    RecordList* last_;
     std::vector<session::StudioFile> recent_;
+    std::vector<session::StudioGame> recent_games_;
+    std::vector<session::Experience> opened_;
     std::vector<session::StudioGroup> groups_;
     // Experiences by group, the user's own under 0.
     std::map<std::int64_t, std::vector<session::Experience>> lists_;

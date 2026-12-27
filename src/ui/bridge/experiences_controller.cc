@@ -4,9 +4,11 @@
 #include "bridge/experiences_controller.h"
 
 #include <QDateTime>
+#include <QLocale>
 #include <QUrl>
 #include <QVariantMap>
 
+#include <algorithm>
 #include <atomic>
 #include <memory>
 #include <stop_token>
@@ -29,6 +31,7 @@ namespace nightcap::ui {
 
 struct ExperiencesController::Files {
     std::vector<session::StudioFile> recent;
+    std::vector<session::StudioGame> games;
     std::optional<network::Proxy> proxy;
 };
 
@@ -38,6 +41,7 @@ struct ExperiencesController::Listing {
     std::string error;
     std::optional<std::vector<session::StudioGroup>> groups;
     std::optional<std::vector<session::Experience>> experiences;
+    std::optional<std::vector<session::Experience>> opened;
     std::map<std::int64_t, std::int64_t> pictured;
 };
 
@@ -46,9 +50,34 @@ namespace {
 // Twice the widest card, for 2x screens, and the card's corner radius at that size.
 constexpr QSize kPicture{480, 270};
 constexpr double kPictureCorner = 16.0;
+// Rows in Home's "Jump back in".
+constexpr std::size_t kRecentRows = 3;
 
 std::filesystem::path PictureIn(const std::filesystem::path& dir, std::int64_t universe) {
-    return dir / ("universe-" + std::to_string(universe) + ".png");
+    return dir / ("experience-" + std::to_string(universe) + ".png");
+}
+
+// Roblox sends up to seven digits of a fraction; to the second is enough.
+QDateTime Time(const std::string& iso) {
+    return QDateTime::fromString(ToQString(iso.substr(0, 19)) + QLatin1Char('Z'), Qt::ISODate);
+}
+
+QString Short(std::int64_t number) {
+    constexpr std::pair<std::int64_t, char> kSteps[] = {{1'000'000'000, 'B'}, {1'000'000, 'M'}, {1'000, 'K'}};
+    for (const auto& [step, letter] : kSteps) {
+        if (number < step) continue;
+        // Cut, not rounded, so 999,999 never reads as 1000.0K.
+        QString tenths = QLocale().toString(static_cast<double>(number * 10 / step) / 10.0, 'f', 1);
+        if (tenths.endsWith(QLocale().decimalPoint() + QStringLiteral("0"))) tenths.chop(2);
+        return tenths + QLatin1Char(letter);
+    }
+    return QString::number(number);
+}
+
+// The share of votes that are likes, or -1 before anyone has voted.
+int Liked(const session::ExperienceStats& stats) {
+    const std::int64_t votes = stats.up_votes + stats.down_votes;
+    return votes > 0 ? static_cast<int>(stats.up_votes * 100 / votes) : -1;
 }
 
 std::filesystem::path HostPath(const ExperiencesController::Places& places, const std::string& saved) {
@@ -99,8 +128,12 @@ ExperiencesController::ExperiencesController(Places places, StudioController* st
       places_(std::move(places)),
       studio_(studio),
       online_(online),
-      games_(new RecordList({"key", "name", "detail", "note", "thumbnail", "thumbnailLoading", "openable"}, this)),
-      files_(new RecordList({"key", "name", "detail", "note", "thumbnail", "thumbnailLoading", "openable"}, this)) {}
+      games_(new RecordList(
+          {"key", "name", "detail", "badge", "stats", "note", "thumbnail", "thumbnailLoading", "openable"}, this)),
+      files_(new RecordList(
+          {"key", "name", "detail", "badge", "stats", "note", "thumbnail", "thumbnailLoading", "openable"}, this)),
+      last_(new RecordList({"key", "name", "detail", "note", "thumbnail", "thumbnailLoading", "openable", "published"},
+                           this)) {}
 
 QVariantList ExperiencesController::owners() const {
     if (!lists_.contains(0)) return {};
@@ -138,6 +171,7 @@ void ExperiencesController::refresh() {
                 file.path = host.string();
                 files.recent.push_back(std::move(file));
             }
+            files.games = session::ReadStudioGames(places.preferences);
             if (!places.config_file.empty()) {
                 const config::LoadResult config = config::Load(runtime::ProcessEnvironment(), places.config_file);
                 files.proxy = config::EffectiveProxy(config.settings);
@@ -147,6 +181,7 @@ void ExperiencesController::refresh() {
         [this](Files files) {
             reading_ = false;
             recent_ = std::move(files.recent);
+            recent_games_ = std::move(files.games);
 #ifdef NIGHTCAP_HAS_ONLINE_LOOKUPS
             // Rebuilt when the proxy changes, so nothing leaves by a proxy the user replaced.
             if (online_ && !replaced_ && (!built_ || proxy_ != files.proxy)) {
@@ -180,9 +215,14 @@ void ExperiencesController::List() {
     }
     listing_ = true;
     emit changed();
+    std::vector<std::int64_t> opened;
+    for (const session::StudioGame& game : recent_games_) {
+        if (opened.size() == kRecentRows) break;
+        opened.push_back(game.universe);
+    }
     worker_.Run(
         this,
-        [owner = owner_, read = read_, fetch = fetch_, dir = places_.thumbnails](std::stop_token stop) {
+        [owner = owner_, opened, read = read_, fetch = fetch_, dir = places_.thumbnails](std::stop_token stop) {
             std::atomic<bool> cancel{false};
             const std::stop_callback on_stop(stop, [&cancel] { cancel = true; });
             Listing listing;
@@ -209,17 +249,30 @@ void ExperiencesController::List() {
                 listing.error = "Roblox sent something else";
                 return listing;
             }
-            // Pictures are looked up only for those without a fresh one.
+            if (!opened.empty() && get(session::StudioUniversesUrl(opened), body))
+                listing.opened = session::ParseStudioExperiences(body);
+
+            const std::vector<std::vector<session::Experience>*> lists{
+                &*listing.experiences, listing.opened ? &*listing.opened : nullptr};
+            // Pictures are looked up once each, and only for those without a fresh one.
             std::vector<session::Experience> wanted;
-            for (const session::Experience& experience : *listing.experiences) {
-                const auto written = dir.empty() ? std::nullopt : Written(PictureIn(dir, experience.universe));
-                if (written) listing.pictured[experience.universe] = *written;
-                if (!dir.empty() && (!written || !Fresh(*written))) wanted.push_back(experience);
+            for (std::vector<session::Experience>* list : lists) {
+                if (list == nullptr) continue;
+                session::LookUpStats(*list, fetch, cancel);
+                for (const session::Experience& experience : *list) {
+                    const auto written = dir.empty() ? std::nullopt : Written(PictureIn(dir, experience.universe));
+                    if (written) listing.pictured[experience.universe] = *written;
+                    if (!dir.empty() && (!written || !Fresh(*written)) &&
+                        !std::ranges::contains(wanted, experience.universe, &session::Experience::universe))
+                        wanted.push_back(experience);
+                }
             }
             session::LookUpPictures(wanted, fetch, cancel);
-            for (const session::Experience& found : wanted) {
-                for (session::Experience& experience : *listing.experiences) {
-                    if (experience.universe == found.universe) experience.picture_url = found.picture_url;
+            for (std::vector<session::Experience>* list : lists) {
+                if (list == nullptr) continue;
+                for (session::Experience& experience : *list) {
+                    const auto found = std::ranges::find(wanted, experience.universe, &session::Experience::universe);
+                    if (found != wanted.end()) experience.picture_url = found->picture_url;
                 }
             }
             return listing;
@@ -234,10 +287,12 @@ void ExperiencesController::Apply(Listing listing) {
     if (listing.signed_out) {
         groups_.clear();
         lists_.clear();
+        opened_.clear();
         owner_ = 0;
     } else {
         if (listing.groups) groups_ = std::move(*listing.groups);
         if (listing.experiences) lists_[listing.owner] = std::move(*listing.experiences);
+        if (listing.opened) opened_ = std::move(*listing.opened);
         pictured_.merge(listing.pictured);
     }
     const bool gone =
@@ -254,9 +309,11 @@ void ExperiencesController::Apply(Listing listing) {
 }
 
 void ExperiencesController::FetchPictures() {
-    const auto list = lists_.find(owner_);
-    if (list == lists_.end() || places_.thumbnails.empty()) return;
-    for (const session::Experience& experience : list->second) {
+    if (places_.thumbnails.empty()) return;
+    std::vector<session::Experience> shown = opened_;
+    if (const auto list = lists_.find(owner_); list != lists_.end())
+        shown.insert(shown.end(), list->second.begin(), list->second.end());
+    for (const session::Experience& experience : shown) {
         if (!CdnImage(experience.picture_url) || tried_.contains(experience.universe) ||
             !fetching_.insert(experience.universe).second)
             continue;
@@ -281,26 +338,47 @@ void ExperiencesController::FetchPictures() {
     }
 }
 
+const session::Experience* ExperiencesController::Find(std::int64_t universe) const {
+    const auto in = [universe](const std::vector<session::Experience>& list) -> const session::Experience* {
+        const auto found = std::ranges::find(list, universe, &session::Experience::universe);
+        return found == list.end() ? nullptr : &*found;
+    };
+    if (const auto list = lists_.find(owner_); list != lists_.end()) {
+        if (const session::Experience* found = in(list->second)) return found;
+    }
+    if (const session::Experience* found = in(opened_)) return found;
+    for (const auto& [owner, list] : lists_) {
+        if (const session::Experience* found = in(list)) return found;
+    }
+    return nullptr;
+}
+
+QString ExperiencesController::Picture(std::int64_t universe) const {
+    const auto pictured = pictured_.find(universe);
+    if (pictured == pictured_.end()) return {};
+    QUrl url = QUrl::fromLocalFile(ToQString(PictureFile(universe).string()));
+    url.setQuery(QStringLiteral("v=%1").arg(pictured->second));
+    return url.toString();
+}
+
 void ExperiencesController::Show() {
     const std::int64_t now = QDateTime::currentSecsSinceEpoch();
     QList<QVariantList> games;
     if (const auto list = lists_.find(owner_); list != lists_.end()) {
         for (const session::Experience& experience : list->second) {
-            QString thumbnail;
-            if (const auto pictured = pictured_.find(experience.universe); pictured != pictured_.end()) {
-                QUrl url = QUrl::fromLocalFile(ToQString(PictureFile(experience.universe).string()));
-                url.setQuery(QStringLiteral("v=%1").arg(pictured->second));
-                thumbnail = url.toString();
-            }
-            // To the second: Roblox sends seven digits of a fraction.
-            const QDateTime updated =
-                QDateTime::fromString(ToQString(experience.updated.substr(0, 19)) + QLatin1Char('Z'), Qt::ISODate);
+            const QDateTime updated = Time(experience.updated);
             const QString ago = updated.isValid() ? ServersController::Ago(updated.toSecsSinceEpoch(), now) : QString();
-            const QString shared = experience.is_public ? tr("Public") : tr("Private");
+            QStringList stats;
+            if (experience.stats) {
+                stats << tr("%1 playing").arg(Short(experience.stats->playing))
+                      << tr("%1 visits").arg(Short(experience.stats->visits));
+                if (const int liked = Liked(*experience.stats); liked >= 0) stats << tr("%1% liked").arg(liked);
+            }
             games.push_back(
                 {QString::number(experience.universe), ToQString(experience.name),
-                 ago.isEmpty() ? QString() : tr("Updated %1").arg(ago), shared, thumbnail,
-                 fetching_.contains(experience.universe), experience.root_place > 0});
+                 ago.isEmpty() ? QString() : tr("Updated %1").arg(ago),
+                 experience.is_public ? tr("Public") : tr("Private"), stats.join(QStringLiteral(" · ")), QString(),
+                 Picture(experience.universe), fetching_.contains(experience.universe), experience.root_place > 0});
         }
     }
     games_->Sync(std::move(games), "key");
@@ -311,22 +389,91 @@ void ExperiencesController::Show() {
         const QString ago = ServersController::Ago(file.opened, now);
         files.push_back(
             {ToQString(file.path), ToQString(path.filename().string()),
-             ago.isEmpty() ? QString() : tr("Last opened: %1").arg(ago), Folder(path, places_.home), QString(), false,
-             true});
+             ago.isEmpty() ? QString() : tr("Last opened: %1").arg(ago), QString(), QString(),
+             Folder(path, places_.home), QString(), false, true});
     }
     files_->Sync(std::move(files), "key");
+    ShowRecent(now);
 }
 
-void ExperiencesController::openGame(int row) {
-    const auto list = lists_.find(owner_);
-    if (list == lists_.end() || row < 0 || std::cmp_greater_equal(row, list->second.size())) return;
-    const session::Experience& experience = list->second[static_cast<std::size_t>(row)];
-    if (experience.root_place > 0) studio_->openPlace(experience.root_place, experience.universe);
+void ExperiencesController::ShowRecent(std::int64_t now) {
+    const auto opened = [now](std::int64_t then) {
+        const QString ago = ServersController::Ago(then, now);
+        return ago.isEmpty() ? QString() : tr("Opened %1").arg(ago);
+    };
+    std::vector<std::pair<std::int64_t, QVariantList>> rows;
+    for (const session::StudioGame& game : recent_games_) {
+        const session::Experience* experience = Find(game.universe);
+        if (experience == nullptr) continue;
+        rows.push_back(
+            {game.opened,
+             {QString::number(game.universe), ToQString(experience->name), opened(game.opened),
+              experience->is_public ? tr("Public") : tr("Private"), Picture(game.universe),
+              fetching_.contains(game.universe), experience->root_place > 0, true}});
+    }
+    for (const session::StudioFile& file : recent_) {
+        const std::filesystem::path path = file.path;
+        rows.push_back(
+            {file.opened,
+             {ToQString(file.path), ToQString(path.filename().string()), opened(file.opened),
+              Folder(path, places_.home), QString(), false, true, false}});
+    }
+    std::ranges::stable_sort(rows, std::ranges::greater{}, &std::pair<std::int64_t, QVariantList>::first);
+    QList<QVariantList> last;
+    for (std::size_t i = 0; i < std::min(rows.size(), kRecentRows); ++i) last.push_back(std::move(rows[i].second));
+    last_->Sync(std::move(last), "key");
 }
 
-void ExperiencesController::openFile(int row) {
-    if (row < 0 || std::cmp_greater_equal(row, recent_.size())) return;
-    studio_->openFile(recent_[static_cast<std::size_t>(row)].path);
+QVariantMap ExperiencesController::details(const QString& key) const {
+    const session::Experience* experience = Find(key.toLongLong());
+    if (experience == nullptr) return {};
+    const auto entry = [](const QString& label, const QString& value) {
+        return QVariantMap{{QStringLiteral("label"), label}, {QStringLiteral("value"), value}};
+    };
+    QVariantList stats;
+    if (experience->stats) {
+        const session::ExperienceStats& numbers = *experience->stats;
+        const QLocale locale;
+        stats << entry(tr("Playing now"), locale.toString(static_cast<qlonglong>(numbers.playing)))
+              << entry(tr("Visits"), Short(numbers.visits)) << entry(tr("Favorites"), Short(numbers.favorites));
+        const int liked = Liked(numbers);
+        stats << entry(tr("Liked"), liked < 0 ? QStringLiteral("–") : tr("%1%").arg(liked))
+              << entry(tr("Server size"), QString::number(numbers.server_size))
+              << entry(tr("Genre"), numbers.genre.empty() ? QStringLiteral("–") : ToQString(numbers.genre));
+    }
+    QVariantList facts;
+    for (const auto& [label, iso] :
+         {std::pair{tr("Created"), experience->created}, std::pair{tr("Updated"), experience->updated}}) {
+        const QDateTime time = Time(iso);
+        if (time.isValid()) facts << entry(label, QLocale().toString(time.toLocalTime().date(), QLocale::ShortFormat));
+    }
+    QVariantList ids{entry(tr("Universe ID"), QString::number(experience->universe))};
+    if (experience->root_place > 0) ids << entry(tr("Place ID"), QString::number(experience->root_place));
+    return {
+        {QStringLiteral("key"), key},
+        {QStringLiteral("name"), ToQString(experience->name)},
+        {QStringLiteral("description"), ToQString(experience->description).trimmed()},
+        {QStringLiteral("badge"), experience->is_public ? tr("Public") : tr("Private")},
+        {QStringLiteral("thumbnail"), Picture(experience->universe)},
+        {QStringLiteral("openable"), experience->root_place > 0},
+        {QStringLiteral("stats"), stats},
+        {QStringLiteral("facts"), facts},
+        {QStringLiteral("ids"), ids},
+        {QStringLiteral("page"), experience->root_place > 0
+                                     ? QStringLiteral("https://www.roblox.com/games/%1").arg(experience->root_place)
+                                     : QString()},
+    };
+}
+
+void ExperiencesController::open(const QString& key) {
+    const std::string path = key.toStdString();
+    if (std::ranges::contains(recent_, path, &session::StudioFile::path)) {
+        studio_->openFile(path);
+        return;
+    }
+    const session::Experience* experience = Find(key.toLongLong());
+    if (experience != nullptr && experience->root_place > 0)
+        studio_->openPlace(experience->root_place, experience->universe);
 }
 
 }

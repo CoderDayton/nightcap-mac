@@ -17,7 +17,11 @@ constexpr std::int64_t kEpoch = 978307200;
 
 std::string Recents() {
     return test_support::BinaryPlist({
+        // Studio's two keys for a published place don't spell the entry the same way past its number.
         {"rbxRecentRobloxApiGames_v02_7.d0gameId", std::string("383310974")},
+        {"rbxRecentRobloxApiGames_v02_7.d0elastReadTime", Date{150}},
+        {"rbxRecentRobloxApiGames_v02_7.d1gameId", std::string("12x")},
+        {"rbxRecentRobloxApiGames_v02_7.rbxRecentRobloxApiGamesCount", std::int64_t{2}},
         {"7rbxRecentFiles_v03.0name", std::string("/Users/someone/Home/Desktop/obby.rbxl")},
         {"7rbxRecentFiles_v03.0lastReadTime", Date{100}},
         {"7rbxRecentFiles_v03.1name", std::u16string(u"/Users/someone/Home/caf\u00e9 \U0001F3AE.rbxlx")},
@@ -36,6 +40,14 @@ TEST(StudioRecentTest, ListsEveryAccountsFilesNewestFirstOnce) {
     EXPECT_EQ(files[0].path, "/Users/someone/Home/Desktop/obby.rbxl");
     EXPECT_EQ(files[0].opened, kEpoch + 300);
     EXPECT_EQ(files[1].path, "/Users/someone/Home/caf\u00e9 \U0001F3AE.rbxlx");
+}
+
+TEST(StudioRecentTest, ListsThePublishedPlaces) {
+    const std::vector<StudioGame> games = ParseStudioGames(Recents());
+
+    ASSERT_EQ(games.size(), 1U);
+    EXPECT_EQ(games[0].universe, 383310974);
+    EXPECT_EQ(games[0].opened, kEpoch + 150);
 }
 
 TEST(StudioRecentTest, ReadsDamagedDataWithoutFailing) {
@@ -74,6 +86,33 @@ TEST(StudioExperiencesTest, ReadsTheListsMostRecentlyUpdatedFirst) {
 
     EXPECT_FALSE(ParseStudioExperiences(R"({"errors":[{"message":"no"}]})").has_value());
     EXPECT_FALSE(ParseStudioGroups("not json").has_value());
+}
+
+TEST(StudioExperiencesTest, AsksForNumbersOnPublicExperiencesOnly) {
+    std::vector<Experience> experiences(2);
+    experiences[0].universe = 1;
+    experiences[0].is_public = true;
+    experiences[1].universe = 2;
+    std::vector<std::string> asked;
+    const FetchText fetch = [&asked](const std::string& url, const std::atomic<bool>&) -> Result<std::string> {
+        asked.push_back(url);
+        if (url.contains("votes")) return std::string(R"({"data":[{"id":1,"upVotes":9,"downVotes":1}]})");
+        return std::string(R"({"data":[{"id":1,"playing":3,"visits":40,"favoritedCount":5,"maxPlayers":8,
+            "genre_l1":"RPG"},{"id":2,"playing":99}]})");
+    };
+    const std::atomic<bool> cancel{false};
+
+    LookUpStats(experiences, fetch, cancel);
+
+    ASSERT_EQ(asked.size(), 2U);
+    EXPECT_EQ(asked[0], "https://games.roblox.com/v1/games?universeIds=1");
+    ASSERT_TRUE(experiences[0].stats.has_value());
+    EXPECT_EQ(experiences[0].stats->playing, 3);
+    EXPECT_EQ(experiences[0].stats->server_size, 8);
+    EXPECT_EQ(experiences[0].stats->up_votes, 9);
+    EXPECT_EQ(experiences[0].stats->genre, "RPG");
+    EXPECT_FALSE(experiences[1].stats.has_value());
+    EXPECT_EQ(StudioUniversesUrl({4, 5}), "https://develop.roblox.com/v1/universes/multiget?ids=4&ids=5");
 }
 
 TEST(StudioExperiencesTest, LooksPicturesUpFiftyAtATime) {

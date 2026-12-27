@@ -529,6 +529,7 @@ QQC2.ApplicationWindow {
                             side: window.side
                             topInset: window.ownTitleBar ? titleBar.height : 0
                             onAllServersRequested: window.show("servers")
+                            onAllExperiencesRequested: window.show("experiences")
                         }
                         Loader {
                             id: serversSlot

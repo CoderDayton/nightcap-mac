@@ -14,7 +14,8 @@ Flickable {
     required property Backend backend
     readonly property ExperiencesController experiences: page.backend.experiences
     readonly property StudioController studio: page.backend.studio
-    readonly property int gutter: Math.max(Style.page, (page.width - Style.content) / 2)
+    // Wider than the settings pages: here the pictures are the content.
+    readonly property int gutter: Math.max(Style.page, (page.width - Style.px(1120)) / 2)
     readonly property bool windowActive: page.Window.active
     readonly property int gap: Style.unit * 3
     // Two to a row where three would be too narrow for a name beside Launch.
@@ -53,7 +54,7 @@ Flickable {
         required property RecordList records
         // Why Launch is off for these, or empty.
         property string closedTip: ""
-        signal launched(int row)
+        property bool inspectable: false
 
         Layout.fillWidth: true
         visible: grid.records.count > 0
@@ -65,10 +66,12 @@ Flickable {
             ExperienceCard {
                 id: entry
 
-                required property int index
+                required property string key
                 required property bool openable
                 required name
                 required detail
+                required badge
+                required stats
                 required note
                 required thumbnail
                 required thumbnailLoading
@@ -76,7 +79,9 @@ Flickable {
                 width: page.cardWidth
                 busy: page.blocked || !entry.openable || grid.closedTip !== ""
                 tip: grid.closedTip
-                onLaunched: grid.launched(entry.index)
+                inspectable: grid.inspectable
+                onLaunched: page.experiences.open(entry.key)
+                onInspected: sheet.show(page.experiences.details(entry.key))
             }
         }
     }
@@ -146,7 +151,7 @@ Flickable {
             objectName: "publishedGrid"
             records: page.experiences.games
             closedTip: page.studio.running ? qsTr("Close Studio first") : ""
-            onLaunched: row => page.experiences.openGame(row)
+            inspectable: true
         }
         Heading {
             visible: fileGrid.visible
@@ -157,7 +162,16 @@ Flickable {
 
             objectName: "fileGrid"
             records: page.experiences.files
-            onLaunched: row => page.experiences.openFile(row)
         }
+    }
+
+    ExperienceSheet {
+        id: sheet
+
+        objectName: "experienceSheet"
+        desktop: page.backend.desktop
+        blocked: page.blocked || page.studio.running
+        tip: page.studio.running ? qsTr("Close Studio first") : ""
+        onLaunched: key => page.experiences.open(key)
     }
 }

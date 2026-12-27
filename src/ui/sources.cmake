@@ -153,6 +153,7 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/components/NumberField.qml
   qml/components/SecretControl.qml
   qml/components/ServerRow.qml
+  qml/components/ExperienceArt.qml
   qml/components/ExperienceCard.qml
   qml/components/Segment.qml
   qml/components/SettingControl.qml
@@ -208,6 +209,7 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/dialogs/GamescopeSheet.qml
   qml/dialogs/NameSheet.qml
   qml/dialogs/SearchHit.qml
+  qml/dialogs/ExperienceSheet.qml
   qml/dialogs/SearchSheet.qml
   qml/dialogs/Sheet.qml
   qml/dialogs/TextSheet.qml

@@ -8,7 +8,7 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 
 // The launcher's front page: icon, versions, the download while one runs, and the last three servers Rejoin can reach.
-// The Studio side has the same icon and versions, and Install until Studio is in.
+// The Studio side has the last three things Studio opened instead, and Install until Studio is in.
 Flickable {
     id: home
 
@@ -25,7 +25,24 @@ Flickable {
     // First launch: nothing to rejoin until Roblox is in, so the download takes the middle.
     readonly property bool firstRun: home.backend.updates.notInstalled || home.backend.updates.downloading
     signal allServersRequested
+    signal allExperiencesRequested
 
+    readonly property ExperiencesController experiences: home.backend.experiences
+    // True while the Studio side's list is on screen; what Studio opened is read again each time.
+    readonly property bool showsStudio: home.visible && !home.player && !home.studioMissing
+    readonly property bool windowActive: home.Window.active
+
+    function readStudio() {
+        if (home.showsStudio)
+            home.experiences.refresh()
+    }
+
+    onShowsStudioChanged: home.readStudio()
+    onWindowActiveChanged: {
+        if (home.windowActive)
+            home.readStudio()
+    }
+    Component.onCompleted: home.readStudio()
     onSideChanged: sideFade.restart()
 
     // Centred while it fits; scrolls from the top in a short window.
@@ -214,6 +231,55 @@ Flickable {
                 busy: !home.backend.launch.available || home.backend.launch.starting || home.backend.updates.downloading
                     || home.backend.updates.notInstalled || home.backend.servers.joining
                 onRejoined: home.backend.servers.rejoin(recent.row)
+            }
+        }
+
+        RowLayout {
+            objectName: "studioJumpBack"
+            visible: !home.player && !home.studioMissing && home.experiences.recent.count > 0
+            Layout.fillWidth: true
+            Layout.topMargin: Style.unit * (home.roomy ? 8 : 4)
+
+            Words {
+                Layout.fillWidth: true
+                text: qsTr("Jump back in")
+                font.pixelSize: Style.textSmall
+                font.weight: Font.DemiBold
+                color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
+                Accessible.role: Accessible.Heading
+            }
+            LinkButton {
+                objectName: "allExperiences"
+                text: qsTr("All experiences")
+                onClicked: home.allExperiencesRequested()
+            }
+        }
+        Repeater {
+            model: home.experiences.recent
+
+            ServerRow {
+                id: opened
+
+                required property string key
+                required property string detail
+                required property string note
+                required property bool openable
+                required property bool published
+                required name
+                required thumbnail
+                required thumbnailLoading
+
+                objectName: "recentExperience"
+                visible: !home.player && !home.studioMissing
+                Layout.fillWidth: true
+                art: true
+                action: qsTr("Launch")
+                played: opened.detail
+                region: opened.note
+                // A running Studio takes a place file, not a published place.
+                busy: !opened.openable || home.studio.starting || home.studio.updates.downloading
+                    || (opened.published && home.studio.running)
+                onRejoined: home.experiences.open(opened.key)
             }
         }
     }

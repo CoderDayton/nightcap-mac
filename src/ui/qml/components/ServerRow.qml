@@ -29,6 +29,10 @@ Rectangle {
     property string inviteLink: ""
     property bool removable: false
     property bool busy: false
+    // Replaces Rejoin and Play, for a row that isn't a server.
+    property string action: ""
+    // The wide experience picture in place of the square game icon.
+    property bool art: false
     signal rejoined
     signal copied
     signal removed
@@ -53,7 +57,7 @@ Rectangle {
         spacing: Style.unit * 3
 
         Rectangle {
-            implicitWidth: Style.px(48)
+            implicitWidth: Style.px(row.art ? 85 : 48)
             implicitHeight: Style.px(48)
             radius: Style.radius
             color: Qt.alpha(Kirigami.Theme.highlightColor, 0.16)
@@ -111,7 +115,7 @@ Rectangle {
                 Behavior on opacity {
                     NumberAnimation { duration: Style.normal }
                 }
-                source: row.thumbnail
+                source: row.art ? "" : row.thumbnail
                 sourceSize.width: Style.px(96)
                 sourceSize.height: Style.px(96)
                 fillMode: Image.PreserveAspectFit
@@ -126,6 +130,15 @@ Rectangle {
                 color: "transparent"
                 border.width: 1
                 border.color: Qt.alpha(Kirigami.Theme.textColor, 0.12)
+            }
+            Loader {
+                anchors.fill: parent
+                active: row.art
+                sourceComponent: ExperienceArt {
+                    name: row.name
+                    thumbnail: row.thumbnail
+                    loading: row.thumbnailLoading
+                }
             }
         }
         ColumnLayout {
@@ -167,9 +180,10 @@ Rectangle {
             objectName: "rejoin"
             // Rejoin's width, so Play lines up with it on both sides.
             Layout.minimumWidth: Style.px(84)
-            text: row.rejoinable ? qsTr("Rejoin") : qsTr("Play")
+            text: row.action !== "" ? row.action : row.rejoinable ? qsTr("Rejoin") : qsTr("Play")
             glyph: "play"
-            tip: !row.rejoinable ? qsTr("This join can't be repeated by link; this opens the place")
+            tip: row.action !== "" ? ""
+                : !row.rejoinable ? qsTr("This join can't be repeated by link; this opens the place")
                 : row.publicServer ? qsTr("Joins the same server, or another one if it has shut down")
                 : qsTr("Joins the private server the way you joined it before")
             enabled: !row.busy

@@ -884,6 +884,31 @@ TestCase {
         mouseClick(launch)
         tryVerify(() => harness.launched() === "--studio --place-id 10 --universe-id 1", 5000, harness.launched())
 
+        // A click on a card opens what is known about it; the public one has numbers.
+        const sheet = findChild(page, "experienceSheet")
+        sheet.show(page.experiences.details("2"))
+        tryVerify(() => sheet.opened)
+        compare(sheet.info.stats.length, 6)
+        compare(harness.unnamed(window.contentItem).join(", "), "")
+        sheet.close()
+        tryVerify(() => !sheet.visible)
+        mouseClick(findChild(published, "experienceName"))
+        tryVerify(() => sheet.opened)
+        compare(sheet.info.key, "1")
+        compare(sheet.info.stats.length, 0)
+        sheet.close()
+        tryVerify(() => !sheet.visible)
+
+        // Home lists the same file and published place under Jump back in, newest first.
+        compare(page.experiences.recent.count, 2)
+        window.show("home")
+        const home = findChild(window.contentItem, "home")
+        tryVerify(() => findChild(home, "studioJumpBack").visible)
+        tryVerify(() => findChild(home, "recentExperience") !== null)
+        compare(findChild(home, "recentExperience").name, "Obby prototype.rbxl")
+        window.show("experiences")
+        harness.settle()
+
         const owner = findChild(page, "experienceOwner")
         compare(owner.options.length, 2)
         owner.picked("7")
