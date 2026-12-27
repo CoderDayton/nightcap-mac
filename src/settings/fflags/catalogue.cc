@@ -58,7 +58,9 @@ constexpr N kSkyNames[] = {"FFlagDebugSkyGray"};
 constexpr FlagEffect kSkyEffects[] = {{"Grey sky", false}, {"No stars", false}};
 
 constexpr N kDpiNames[] = {"DFFlagDisableDPIScale"};
-constexpr FlagEffect kDpiEffects[] = {{"Smaller menus", false}};
+constexpr N kFalse[] = {"false"};
+constexpr FlagLevel kDpiLevels[] = {{"Full size", "", kTrue}, {"Allow scaling", "", kFalse}};
+constexpr FlagEffect kDpiEffects[] = {{"Sharper 3D graphics", false}, {"More GPU work", true}};
 
 const CatalogFlag kCatalogue[] = {
     {kQualityNames,
@@ -114,8 +116,9 @@ const CatalogFlag kCatalogue[] = {
     {kGrassMotionNames, G::kLookAndFeel, "Grass stops swaying.", "", kGrassMotionEffects, kOnZero, 0, std::nullopt},
     {kSkyNames, G::kLookAndFeel, "Plain grey sky.", "Replaces the sky with plain grey and hides the stars.",
      kSkyEffects, kOnTrue, 0, std::nullopt},
-    {kDpiNames, G::kLookAndFeel, "Smaller menus.", "Ignores display scaling, so menus are smaller on sharp screens.",
-     kDpiEffects, kOnTrue, 0, std::nullopt},
+    {kDpiNames, G::kLookAndFeel, "3D resolution on scaled displays.",
+     "High-DPI rendering uses full size by default. Allow scaling lets Roblox lower the 3D resolution.", kDpiEffects,
+     kDpiLevels, 0, std::nullopt},
 };
 
 constexpr std::string_view kRemoved[] = {

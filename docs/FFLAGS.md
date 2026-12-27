@@ -46,7 +46,7 @@ These are the flags the client applies.
 | `FIntDebugForceMSAASamples`            | 1 (off), 2, 4 | Smooths jagged edges. Costs a little FPS. Without the flag Nightcap sets 1; `0` leaves the client's own choice, usually 4. |
 | `FIntGrassMovementReducedMotionFactor` | 0             | Grass stops swaying.                                                                                                       |
 | `FFlagDebugSkyGray`                    | `true`        | Replaces the sky with plain grey and hides the stars.                                                                      |
-| `DFFlagDisableDPIScale`                | `true`        | Ignores display scaling, so menus are smaller on sharp screens.                                                            |
+| `DFFlagDisableDPIScale`                | true, false   | `true` keeps the 3D world at full resolution. Menus still follow the desktop scale.                                        |
 
 ### Renderer
 
@@ -75,8 +75,9 @@ Your file is written to `~/.local/state/nightcap/ClientAppSettings.json` and
 shown to the client as its `Contents/MacOS/ClientSettings/ClientAppSettings.json`.
 The installed bundle is not modified.
 
-Nightcap sets `FIntDebugForceMSAASamples` to 1, which turns MSAA off. A
-value you set stays.
+Nightcap sets `FIntDebugForceMSAASamples` to 1, which turns MSAA off.
+High-DPI rendering also sets `DFFlagDisableDPIScale` to `true` on desktop.
+Your values take precedence.
 
 Hand edits to `ClientAppSettings.json` in the state folder are overwritten at
 each launch. `NIGHTCAP_CLIENT_SETTINGS_OVERRIDES_JSON`, an environment override

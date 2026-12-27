@@ -301,7 +301,8 @@ Rect view_convert_rect_to(Id self, Sel, Rect r, Id to) {
 }
 double scale_of(Id view) {
     Id window = S(view).window;
-    return window != nullptr ? msg<double>(window, "backingScaleFactor") : 1.0;
+    // Roblox caches the scale before it attaches the render view.
+    return window != nullptr ? msg<double>(window, "backingScaleFactor") : appkit_backend().window_scale(0);
 }
 Rect view_rect_to_backing(Id self, Sel, Rect r) {
     const double k = scale_of(self);
@@ -559,10 +560,18 @@ void sync_backend(Id self) {
 }
 
 void layout_content(Id self) {
-    State& s = S(self);
+    const State& s = S(self);
     if (s.content_view == nullptr) return;
-    const Rect content = content_rect_for(s.frame, s.style_mask);
-    msg<void>(s.content_view, "setFrame:", rect_of(0, 0, content.size.width, content.size.height));
+    const Size size = content_rect_for(s.frame, s.style_mask).size;
+    const double scale = appkit_backend().window_scale(s.backend_id);
+    // SDL rounds to the nearest pixel. Roblox truncates, so even a rounding error can shrink the drawable.
+    const auto aligned = [scale](double points) {
+        if (scale <= 1.0) return points;
+        const double pixels = std::round(points * scale);
+        const double extent = pixels / scale;
+        return extent * scale < pixels ? std::nextafter(extent, pixels) : extent;
+    };
+    msg<void>(s.content_view, "setFrame:", rect_of(0, 0, aligned(size.width), aligned(size.height)));
 }
 
 Id window_init(Id self, Sel, Rect content, std::uint64_t mask, std::uint64_t, signed char) {
