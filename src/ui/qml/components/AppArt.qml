@@ -20,9 +20,9 @@ Item {
         id: drawing
 
         anchors.fill: parent
-        source: "../art/switch-" + art.side + ".png"
-        // Far larger than shown, so it shrinks through mipmaps to stay clean.
-        mipmap: true
+        source: "../art/switch-" + art.side + ".svg"
+        // Twice the size shown, so the slanted edges stay clean.
+        sourceSize: Qt.size(art.size * 2, art.size * 2)
         Accessible.ignored: true
     }
 }

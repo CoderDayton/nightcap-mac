@@ -1112,7 +1112,7 @@ TestCase {
                 verify(row !== null, app)
                 const art = findChild(row, "pickArt")
                 tryCompare(art, "status", Image.Ready)
-                verify(String(art.source).endsWith("switch-" + app + ".png"), art.source)
+                verify(String(art.source).endsWith("switch-" + app + ".svg"), art.source)
             }
         } finally {
             menu.close()
