@@ -64,7 +64,7 @@ inline BackendOptions ScratchOptions(const std::filesystem::path& root,
     options.game_program = root / "bin" / "nightcap";
     options.studio_entry.entry = root / "apps" / "io.github.CoderDayton.nightcap-mac-studio.desktop";
     options.studio_entry.program = options.game_program;
-    for (const char* tool : {"claude", "codex", "opencode"}) {
+    for (const char* tool : {"claude", "codex"}) {
         const std::filesystem::path program = root / "home" / ".local" / "bin" / tool;
         test_support::WriteFile(program, "#!/bin/sh\n");
         std::filesystem::permissions(program, std::filesystem::perms::owner_all);

@@ -13,7 +13,7 @@ Rectangle {
     id: bar
 
     required property RecordList pages
-    // "home", "servers", or "" while a settings page shows.
+    // "home", "servers", "aitools", or "" while a settings page shows.
     property string view: "home"
     property int current: 0
     property bool pagesShown: true
@@ -34,6 +34,7 @@ Rectangle {
     signal picked(int index)
     signal homeRequested
     signal serversRequested
+    signal aiToolsRequested
     signal searchRequested
     signal aboutRequested
 
@@ -342,9 +343,9 @@ Rectangle {
                         required property string title
                         required property string glyph
                         required property string heading
-                        required property string section
+                        required property string studioSection
                         required property int index
-                        readonly property string shownHeading: bar.only.length === 0 ? entry.heading : entry.section
+                        readonly property string shownHeading: bar.only.length === 0 ? entry.heading : entry.studioSection
 
                         visible: bar.only.length === 0 || bar.only.includes(entry.pageId)
                         Layout.fillWidth: true
@@ -377,6 +378,17 @@ Rectangle {
                             current: bar.view === "" && bar.current === entry.index
                             compact: bar.compact
                             onClicked: bar.picked(entry.index)
+                        }
+                        // AI tools is a view, not a settings page; it sits with Graphics under Create.
+                        NavItem {
+                            objectName: entry.pageId === "graphics" ? "aiToolsNav" : ""
+                            visible: bar.side === "studio" && entry.pageId === "graphics"
+                            Layout.fillWidth: true
+                            text: qsTr("AI tools")
+                            glyph: "plug"
+                            current: bar.view === "aitools"
+                            compact: bar.compact
+                            onClicked: bar.aiToolsRequested()
                         }
                     }
                 }

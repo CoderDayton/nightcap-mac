@@ -810,7 +810,21 @@ TestCase {
         harness.settle()
         harness.backend.side = side
         compare(fresh.view, "")
-        compare(harness.backend.pages.value(fresh.page, "pageId"), "appearance")
+        compare(harness.backend.pages.value(fresh.page, "pageId"), "graphics")
+    }
+
+    function test_studio_graphics_holds_only_what_studio_reads() {
+        const side = window.side
+        window.switchSide("studio")
+        const board = boardOf("graphics")
+        tryVerify(() => slotOf(board, "frame_rate") !== null && slotOf(board, "performance") !== null, 2000)
+        for (const card of ["upscaling", "anti_aliasing", "bloom", "gpu"])
+            tryVerify(() => slotOf(board, card) === null, 2000, card)
+        compare(harness.unnamed(window.contentItem).join(", "), "")
+        window.switchSide("player")
+        tryVerify(() => slotOf(board, "upscaling") !== null && slotOf(board, "gpu") !== null, 2000)
+        window.switchSide(side)
+        harness.settle()
     }
 
     function test_studio_has_an_app_menu_switch() {
@@ -826,6 +840,22 @@ TestCase {
         compare(toggle.on, true)
         toggle.flipped(false)
         verify(!harness.backend.studioMenu.shown)
+        window.switchSide(side)
+        harness.settle()
+    }
+
+    function test_ai_tools_is_a_studio_page() {
+        const side = window.side
+        window.switchSide("studio")
+        window.show("aitools")
+        harness.settle()
+        const page = findChild(window.contentItem, "aiToolsPage")
+        verify(page !== null && page.visible)
+        verify(findChild(window.contentItem, "aiToolsNav").visible)
+        compare(harness.unnamed(window.contentItem).join(", "), "")
+        window.switchSide("player")
+        compare(window.view, "home")
+        verify(!findChild(window.contentItem, "aiToolsNav").visible)
         window.switchSide(side)
         harness.settle()
     }

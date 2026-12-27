@@ -63,37 +63,34 @@ TEST_F(ServicesBridgeTest, TheStudioMcpCommandFollowsHowNightcapIsInstalled) {
 TEST_F(ServicesBridgeTest, AiToolsAreFoundInTheUsersOwnInstallFolders) {
     const std::filesystem::path home = root() / "someone";
     WriteProgram(home / ".local" / "bin" / "nightcap", "#!/bin/sh\n");
-    WriteProgram(home / ".bun" / "bin" / "opencode", "#!/bin/sh\n");
+    WriteProgram(home / ".bun" / "bin" / "codex", "#!/bin/sh\n");
     const StudioMcpSetup setup = StudioMcpSetup::Find(
         MapEnvironment({{"HOME", home.string()}, {"PATH", (root() / "empty").string()}}), root() / "opt" / "nightcap");
     EXPECT_EQ(setup.command.join(u' '), "nightcap --studio-mcp");
     ASSERT_EQ(setup.tools.size(), 1);
-    EXPECT_EQ(setup.tools.first().name, "OpenCode");
+    EXPECT_EQ(setup.tools.first().name, "Codex");
     EXPECT_TRUE(setup.path.contains(ToQString((home / ".bun" / "bin").string())));
 }
 
 TEST_F(ServicesBridgeTest, StudioIsAddedToAnAiToolWithItsOwnCommand) {
     StudioMcpController* mcp = Start().studioMcp();
-    EXPECT_EQ(mcp->tools(), (QStringList{"Claude Code", "Codex", "OpenCode"}));
+    EXPECT_EQ(mcp->tools(), (QStringList{"Claude Code", "Codex"}));
     const std::filesystem::path said = root() / "said";
     const std::filesystem::path tools = root() / "home" / ".local" / "bin";
     const std::string record = "#!/bin/sh\necho \"$@\" >> '" + said.string() + "'\n";
-    WriteProgram(tools / "claude", record);
-    WriteProgram(tools / "opencode", record);
+    WriteProgram(tools / "claude", record + "echo '{\"mcpServers\":{\"robloxstudio\":{}}}' > '" +
+                                       (root() / "home" / ".claude.json").string() + "'\n");
     WriteProgram(tools / "codex", "#!/bin/sh\necho no room >&2\nexit 1\n");
     mcp->add("Claude Code");
-    EXPECT_TRUE(mcp->busy());
-    ASSERT_TRUE(WaitFor([&] { return !mcp->busy(); }));
-    mcp->add("OpenCode");
-    ASSERT_TRUE(WaitFor([&] { return !mcp->busy(); }));
-    EXPECT_EQ(mcp->added(), (QStringList{"Claude Code", "OpenCode"}));
-    EXPECT_EQ(runtime::ReadTextFile(said, false).text,
-              "mcp add --scope user robloxstudio -- nightcap --studio-mcp\n"
-              "mcp add robloxstudio --global -- nightcap --studio-mcp\n");
+    EXPECT_EQ(mcp->busy(), "Claude Code");
+    ASSERT_TRUE(WaitFor([&] { return mcp->busy().isEmpty(); }));
+    EXPECT_EQ(runtime::ReadTextFile(said, false).text, "mcp add --scope user robloxstudio -- nightcap --studio-mcp\n");
+    EXPECT_EQ(mcp->added(), QStringList{"Claude Code"});
+    EXPECT_EQ(mcp->touched(), QStringList{"Claude Code"});
     mcp->add("Codex");
-    ASSERT_TRUE(WaitFor([&] { return !mcp->busy(); }));
+    ASSERT_TRUE(WaitFor([&] { return mcp->busy().isEmpty(); }));
     EXPECT_EQ(mcp->error(), "no room");
-    EXPECT_EQ(mcp->added().size(), 2);
+    EXPECT_EQ(mcp->added(), QStringList{"Claude Code"});
     EXPECT_EQ(mcp->json(),
               "{\n"
               "  \"mcpServers\": {\n"
@@ -103,6 +100,31 @@ TEST_F(ServicesBridgeTest, StudioIsAddedToAnAiToolWithItsOwnCommand) {
               "    }\n"
               "  }\n"
               "}");
+}
+
+TEST_F(ServicesBridgeTest, AiToolsAlreadyConnectedAreSeenAndCanBeRemoved) {
+    StudioMcpController* mcp = Start().studioMcp();
+    const std::filesystem::path home = root() / "home";
+    const std::filesystem::path said = root() / "said";
+    // One project's own entry is not the one for all projects.
+    WriteFile(home / ".claude.json", R"({"projects": {"/a": {"mcpServers": {"robloxstudio": {}}}}})");
+    mcp->refresh();
+    EXPECT_EQ(mcp->added(), QStringList{});
+
+    WriteFile(home / ".claude.json", R"({"mcpServers": {"robloxstudio": {"command": "x"}}})");
+    WriteFile(home / ".codex" / "config.toml", "[mcp_servers.robloxstudio]\ncommand = \"x\"\n");
+    mcp->refresh();
+    EXPECT_EQ(mcp->added(), (QStringList{"Claude Code", "Codex"}));
+
+    const std::string record = "#!/bin/sh\necho \"$@\" >> '" + said.string() + "'\n";
+    WriteProgram(home / ".local" / "bin" / "claude", record);
+    WriteProgram(home / ".local" / "bin" / "codex", record);
+    mcp->remove("Claude Code");
+    ASSERT_TRUE(WaitFor([&] { return mcp->busy().isEmpty(); }));
+    mcp->remove("Codex");
+    ASSERT_TRUE(WaitFor([&] { return mcp->busy().isEmpty(); }));
+    EXPECT_EQ(runtime::ReadTextFile(said, false).text,
+              "mcp remove --scope user robloxstudio\nmcp remove robloxstudio\n");
 }
 
 TEST_F(ServicesBridgeTest, RecordListsUpdateRowsInPlaceWhenTheKeysMatch) {
@@ -156,6 +178,17 @@ TEST_F(ServicesBridgeTest, ThePagesFollowTheLayoutAndEveryRowHoldsItsSettings) {
     ASSERT_NE(graphics, nullptr);
     EXPECT_EQ(graphics->value(1, QStringLiteral("heading")).toString(), QStringLiteral("Image quality"));
     EXPECT_EQ(graphics->value(2, QStringLiteral("heading")).toString(), QString());
+    const int drawn = pages->Find("pageId", QStringLiteral("graphics"));
+    EXPECT_EQ(pages->value(drawn, QStringLiteral("studioSection")).toString(), QStringLiteral("Create"));
+    auto* studio = pages->value(drawn, QStringLiteral("studioCards")).value<RecordList*>();
+    ASSERT_NE(studio, nullptr);
+    ASSERT_EQ(studio->count(), 2);
+    EXPECT_EQ(studio->value(0, QStringLiteral("cardId")).toString(), QStringLiteral("frame_rate"));
+    EXPECT_EQ(studio->value(1, QStringLiteral("cardId")).toString(), QStringLiteral("performance"));
+    EXPECT_EQ(studio->value(1, QStringLiteral("heading")).toString(), QStringLiteral("Performance"));
+    auto* frames = studio->value(0, QStringLiteral("rows")).value<RecordList*>();
+    EXPECT_EQ(frames->value(0, QStringLiteral("keys")).toStringList(),
+              QStringList{QStringLiteral("studio.frame_rate_limit")});
     int rows_seen = 0;
     for (int page = 0; page < pages->count(); ++page) {
         auto* cards = pages->value(page, QStringLiteral("cards")).value<RecordList*>();
@@ -196,6 +229,21 @@ TEST_F(ServicesBridgeTest, SearchFindsSettingsAndFlagsAndSaysWhereTheyLive) {
     EXPECT_EQ(search->results()->count(), 0);
     search->setQuery(QStringLiteral("a"));
     EXPECT_LE(search->results()->count(), SearchIndex::kMaximumResults);
+}
+
+TEST_F(ServicesBridgeTest, SearchShowsOnlyWhatTheSideReads) {
+    Backend& backend = Start();
+    SearchIndex* search = backend.search();
+    search->setQuery(QStringLiteral("bloom"));
+    EXPECT_GT(search->results()->count(), 0);
+    search->setStudio(true);
+    EXPECT_EQ(search->results()->count(), 0);
+    search->setQuery(QStringLiteral("frame rate limit"));
+    QStringList keys;
+    for (int row = 0; row < search->results()->count(); ++row)
+        keys.append(search->results()->value(row, QStringLiteral("key")).toString());
+    EXPECT_TRUE(keys.contains(QStringLiteral("studio.frame_rate_limit")));
+    EXPECT_FALSE(keys.contains(QStringLiteral("graphics.frame_rate_limit")));
 }
 
 TEST_F(ServicesBridgeTest, SearchKeepsToThePagesItIsGiven) {

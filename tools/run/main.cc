@@ -2017,7 +2017,10 @@ int main(int argc, char** argv, char** envp) {
             nightcap::runtime::RobloxDataRoot(paths) / "GlobalBasicSettings_13_Studio.xml", true, 1 << 20);
         std::optional<long long> saved_cap;
         if (saved_settings) saved_cap = nightcap::perf::ParseSavedGraphics(saved_settings.text).frame_rate_cap;
-        const std::string flags = nightcap::run::StudioLaunchFlags(headless ? 0 : primary_screen_hz(), saved_cap);
+        const double hz = headless ? 0 : primary_screen_hz();
+        const std::optional<int> chosen = nightcap::perf::saved_settings_cap(
+            nightcap::config::ToFrameRate(session->settings.studio.frame_rate_limit), hz);
+        const std::string flags = nightcap::run::StudioLaunchFlags(hz, saved_cap, chosen);
         std::string error;
         if (nightcap::config::WriteClientSettingsFile(file, flags, &error)) {
             nightcap::darwin::overlay_file(bundle / "Contents/MacOS/ClientSettings/ClientAppSettings.json", file);

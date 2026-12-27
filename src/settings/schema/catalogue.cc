@@ -16,6 +16,8 @@ namespace {
 
 constexpr Choice kFrameRates[] = {
     {"", "Roblox"}, {"display", "Display"}, {"unlimited", "Unlimited"}, {"vrr", "VRR"}, {"custom", "Custom"}};
+constexpr Choice kStudioFrameRates[] = {
+    {"", "Automatic"}, {"display", "Display"}, {"unlimited", "Unlimited"}, {"custom", "Custom"}};
 constexpr Choice kVsync[] = {{"on", "On"}, {"off", "Off"}};
 constexpr Alias kVsyncAliases[] = {{"auto", "off"}};
 constexpr Choice kPresentModes[] = {{"", "Auto"}, {"fifo", "FIFO"}, {"mailbox", "Mailbox"}, {"immediate", "Immediate"}};
@@ -167,6 +169,16 @@ std::vector<Setting> Rows() {
          .aliases = kPresentModeAliases,
          .active_when_all = kNoVrrLimit,
          .inactive_reason = "VRR uses FIFO"},
+        {.key = "studio.frame_rate_limit",
+         .control = Control::kFrameRate,
+         .label = "Frame rate limit",
+         .help = "Studio's own cap. Applies the next time Studio starts.",
+         .tip = "How many frames Studio may draw each second.\n"
+                "• Automatic: your screen's refresh rate, unless Studio holds a cap\n"
+                "• Display: match your screen's refresh rate\n"
+                "• Unlimited: no cap; uses the most power\n"
+                "• Custom: your own number",
+         .choices = kStudioFrameRates},
         {.key = "graphics.anti_aliasing",
          .control = Control::kChoice,
          .label = "Anti-aliasing",

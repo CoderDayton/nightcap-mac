@@ -52,7 +52,8 @@ SearchIndex::SearchIndex(QObject* parent, bool appimage)
                      ToQString(group.switch_key),
                      icon,
                      {},
-                     {}},
+                     {},
+                     group.side},
                     QString());
             }
             for (const settings::Row& row : group.rows) {
@@ -75,7 +76,8 @@ SearchIndex::SearchIndex(QObject* parent, bool appimage)
                      ToQString(first->key),
                      icon,
                      {},
-                     {}},
+                     {},
+                     group.side == settings::Side::kBoth ? row.side : group.side},
                     extra);
             }
         }
@@ -117,12 +119,20 @@ void SearchIndex::setPages(const QList<int>& pages) {
     Run();
 }
 
+void SearchIndex::setStudio(bool studio) {
+    if (studio_ == studio) return;
+    studio_ = studio;
+    emit studioChanged();
+    Run();
+}
+
 void SearchIndex::Run() {
     const QStringList words = query_.toLower().split(QLatin1Char(' '), Qt::SkipEmptyParts);
     std::vector<std::pair<int, const Entry*>> hits;
     if (!words.isEmpty()) {
         for (const Entry& entry : entries_) {
             if (!pages_.isEmpty() && !pages_.contains(entry.page)) continue;
+            if (entry.side == (studio_ ? settings::Side::kPlayer : settings::Side::kStudio)) continue;
             if (const int score = Score(entry.title_lower, entry.text_lower, words); score > 0)
                 hits.emplace_back(score, &entry);
         }

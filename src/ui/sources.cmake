@@ -190,6 +190,7 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/pages/ProblemPage.qml
   qml/pages/SettingsCard.qml
   qml/pages/ServersPage.qml
+  qml/pages/AiToolsPage.qml
   qml/pages/SettingsPage.qml
   qml/pages/SoundsCard.qml
   qml/pages/StorageCard.qml
@@ -203,7 +204,6 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/dialogs/SearchHit.qml
   qml/dialogs/SearchSheet.qml
   qml/dialogs/Sheet.qml
-  qml/dialogs/StudioMcpSheet.qml
   qml/dialogs/TextSheet.qml
   qml/dialogs/VariableSheet.qml)
 
@@ -233,6 +233,7 @@ set(NIGHTCAP_UI_ICONS
   qml/icons/reset.svg
   qml/icons/search.svg
   qml/icons/servers.svg
+  qml/icons/plug.svg
   qml/icons/edit.svg
   qml/icons/sound.svg
   qml/icons/system.svg

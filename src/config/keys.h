@@ -236,6 +236,7 @@ void Visit(S& s, F&& key) {
     key("vr.world_scale", "NIGHTCAP_VR_WORLD_SCALE", s.vr.world_scale, kWorldScale);
     key("vr.srgb", "NIGHTCAP_VR_SRGB", s.vr.srgb, Names<VrSrgb>{kVrSrgbModes});
     key("vr.spatial_toolbar", "NIGHTCAP_VR_SPATIAL_TOOLBAR", s.vr.spatial_toolbar, Flag{});
+    key("studio.frame_rate_limit", "NIGHTCAP_STUDIO_FRAME_RATE_LIMIT", s.studio.frame_rate_limit, Rate{});
 }
 
 // Keys only Nightcap 0.x (the Android client) read. A 0.x file that sets them
@@ -451,6 +452,9 @@ inline constexpr KeyDoc kKeyDocs[] = {
      "Eye images as sRGB, auto, on or off. auto uses sRGB, except on SteamVR\n(default: auto)."},
     {"vr.spatial_toolbar", "true", false,
      "Use Roblox's floating VR toolbar in games instead of the bottom bar\n(default: true)."},
+    {"studio.frame_rate_limit", "-1", true,
+     "Studio's frame rate cap. -1 runs at the screen's rate unless Studio's own\nsettings hold a cap; display, "
+     "unlimited or a positive number replace that (default: -1)."},
 };
 
 inline constexpr std::string_view kNoDefaultInSettings[] = {
@@ -459,7 +463,7 @@ inline constexpr std::string_view kNoDefaultInSettings[] = {
     "network.proxy_username",    "network.proxy_password",
     "network.ca_bundle",         "integrations.discord_rpc.application_id",
     "vr.frame_rate_limit",       "launcher.background_file",
-    "launch.environment",
+    "launch.environment",        "studio.frame_rate_limit",
 };
 
 // Read by 0.x as the VR switch; true or false.

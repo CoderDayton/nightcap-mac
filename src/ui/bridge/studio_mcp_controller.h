@@ -21,8 +21,11 @@ namespace nightcap::ui {
 struct StudioMcpTool {
     QString name;
     QString program;
-    // Its own `mcp add` arguments, up to the command.
+    // Its own `mcp add` and `mcp remove` arguments.
     QStringList add;
+    QStringList remove;
+    // Where it keeps the servers for all projects: Claude Code's JSON or Codex's TOML.
+    std::filesystem::path settings;
 };
 
 struct StudioMcpSetup {
@@ -36,15 +39,16 @@ struct StudioMcpSetup {
     static StudioMcpSetup Find(const runtime::Environment& environment, const std::filesystem::path& game_program);
 };
 
-// Connects AI tools to Studio through each tool's own `mcp add`.
+// Connects AI tools to Studio and disconnects them; what's connected is read from each tool's settings.
 class StudioMcpController : public QObject {
     Q_OBJECT
     QML_ELEMENT
     QML_UNCREATABLE("Provided by the application")
     Q_PROPERTY(QStringList tools READ tools CONSTANT)
     Q_PROPERTY(QString json READ json CONSTANT)
-    Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    Q_PROPERTY(QString busy READ busy NOTIFY changed)
     Q_PROPERTY(QStringList added READ added NOTIFY changed)
+    Q_PROPERTY(QStringList touched READ touched NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
 
 public:
@@ -52,22 +56,30 @@ public:
 
     QStringList tools() const;
     QString json() const;
-    bool busy() const { return process_ != nullptr; }
+    QString busy() const { return busy_; }
     QStringList added() const { return added_; }
+    // Tools whose entry changed while the window was open; a running one has to restart to notice.
+    QStringList touched() const { return touched_; }
     QString error() const { return error_; }
 
+    Q_INVOKABLE void refresh();
     Q_INVOKABLE void add(const QString& name);
+    Q_INVOKABLE void remove(const QString& name);
     Q_INVOKABLE void dismiss();
 
 signals:
     void changed();
 
 private:
-    void Finish(const QString& tool, const QString& error);
+    const StudioMcpTool* Ready(const QString& name);
+    void Run(const StudioMcpTool& tool, const QStringList& arguments);
+    void Finish(const QString& name, const QString& error);
 
     StudioMcpSetup setup_;
     QPointer<QProcess> process_;
+    QString busy_;
     QStringList added_;
+    QStringList touched_;
     QString error_;
 };
 

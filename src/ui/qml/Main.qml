@@ -13,13 +13,13 @@ QQC2.ApplicationWindow {
     required property Backend backend
     // "home" or "settings": what --launcher and --settings asked for.
     property string startPage: "home"
-    // "home", "servers", or "" while settings page `page` shows.
+    // "home", "servers", "aitools", or "" while settings page `page` shows.
     property string view: window.startPage === "home" ? "home" : ""
     property int page: 0
     // "player" or "studio": which app the dock, Home and the sidebar are for.
     readonly property string side: window.backend.side
     // The pages whose settings Studio reads, or that are the launcher's own.
-    readonly property var studioPages: ["appearance", "network", "system"]
+    readonly property var studioPages: ["graphics", "appearance", "network", "system"]
     readonly property bool ready: window.backend.config.ready
     readonly property bool typing: (window.activeFocusItem as TextInput) !== null
         || (window.activeFocusItem as TextEdit) !== null
@@ -192,7 +192,8 @@ QQC2.ApplicationWindow {
     }
     // Leaves a view the side doesn't have for Home.
     function fitSide() {
-        const kept = window.view === "home" || window.side === "player"
+        const kept = window.view === "home" || window.side === "player" && window.view !== "aitools"
+            || window.side === "studio" && window.view === "aitools"
             || window.view === "" && window.onStudioPage
         if (!kept)
             window.show("home")
@@ -207,7 +208,7 @@ QQC2.ApplicationWindow {
     function revealCard(cardId: string) {
         const pages = window.backend.pages
         for (let page = 0; page < pages.count; ++page) {
-            const cards = pages.value(page, "cards") as RecordList
+            const cards = pages.value(page, window.side === "studio" ? "studioCards" : "cards") as RecordList
             for (let card = 0; cards !== null && card < cards.count; ++card) {
                 if (cards.value(card, "cardId") === cardId) {
                     window.reveal(page, cardId, "")
@@ -220,6 +221,7 @@ QQC2.ApplicationWindow {
     // "Page — App", as KDE apps name their windows.
     title: qsTr("%1 — Nightcap").arg(window.view === "home" ? qsTr("Home")
         : window.view === "servers" ? qsTr("Servers")
+        : window.view === "aitools" ? qsTr("AI tools")
         : window.backend.pages.value(window.page, "title"))
     width: Style.px(1040)
     height: Style.px(760)
@@ -315,6 +317,11 @@ QQC2.ApplicationWindow {
         index: window.backend.search
         onChosen: (page, card, key) => window.reveal(page, card, key)
     }
+    Binding {
+        target: window.backend.search
+        property: "studio"
+        value: window.side === "studio"
+    }
     // Studio's side finds only the pages its sidebar shows.
     Binding {
         target: window.backend.search
@@ -329,12 +336,6 @@ QQC2.ApplicationWindow {
             }
             return shown
         }
-    }
-    StudioMcpSheet {
-        id: aiTools
-
-        objectName: "studioMcpSheet"
-        backend: window.backend
     }
     AboutSheet {
         id: about
@@ -491,6 +492,7 @@ QQC2.ApplicationWindow {
                 onPicked: index => window.goTo(index)
                 onHomeRequested: window.show("home")
                 onServersRequested: window.show("servers")
+                onAiToolsRequested: window.show("aitools")
                 onSearchRequested: search.open()
                 onAboutRequested: about.open()
             }
@@ -509,11 +511,12 @@ QQC2.ApplicationWindow {
                         anchors.fill: parent
                         anchors.topMargin: window.view === "home" ? 0
                             : (window.ownTitleBar ? titleBar.height : 0) + (updateBanner.status !== "" ? updateBanner.height : 0)
-                        // Home, Servers, the settings pages, then the page that says why config.yaml can't be read.
+                        // Home, Servers, AI tools, the settings pages, then the page that says why config.yaml can't be read.
                         currentIndex: window.view === "home" ? 0
                             : window.view === "servers" ? 1
-                            : window.ready ? 2 + window.page
-                            : 2 + window.backend.pages.count
+                            : window.view === "aitools" ? 2
+                            : window.ready ? 3 + window.page
+                            : 3 + window.backend.pages.count
 
                         HomePage {
                             objectName: "home"
@@ -521,7 +524,6 @@ QQC2.ApplicationWindow {
                             side: window.side
                             topInset: window.ownTitleBar ? titleBar.height : 0
                             onAllServersRequested: window.show("servers")
-                            onAiToolsRequested: aiTools.open()
                         }
                         Loader {
                             id: serversSlot
@@ -535,6 +537,10 @@ QQC2.ApplicationWindow {
                                 backend: window.backend
                             }
                         }
+                        AiToolsPage {
+                            objectName: "aiToolsPage"
+                            backend: window.backend
+                        }
                         Repeater {
                             id: slots
 
@@ -543,6 +549,7 @@ QQC2.ApplicationWindow {
                             PageSlot {
                                 backend: window.backend
                                 current: window.view === "" ? window.page : -1
+                                studio: window.side === "studio"
                             }
                         }
                         Loader {

@@ -7,6 +7,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QTimer>
 
@@ -17,18 +18,30 @@
 #include "bridge/value_convert.h"
 #include "nightcap/desktop/app_menu.h"
 #include "nightcap/instance/spawn.h"
+#include "nightcap/runtime/text_file.h"
 
 namespace nightcap::ui {
 namespace {
 
-constexpr int kAddTimeoutMs = 30'000;
+constexpr int kToolTimeoutMs = 30'000;
 const QString kServer = QStringLiteral("robloxstudio");
 // Per-user install folders that a shell adds to PATH and a desktop session often doesn't.
-constexpr const char* kUserFolders[] = {".local/bin", ".bun/bin", ".opencode/bin", ".npm-global/bin", ".claude/local"};
+constexpr const char* kUserFolders[] = {".local/bin", ".bun/bin", ".npm-global/bin", ".claude/local"};
 
 QString Quoted(const QString& text) {
     const QByteArray array = QJsonDocument(QJsonArray{text}).toJson(QJsonDocument::Compact);
     return QString::fromUtf8(array.mid(1, array.size() - 2));
+}
+
+bool Lists(const StudioMcpTool& tool) {
+    const std::string text = runtime::ReadTextFile(tool.settings, true).text;
+    if (tool.settings.extension() == ".toml") {
+        static const QRegularExpression table(QStringLiteral(R"(^[ \t]*\[mcp_servers\."?robloxstudio"?\])"),
+                                              QRegularExpression::MultilineOption);
+        return table.match(QString::fromStdString(text)).hasMatch();
+    }
+    const QJsonDocument json = QJsonDocument::fromJson(QByteArray::fromStdString(text));
+    return json[QStringLiteral("mcpServers")][kServer].isObject();
 }
 
 }
@@ -36,26 +49,37 @@ QString Quoted(const QString& text) {
 StudioMcpSetup StudioMcpSetup::Find(const runtime::Environment& environment,
                                     const std::filesystem::path& game_program) {
     const QStringList path = ToQString(environment.GetOr("PATH", "")).split(u':', Qt::SkipEmptyParts);
+    const std::filesystem::path home = environment.GetOr("HOME", "");
     QStringList user;
-    if (const std::string home = environment.GetOr("HOME", ""); !home.empty()) {
-        for (const char* folder : kUserFolders) user << QDir(ToQString(home)).filePath(QLatin1StringView(folder));
+    if (!home.empty()) {
+        for (const char* folder : kUserFolders) user << ToQString((home / folder).string());
     }
     const auto find = [](const QString& name, const QStringList& folders) {
         return folders.isEmpty() ? QString() : QStandardPaths::findExecutable(name, folders);
     };
+    const auto folder = [&](const char* variable, const char* under_home) {
+        const std::filesystem::path set = environment.GetOr(variable, "");
+        return set.empty() ? home / under_home : set;
+    };
+    const std::filesystem::path claude = environment.GetOr("CLAUDE_CONFIG_DIR", "");
+    const std::filesystem::path codex = folder("CODEX_HOME", ".codex");
+    const QList<StudioMcpTool> known{
+        {.name = QStringLiteral("Claude Code"),
+         .program = QStringLiteral("claude"),
+         .add =
+             {QStringLiteral("mcp"), QStringLiteral("add"), QStringLiteral("--scope"), QStringLiteral("user"), kServer,
+              QStringLiteral("--")},
+         .remove =
+             {QStringLiteral("mcp"), QStringLiteral("remove"), QStringLiteral("--scope"), QStringLiteral("user"),
+              kServer},
+         .settings = {(claude.empty() ? home : claude) / ".claude.json"}},
+        {.name = QStringLiteral("Codex"),
+         .program = QStringLiteral("codex"),
+         .add = {QStringLiteral("mcp"), QStringLiteral("add"), kServer, QStringLiteral("--")},
+         .remove = {QStringLiteral("mcp"), QStringLiteral("remove"), kServer},
+         .settings = {codex / "config.toml"}}};
     StudioMcpSetup setup;
     setup.path = (path + user).join(u':');
-    const QList<StudioMcpTool> known{
-        {QStringLiteral("Claude Code"),
-         QStringLiteral("claude"),
-         {QStringLiteral("mcp"), QStringLiteral("add"), QStringLiteral("--scope"), QStringLiteral("user"), kServer,
-          QStringLiteral("--")}},
-        {QStringLiteral("Codex"),
-         QStringLiteral("codex"),
-         {QStringLiteral("mcp"), QStringLiteral("add"), kServer, QStringLiteral("--")}},
-        {QStringLiteral("OpenCode"),
-         QStringLiteral("opencode"),
-         {QStringLiteral("mcp"), QStringLiteral("add"), kServer, QStringLiteral("--global"), QStringLiteral("--")}}};
     for (StudioMcpTool tool : known) {
         tool.program = find(tool.program, path + user);
         if (!tool.program.isEmpty()) setup.tools.append(tool);
@@ -79,6 +103,12 @@ StudioMcpSetup StudioMcpSetup::Find(const runtime::Environment& environment,
 StudioMcpController::StudioMcpController(StudioMcpSetup setup, QObject* parent)
     : QObject(parent), setup_(std::move(setup)) {}
 
+QStringList StudioMcpController::tools() const {
+    QStringList names;
+    for (const StudioMcpTool& tool : setup_.tools) names << tool.name;
+    return names;
+}
+
 // Written by hand: QJsonDocument sorts keys, which puts the arguments above the command.
 QString StudioMcpController::json() const {
     QStringList args;
@@ -95,22 +125,39 @@ QString StudioMcpController::json() const {
         .arg(Quoted(kServer), Quoted(setup_.command.value(0)), args.join(QStringLiteral(", ")));
 }
 
-QStringList StudioMcpController::tools() const {
-    QStringList names;
-    for (const StudioMcpTool& tool : setup_.tools) names << tool.name;
-    return names;
-}
-
-void StudioMcpController::dismiss() {
+void StudioMcpController::refresh() {
     added_.clear();
-    error_.clear();
+    for (const StudioMcpTool& tool : setup_.tools) {
+        if (Lists(tool)) added_ << tool.name;
+    }
     emit changed();
 }
 
 void StudioMcpController::add(const QString& name) {
-    const auto found = std::ranges::find(setup_.tools, name, &StudioMcpTool::name);
-    if (process_ != nullptr || found == setup_.tools.end()) return;
+    if (const StudioMcpTool* tool = Ready(name)) Run(*tool, tool->add + setup_.command);
+}
+
+void StudioMcpController::remove(const QString& name) {
+    if (const StudioMcpTool* tool = Ready(name)) Run(*tool, tool->remove);
+}
+
+void StudioMcpController::dismiss() {
+    touched_.clear();
     error_.clear();
+    emit changed();
+}
+
+// The tool to change now, or nothing while another change runs.
+const StudioMcpTool* StudioMcpController::Ready(const QString& name) {
+    const auto found = std::ranges::find(setup_.tools, name, &StudioMcpTool::name);
+    if (!busy_.isEmpty() || found == setup_.tools.end()) return nullptr;
+    error_.clear();
+    return &*found;
+}
+
+void StudioMcpController::Run(const StudioMcpTool& tool, const QStringList& arguments) {
+    const QString name = tool.name;
+    busy_ = name;
     process_ = new QProcess(this);
     QProcess* process = process_;
     QStringList environment;
@@ -131,17 +178,18 @@ void StudioMcpController::add(const QString& name) {
     connect(process, &QProcess::errorOccurred, this, [this, process, name](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart) Finish(name, process->errorString());
     });
-    QTimer::singleShot(kAddTimeoutMs, process, &QProcess::kill);
-    process->start(found->program, found->add + setup_.command);
+    QTimer::singleShot(kToolTimeoutMs, process, &QProcess::kill);
+    process->start(tool.program, arguments);
     emit changed();
 }
 
-void StudioMcpController::Finish(const QString& tool, const QString& error) {
+void StudioMcpController::Finish(const QString& name, const QString& error) {
     if (process_ != nullptr) process_->deleteLater();
     process_ = nullptr;
-    if (error.isEmpty() && !added_.contains(tool)) added_ << tool;
+    busy_.clear();
+    if (error.isEmpty() && !touched_.contains(name)) touched_ << name;
     error_ = error;
-    emit changed();
+    refresh();
 }
 
 }

@@ -67,5 +67,11 @@ TEST(LaunchFlagsTest, StudioRunsAtAFasterScreensRateUnlessTheUserPickedOne) {
     EXPECT_FALSE(With(nlohmann::json::object()).contains(kTarget));
 }
 
+TEST(LaunchFlagsTest, StudiosOwnLimitBeatsItsSavedCapAndTheScreen) {
+    constexpr const char* kTarget = "DFIntTaskSchedulerTargetFps";
+    EXPECT_EQ(nlohmann::json::parse(StudioLaunchFlags(144, 60, 30)).value(kTarget, ""), "30");
+    EXPECT_EQ(nlohmann::json::parse(StudioLaunchFlags(0, std::nullopt, 9999)).value(kTarget, ""), "9999");
+}
+
 }  // namespace
 }  // namespace nightcap::run

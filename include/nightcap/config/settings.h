@@ -250,6 +250,11 @@ struct VrSettings {
     bool spatial_toolbar = true;
 };
 
+// What only a Studio launch reads.
+struct StudioSettings {
+    FrameRateLimit frame_rate_limit;
+};
+
 // launch.wrapper is a command line; launch.environment holds NAME=value lines (runtime/launch_options.h).
 struct LaunchSettings {
     std::string wrapper;
@@ -274,6 +279,7 @@ struct Settings {
     NetworkSettings network;
     DiscordRpcSettings discord_rpc;
     VrSettings vr;
+    StudioSettings studio;
 };
 
 inline constexpr std::string_view kRobloxDiscordApplicationId = "363445589247131668";

@@ -170,6 +170,7 @@ Dotted names are nested keys. Defaults are what a missing key means.
 | `vr.world_scale` | `100` | `NIGHTCAP_VR_WORLD_SCALE` | percent, 25 to 400 |
 | `vr.srgb` | `auto` | `NIGHTCAP_VR_SRGB` | `auto`, `on` or `off`: sRGB eye images |
 | `vr.spatial_toolbar` | `true` | `NIGHTCAP_VR_SPATIAL_TOOLBAR` | Roblox's floating VR toolbar flags, unless `fflags.json` sets them |
+| `studio.frame_rate_limit` | unset | `NIGHTCAP_STUDIO_FRAME_RATE_LIMIT` | Studio's own cap: `display`, `unlimited` or a positive integer. Unset runs at the screen's rate when it is above 60, unless Studio's settings hold a cap |
 
 Text fields reject control bytes. `launch_after_update` under `updates` is
 accepted and ignored; `testing_latest_only` is ignored with a warning; any

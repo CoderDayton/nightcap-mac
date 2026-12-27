@@ -433,13 +433,12 @@ bool ShootLauncher(const QString& out, const QString& theme) {
                                 R"({"version_name":"0.751.0.7511598","client_version":"version-f8"})");
         backend.studio()->updates()->load();
         studio_shot("studio-ready");
-        if (QObject* sheet = window->findChild<QObject*>(QStringLiteral("studioMcpSheet"))) {
-            QMetaObject::invokeMethod(sheet, "open");
-            studio_shot("studio-ai-tools");
-            sheet->setProperty("unfolded", true);
-            studio_shot("studio-ai-tools-json");
-            QMetaObject::invokeMethod(sheet, "close");
-        }
+        test_support::WriteFile(root / "home" / ".claude.json", "{\"mcpServers\": {\"robloxstudio\": {}}}");
+        window->setProperty("view", QStringLiteral("aitools"));
+        studio_shot("studio-ai-tools");
+        QMetaObject::invokeMethod(window, "goTo", Q_ARG(int, PageIndex(backend, QStringLiteral("graphics"))));
+        studio_shot("studio-graphics");
+        window->setProperty("view", QStringLiteral("home"));
         // Set off by hand, so the shot shows the update before anything installs it.
         SettingItem* automatic = backend.config()->item(QStringLiteral("updates.automatic"));
         ok = automatic != nullptr && automatic->set(false) && ok;
