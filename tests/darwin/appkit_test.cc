@@ -225,34 +225,6 @@ TEST_F(DarwinAppKit, AWidgetLeavesNothingWhereItNoLongerIs) {
     EXPECT_EQ(pixel(105), kBlack);
 }
 
-TEST_F(DarwinAppKit, AMovedStudioWidgetLeavesTheRestOfTheWindowAlone) {
-    constexpr std::uint32_t kRed = 0xffff0000u, kMark = 0xff123456u;
-    const auto pixel = [this](int x, int y, std::uint32_t put = 0) {
-        call("_probe_pump");
-        EXPECT_EQ(call("_probe_focus_content"), 1);
-        const std::optional<ak::FocusTarget> target = ak::focus_target();
-        std::uint32_t found = 0;
-        if (target) {
-            std::uint32_t& at = target->pixels[y * target->width + x];
-            found = at;
-            if (put != 0) at = put;
-        }
-        call("_probe_widget_flush_end");
-        return found;
-    };
-    use_host_displays(true);
-    call("_probe_painter_add");
-    ASSERT_EQ(pixel(15, 280), kRed);
-    pixel(300, 50, kMark);
-    call("_probe_painter_move");
-    EXPECT_NE(pixel(15, 280), kRed);
-    EXPECT_EQ(pixel(105, 280), kRed);
-    EXPECT_EQ(pixel(300, 50), kMark);
-    call("_probe_painter_remove");
-    EXPECT_NE(pixel(105, 280), kRed);
-    use_host_displays(false);
-}
-
 TEST_F(DarwinAppKit, ContentViewFillsTheContentRect) {
     EXPECT_EQ(call("_probe_content_width"), 400);
     EXPECT_EQ(call("_probe_content_height"), 300);

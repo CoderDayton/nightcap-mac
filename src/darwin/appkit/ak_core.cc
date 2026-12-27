@@ -251,22 +251,23 @@ std::atomic<bool> g_views_changed{false};
 void views_changed() { g_views_changed.store(true, std::memory_order_relaxed); }
 void redraw_from_scratch(Id window);
 void mark_dirty(Id window);
-void mark_view_dirty(Id view);
-std::optional<Rect> drawn_place(Id view);
-void redraw_moved(Id view, const std::optional<Rect>& before);
+
+void mark_view_dirty(Id view) {
+    S(view).layer_dirty = true;
+    mark_dirty(S(view).window);
+}
 
 void view_set_frame(Id self, Sel, Rect frame) {
     State& s = S(self);
     const Size old = s.frame.size;
     const Point from = s.frame.origin;
-    const std::optional<Rect> before = drawn_place(self);
     s.frame = frame;
     s.bounds.size = frame.size;
     const bool resized = old.width != frame.size.width || old.height != frame.size.height;
     if (resized) resize_subviews(self, old);
     if (s.window != nullptr && s.window != self) {
         views_changed();
-        if (resized || from.x != frame.origin.x || from.y != frame.origin.y) redraw_moved(self, before);
+        if (resized || from.x != frame.origin.x || from.y != frame.origin.y) redraw_from_scratch(s.window);
         gl_view_changed(self);
         if (resized) mark_view_dirty(self);
         if (resized) msg<void>(self, "updateTrackingAreas");
@@ -490,9 +491,7 @@ struct Canvas {
     std::vector<std::uint32_t> pixels;  // Premultiplied ARGB.
     int width = 0, height = 0;
     double scale = 1;
-    graphics::Box redraw;                  // What the next pump draws again, in whole points from the top left.
-    std::optional<graphics::Box> drawing;  // The same, while the views draw it.
-    bool stale = false;                    // `redraw` holds drawing from views that have moved or gone.
+    bool stale = false;  // Holds drawing from views that have moved or gone.
     bool opaque = true;
     graphics::Damage damage;  // Since it was last shown.
     bool waiting = false;     // To be shown on the next pump.
@@ -501,16 +500,6 @@ struct Canvas {
     void damage_all() { damage.Add({0, 0, width, height}); }
 };
 std::map<Id, Canvas> g_canvases;
-
-graphics::Box around(const graphics::Box& a, const graphics::Box& b) {
-    return {std::min(a.x0, b.x0), std::min(a.y0, b.y0), std::max(a.x1, b.x1), std::max(a.y1, b.y1)};
-}
-graphics::Box points_box(const Rect& r) {
-    return {
-        static_cast<int>(std::floor(r.origin.x)), static_cast<int>(std::floor(r.origin.y)),
-        static_cast<int>(std::ceil(r.origin.x + r.size.width)),
-        static_cast<int>(std::ceil(r.origin.y + r.size.height))};
-}
 std::set<Id> g_dirty_windows;
 std::atomic<bool> g_any_dirty{false};
 struct Focus {
@@ -520,46 +509,10 @@ struct Focus {
 };
 std::vector<Focus> g_focus;
 
-constexpr graphics::Box kWhole{0, 0, 1 << 20, 1 << 20};
-
-void mark_dirty(Id window, const graphics::Box& part) {
+void mark_dirty(Id window) {
     if (window == nullptr) return;
-    if (const auto canvas = g_canvases.find(window); canvas != g_canvases.end() && !part.empty()) {
-        graphics::Box& redraw = canvas->second.redraw;
-        redraw = redraw.empty() ? part : around(redraw, part);
-    }
     g_dirty_windows.insert(window);
     g_any_dirty.store(true, std::memory_order_relaxed);
-}
-void mark_dirty(Id window) { mark_dirty(window, kWhole); }
-
-void mark_view_dirty(Id view) {
-    S(view).layer_dirty = true;
-    const bool layered = host_displays() && msg(view, "layer") != nullptr;
-    const std::optional<Rect> place = drawn_place(view);
-    mark_dirty(S(view).window, layered ? graphics::Box{} : place ? points_box(*place) : kWhole);
-}
-
-std::optional<Rect> drawn_place(Id view) {
-    Rect place;
-    if (!host_displays() || !g_canvases.contains(S(view).window) || !view_place(view, place)) return std::nullopt;
-    return place;
-}
-
-void redraw_moved(Id view, const std::optional<Rect>& before) {
-    Id window = S(view).window;
-    const std::optional<Rect> after = drawn_place(view);
-    if (!before || !after) return redraw_from_scratch(window);
-    const graphics::Box from = points_box(*before), to = points_box(*after);
-    graphics::Box part = around(from, to);
-    // Resized in place, only what it gave up or took is another view's. What it draws itself is marked apart.
-    if (from.x0 == to.x0 && from.y0 == to.y0 && (is_flipped(view) || from.y1 == to.y1)) {
-        if (from.y1 == to.y1) part.x0 = std::min(from.x1, to.x1);
-        if (from.x1 == to.x1) part.y0 = std::min(from.y1, to.y1);
-    }
-    if (part.empty()) return;
-    g_canvases.find(window)->second.stale = true;
-    mark_dirty(window, part);
 }
 
 void redraw_from_scratch(Id window) {
@@ -628,7 +581,6 @@ Canvas* canvas_for(Id window) {
         c.height = height;
         c.damage.Clear();
         c.damage_all();
-        c.redraw = kWhole;
     }
     c.scale = scale;
     return &c;
@@ -844,18 +796,16 @@ bool tree_draws(Id view) {
     return std::ranges::any_of(S(view).subviews, tree_draws);
 }
 // True if any view drew.
-bool draw_tree(Id view, const graphics::Box& part) {
+bool draw_tree(Id view) {
     if (view == nullptr || view_hidden(view)) return false;
     bool drew = false;
-    Rect place;
-    const bool clear = part != kWhole && view_place(view, place) && common(points_box(place), part).empty();
-    if (!clear && draws_itself(view)) {
+    if (draws_itself(view)) {
         push_focus(view);
         msg<void>(view, "drawRect:", S(view).bounds);
         pop_focus();
         drew = true;
     }
-    for (Id sub : std::vector<Id>(S(view).subviews)) drew = draw_tree(sub, part) || drew;
+    for (Id sub : std::vector<Id>(S(view).subviews)) drew = draw_tree(sub) || drew;
     return drew;
 }
 
@@ -889,15 +839,6 @@ Rect view_visible_rect(Id self, Sel) {
 void view_rects_being_drawn(Id self, Sel, const Rect** rects, std::int64_t* count) {
     static thread_local Rect drawn;
     drawn = view_visible_rect(self, nullptr);
-    const auto canvas = g_canvases.find(S(self).window);
-    Rect place;
-    if (canvas != g_canvases.end() && canvas->second.drawing.value_or(kWhole) != kWhole && view_place(self, place)) {
-        const graphics::Box& part = *canvas->second.drawing;
-        const double down = is_flipped(self) ? part.y0 - place.origin.y : place.origin.y + place.size.height - part.y1;
-        const Point corner = S(self).bounds.origin;
-        drawn = intersect(
-            drawn, rect_of(corner.x + part.x0 - place.origin.x, corner.y + down, part.x1 - part.x0, part.y1 - part.y0));
-    }
     if (rects != nullptr) *rects = &drawn;
     if (count != nullptr) *count = 1;
 }
@@ -1198,26 +1139,11 @@ void display_dirty_windows() {
         if (canvas == nullptr) continue;
         perf::TraceScope trace(perf::ActiveProfileTrace(), "draw window", "window");
         trace.Arg("window", S(window).backend_id);
-        const graphics::Box part = std::exchange(canvas->redraw, {});
-        if (part.empty()) continue;
         if (std::exchange(canvas->stale, false)) {
-            const auto pixel = [&](int points, int most) {
-                return static_cast<int>(std::clamp(std::round(points * canvas->scale), 0.0, double(most)));
-            };
-            const graphics::Box cleared{
-                pixel(part.x0, canvas->width), pixel(part.y0, canvas->height), pixel(part.x1, canvas->width),
-                pixel(part.y1, canvas->height)};
-            const std::uint32_t color = background(window, *canvas);
-            for (int y = cleared.y0; y < cleared.y1; ++y) {
-                std::fill_n(canvas->pixels.begin() + std::ptrdiff_t{y} * canvas->width + cleared.x0,
-                            std::max(cleared.x1 - cleared.x0, 0), color);
-            }
-            canvas->damage.Add(cleared);
+            std::ranges::fill(canvas->pixels, background(window, *canvas));
+            canvas->damage_all();
         }
-        canvas->drawing = part;
-        const bool drew = draw_tree(S(window).content_view, part);
-        if (const auto now = g_canvases.find(window); now != g_canvases.end()) now->second.drawing.reset();
-        if (drew || stale) present_canvas(window);
+        if (draw_tree(S(window).content_view) || stale) present_canvas(window);
     }
     std::vector<Id> waiting;
     for (const auto& [window, canvas] : g_canvases) {
