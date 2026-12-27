@@ -11,7 +11,9 @@
 #include <sys/ioctl.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
+#include <sys/xattr.h>
 #include <unistd.h>
 
 #include <cerrno>
@@ -91,6 +93,26 @@ TEST(DarwinRename, AFlagTheFilesystemLacksIsNotSupported) {
     const auto rename = host_function<int(int, const char*, int, const char*, std::uint32_t)>(lib, "_renameatx_np");
     EXPECT_EQ(rename(-2, outer.c_str(), -2, (outer / "inner").c_str(), 4), -1);
     EXPECT_EQ(*host_function<int*()>(lib, "___error")(), 45);
+}
+
+TEST(DarwinClone, AReadOnlyFileKeepsItsAttributesAndMode) {
+    const test_support::ScratchDir scratch;
+    const std::string source = scratch.path() / "source", copy = scratch.path() / "copy";
+    const int fd = open(source.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    ASSERT_GE(fd, 0);
+    const bool tagged = fsetxattr(fd, "user.tag", "a", 1, 0) == 0;
+    ASSERT_EQ(fchmod(fd, 0444), 0);
+    close(fd);
+    if (!tagged) GTEST_SKIP() << "no user attributes here";
+    const loader::HostLibrary lib = make_libsystem();
+    const auto clone = host_function<int(const char*, const char*, std::uint32_t)>(lib, "_clonefile");
+    ASSERT_EQ(clone(source.c_str(), copy.c_str(), 0), 0);
+    char tag = 0;
+    EXPECT_EQ(getxattr(copy.c_str(), "user.tag", &tag, 1), 1);
+    EXPECT_EQ(tag, 'a');
+    struct stat info{};
+    ASSERT_EQ(stat(copy.c_str(), &info), 0);
+    EXPECT_EQ(info.st_mode & 07777, 0444u);
 }
 
 // Studio counts itself offline unless an interface that is up has a link entry. Linux gives a tunnel's link no

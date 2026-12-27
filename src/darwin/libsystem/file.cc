@@ -648,7 +648,8 @@ int darwin_clonefile(const char* source, const char* dest, std::uint32_t flags) 
         }
         const int from = ::open(source, O_RDONLY | O_CLOEXEC);
         if (from < 0) return -1;
-        const int to = ::open(dest, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, info.st_mode & 07777);
+        // Linux sets attributes only on a file its owner can write; copy_stat sets the real mode last.
+        const int to = ::open(dest, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, (info.st_mode & 0777) | S_IWUSR);
         bool ok = to >= 0 && copy_contents(from, to) && copy_xattrs(from, to) && copy_stat(to, info);
         int error = errno;
         ::close(from);
