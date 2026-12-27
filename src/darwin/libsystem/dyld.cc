@@ -5,6 +5,7 @@
 
 #include <dlfcn.h>
 #include <sys/stat.h>
+#include <sys/uio.h>
 #include <unistd.h>
 
 #include <atomic>
@@ -14,6 +15,7 @@
 #include <cstring>
 #include <fstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "generated/abi.h"
@@ -83,9 +85,34 @@ std::intptr_t darwin_dyld_get_image_vmaddr_slide(std::uint32_t index) {
     return current == nullptr || index >= current->slides.size() ? 0 : current->slides[index];
 }
 
+std::string& helper_launcher() {
+    static auto* path = new std::string;
+    return *path;
+}
+
+// Fails instead of faulting where nothing is mapped.
+bool read_own_memory(std::uintptr_t from, void* to, std::size_t size) {
+    const iovec local{to, size};
+    const iovec remote{reinterpret_cast<void*>(from), size};
+    return ::process_vm_readv(::getpid(), &local, 1, &remote, 1, 0) == static_cast<ssize_t>(size);
+}
+
+// Studio has one function for its program's folder. Whoever called that function to find StudioMCP has the name as a
+// constant right after the call. `frame` is the frame of what the function called.
+bool wants_helper(const void* frame) {
+    std::uintptr_t folder_frame = 0;
+    std::uintptr_t caller[2] = {};
+    char code[32];
+    return read_own_memory(reinterpret_cast<std::uintptr_t>(frame), &folder_frame, sizeof folder_frame) &&
+           read_own_memory(folder_frame, caller, sizeof caller) && read_own_memory(caller[1], code, sizeof code) &&
+           std::string_view(code, sizeof code).find("StudioMC") != std::string_view::npos;
+}
+
 int darwin_NSGetExecutablePath(char* buffer, std::uint32_t* size) {
     if (size == nullptr) return -1;
-    const std::string path = executable_path();
+    const std::string& launcher = helper_launcher();
+    const std::string path =
+        !launcher.empty() && wants_helper(__builtin_frame_address(0)) ? launcher : executable_path();
     const auto needed = static_cast<std::uint32_t>(path.size() + 1);
     if (buffer == nullptr || *size < needed) {
         *size = needed;
@@ -167,6 +194,8 @@ bool darwin_dyld_find_unwind_sections(void* address, abi::dyld_unwind_sections* 
 void darwin_dyld_register_func_for_remove_image(void (*)(const void*, std::intptr_t)) {}
 
 }
+
+void set_helper_launcher(const std::filesystem::path& launcher) { helper_launcher() = launcher.string(); }
 
 std::string executable_path() {
     if (const Images* current = images(); current != nullptr && !current->paths.empty()) return current->paths.front();

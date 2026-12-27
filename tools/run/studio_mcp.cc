@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 #include "nightcap/darwin/foundation.h"
@@ -18,8 +19,25 @@
 #include "nightcap/darwin/systemconfiguration.h"
 #include "nightcap/darwin/usr_libs.h"
 #include "nightcap/loader/linker.h"
+#include "nightcap/runtime/text_file.h"
 
 namespace nightcap::run {
+namespace {
+
+constexpr std::string_view kLauncherStart = "#!/bin/sh\n# ";
+
+std::string shell_quoted(std::string_view word) {
+    std::string quoted = "'";
+    for (const char c : word) {
+        if (c == '\'')
+            quoted += "'\\''";
+        else
+            quoted += c;
+    }
+    return quoted + "'";
+}
+
+}  // namespace
 
 int RunStudioMcp(const std::filesystem::path& studio, const std::filesystem::path& system_root,
                  std::span<char* const> arguments) {
@@ -67,6 +85,29 @@ int RunStudioMcp(const std::filesystem::path& studio, const std::filesystem::pat
     char* apple[] = {path.data(), nullptr};
     using Main = int (*)(int, char**, char**, char**);
     return reinterpret_cast<Main>(*entry)(count, args.data(), environ, apple);
+}
+
+Result<void> WriteStudioMcpLauncher(const std::filesystem::path& file, const std::vector<std::string>& nightcap) {
+    if (file.string().find('\n') != std::string::npos) return fail("its path holds a line break");
+    std::string text = std::string(kLauncherStart) + file.string() + "\nexec";
+    for (const std::string& word : nightcap) text += " " + shell_quoted(word);
+    text += " --studio-mcp \"$@\"\n";
+    const runtime::TextRead current = runtime::ReadTextFile(file, true, 64 * 1024);
+    if (current && current.text == text && ::access(file.c_str(), X_OK) == 0) return {};
+    NIGHTCAP_TRY_VOID(runtime::EnsurePrivateDirectory(file.parent_path(), runtime::ExistingDirectory::kKeepMode));
+    NIGHTCAP_TRY_VOID(runtime::AtomicWritePrivate(file, text));
+    std::error_code error;
+    std::filesystem::permissions(file, std::filesystem::perms::owner_all, error);
+    if (error) return fail(error.message());
+    return {};
+}
+
+std::optional<std::filesystem::path> StudioMcpLauncherPath(const std::filesystem::path& file) {
+    const runtime::TextRead read = runtime::ReadTextFile(file, true, 64 * 1024);
+    if (!read || !read.text.starts_with(kLauncherStart)) return std::nullopt;
+    const std::size_t end = read.text.find('\n', kLauncherStart.size());
+    if (end == std::string::npos) return std::nullopt;
+    return read.text.substr(kLauncherStart.size(), end - kLauncherStart.size());
 }
 
 }  // namespace nightcap::run

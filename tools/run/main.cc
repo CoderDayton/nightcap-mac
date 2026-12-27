@@ -234,6 +234,23 @@ std::string self_program() {
                : std::filesystem::read_symlink("/proc/self/exe").string();
 }
 
+std::filesystem::path studio_mcp_launcher(const nightcap::runtime::Paths& paths) {
+    return paths.data_root() / "studio" / "StudioMCP";
+}
+
+void write_studio_mcp_launcher(const nightcap::runtime::Environment& environment,
+                               const nightcap::runtime::Paths& paths) {
+    std::vector<std::string> command{self_program()};
+    if (const auto flatpak = environment.Get("FLATPAK_ID"); flatpak && !flatpak->empty()) {
+        command = {"flatpak", "run", *flatpak};
+    } else if (const auto appimage = nightcap::desktop::running_appimage(environment); !appimage.empty()) {
+        command = {appimage.string()};
+    }
+    if (const auto written = nightcap::run::WriteStudioMcpLauncher(studio_mcp_launcher(paths), command); !written) {
+        std::fprintf(stderr, "nightcap: Studio's MCP launcher: %s\n", written.error().message.c_str());
+    }
+}
+
 std::vector<std::string> take_launch_links() {
     std::vector<std::string> links = std::exchange(g_unbrokered_links, {});
     if (const std::shared_ptr<nightcap::instance::Channel> channel = g_channel.lock()) {
@@ -1749,6 +1766,9 @@ int main(int argc, char** argv, char** envp) {
     if (!command.child && !studio) {
         if (const std::optional<int> status = run_launch_options(environment, paths, argc, argv)) return *status;
     }
+    if (studio && !command.child && command.mode == nightcap::runtime::CommandMode::kRun) {
+        write_studio_mcp_launcher(environment, paths);
+    }
     // A place is the last argument. Kept, a restart would hand it to the Studio that is closing.
     if (!command.place.empty()) g_this_launch.arguments.pop_back();
     // A restart drops the link; without --play the bare command would open the launcher.
@@ -1984,6 +2004,13 @@ int main(int argc, char** argv, char** envp) {
     }
 #endif
     if (session && !studio && !prepare_client_files(environment, paths, *session, bundle, headless)) return 1;
+    if (studio) {
+        const std::filesystem::path file = studio_mcp_launcher(paths);
+        if (const auto launcher = nightcap::run::StudioMcpLauncherPath(file)) {
+            nightcap::darwin::set_helper_launcher(*launcher);
+            nightcap::darwin::overlay_file(*launcher, file);
+        }
+    }
     if (session && studio) {
         const std::filesystem::path file = paths.state_root() / "studio" / "ClientAppSettings.json";
         const nightcap::runtime::TextRead saved_settings = nightcap::runtime::ReadTextFile(

@@ -48,6 +48,10 @@ void set_linker(loader::Linker* linker);
 void overlay_directory(const std::filesystem::path& guest_dir, const std::filesystem::path& host_dir);
 // Reads of `guest_file` come from `host_file`, whether the first exists or not.
 void overlay_file(const std::filesystem::path& guest_file, const std::filesystem::path& host_file);
+
+// Studio tells AI tools to run the StudioMCP beside it, which Linux can't. It names `launcher` instead, a file also
+// called StudioMCP. Set before Mach-O code runs.
+void set_helper_launcher(const std::filesystem::path& launcher);
 bool overlay_replaces(const std::filesystem::path& guest_file);
 
 // The folder Mach-O code gets as TMPDIR, which macOS always sets, and from NSTemporaryDirectory(). Without one, TMPDIR
