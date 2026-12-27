@@ -17,6 +17,8 @@ This file lists Nightcap Mac's releases.
   They're now in `~/.cache/nightcap/player`, and Clear Roblox cache clears them too.
 - **Less work for your graphics card:** the shaders that color each pixel now run about 50% faster, measured on an
   RTX 4090. You'll notice it most when your graphics card is what holds your frame rate back.
+- **No more crash report when you quit:** Roblox's own crash reporter crashed each time you closed the game, which some
+  desktops show as a crashed program. It now closes normally.
 
 ## 0.2.7 - 2026-12-24
 

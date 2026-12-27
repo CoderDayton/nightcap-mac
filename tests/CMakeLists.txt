@@ -352,6 +352,17 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     RESOURCE_LOCK nightcap_instance
     ENVIRONMENT "LD_PRELOAD=$<TARGET_FILE:locale_preload>;LC_ALL=C.UTF-8;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/run_locale;NIGHTCAP_CONFIG_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_locale/config;NIGHTCAP_STATE_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_locale/state;NIGHTCAP_CACHE_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_locale/cache")
   add_dependencies(darwin_test darwin_fixture_hello nightcap)
+  nightcap_macho_fixture(darwin_fixture_exit_handler
+    SOURCES darwin/fixtures/exit_handler.c
+    LINK "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/exit_handler")
+  add_test(NAME nightcap_runs_exit_handlers COMMAND nightcap --headless "${fixture_dir}/exit_handler")
+  set_tests_properties(nightcap_runs_exit_handlers PROPERTIES
+    PASS_REGULAR_EXPRESSION "clean-up ran"
+    FAIL_REGULAR_EXPRESSION "nightcap: signal"
+    RESOURCE_LOCK nightcap_instance
+    ENVIRONMENT "XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/run_exit/config;XDG_STATE_HOME=${CMAKE_CURRENT_BINARY_DIR}/run_exit/state;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/run_exit/data;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/run_exit/cache;NIGHTCAP_CONFIG_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_exit/config/nightcap;NIGHTCAP_STATE_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_exit/state/nightcap")
+  add_dependencies(darwin_test darwin_fixture_exit_handler)
   nightcap_macho_fixture(darwin_fixture_handshake_probe
     SOURCES darwin/fixtures/handshake_probe.c
     LINK "${libsystem_tbd}"
