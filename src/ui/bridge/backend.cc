@@ -167,7 +167,7 @@ Backend::Backend(BackendOptions options, QObject* parent)
       experiences_(new ExperiencesController(
           {options_.studio_preferences, options_.studio_path_prefixes, options_.home,
            options_.thumbnails.empty() ? options_.thumbnails : options_.thumbnails / "studio",
-           options_.config.config_file, options_.data_root / "studio" / "auth" / "roblox.cookie"},
+           options_.config.config_file, options_.data_root / "studio" / "auth" / "roblox.cookies.json"},
           studio_, options_.online, this)),
       search_(new SearchIndex(this, options_.appimage)),
       presence_(new PresencePreview(config_, this)),

@@ -53,7 +53,8 @@ public:
         std::filesystem::path home;
         std::filesystem::path thumbnails;
         std::filesystem::path config_file;
-        std::filesystem::path sign_in_file;
+        // Studio's saved cookies, which hold its sign-in.
+        std::filesystem::path cookie_jar;
     };
     // A read with Studio's sign-in; nullopt when nobody is signed in.
     using ReadSignedIn =

@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "../support/environment.h"
+#include "nightcap/auth/cookie_jar.h"
 
 namespace nightcap::run {
 namespace {
@@ -77,6 +78,22 @@ TEST_F(CookieStorageTest, KeepsCookiesForOtherSites) {
     const std::vector<HttpCookie> cookies{{"id", "1", "example.com", "/a", true, kLater}};
     write_cookies(jar_, credential_, cookies);
     EXPECT_EQ(load_cookies(jar_, credential_), cookies);
+}
+
+TEST_F(CookieStorageTest, TheLauncherReadsStudiosSignIn) {
+    // As Studio's key store saves them: named by the key's path, the user's number on the end.
+    const auto studio = [](const std::string& key, std::string value) {
+        return HttpCookie{
+            "/RobloxStudioAuth/" + key, std::move(value), "www.roblox.com", "/RobloxStudioAuth", false, kLater};
+    };
+    const auto none = auth::read_studio_sign_in(jar_);
+    ASSERT_TRUE(none.has_value());
+    EXPECT_FALSE(none->has_value());
+    write_cookies(jar_, credential_,
+                  {studio(".ROBLOSECURITY7", "_|other"), studio(".ROBLOSECURITY42", "_|mine"), studio("userid", "42")});
+    const auto found = auth::read_studio_sign_in(jar_);
+    ASSERT_TRUE(found.has_value());
+    EXPECT_EQ(*found, "_|mine");
 }
 
 std::vector<SignInChange>& seen_changes() {

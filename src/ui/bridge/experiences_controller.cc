@@ -20,11 +20,7 @@
 #include "nightcap/runtime/env.h"
 
 #ifdef NIGHTCAP_HAS_ONLINE_LOOKUPS
-#include <cstdlib>
-
 #include "nightcap/auth/cookie_jar.h"
-#include "nightcap/auth/credential.h"
-#include "nightcap/auth/keyring.h"
 #include "nightcap/auth/secure_string.h"
 #include "nightcap/network/http_client.h"
 #endif
@@ -74,13 +70,12 @@ QString Folder(const std::filesystem::path& file, const std::filesystem::path& h
 // The sign-in is read for each request and wiped after it; only Roblox's develop API gets it, and no redirect is
 // followed.
 ExperiencesController::ReadSignedIn MakeSignedInRead(const network::HttpOptions& options,
-                                                     std::filesystem::path sign_in_file) {
+                                                     std::filesystem::path cookie_jar) {
     auto http = std::make_shared<network::HttpClient>(options);
-    return [http, sign_in_file](const std::string& url,
-                                const std::atomic<bool>& cancel) -> Result<std::optional<std::string>> {
+    return [http, cookie_jar](const std::string& url,
+                              const std::atomic<bool>& cancel) -> Result<std::optional<std::string>> {
         if (!url.starts_with("https://develop.roblox.com/")) return fail("the sign-in goes only to develop.roblox.com");
-        auth::CredentialStore store({sign_in_file, auth::use_keyring(std::getenv("NIGHTCAP_KEYRING")), nullptr});
-        Result<std::optional<std::string>> stored = store.load();
+        Result<std::optional<std::string>> stored = auth::read_studio_sign_in(cookie_jar);
         if (!stored) return fail(stored.error().message);
         if (!stored->has_value()) return std::optional<std::string>();
         // An initializer list would copy the sign-in and leave that copy unwiped.
@@ -160,7 +155,7 @@ void ExperiencesController::refresh() {
                 network::HttpOptions options;
                 options.proxy = files.proxy;
                 fetch_ = MakeFetch(std::make_shared<network::HttpClient>(options));
-                read_ = MakeSignedInRead(options, places_.sign_in_file);
+                read_ = MakeSignedInRead(options, places_.cookie_jar);
             }
 #endif
             Show();

@@ -9,6 +9,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "nightcap/auth/private_file.h"
 #include "nightcap/auth/secure_string.h"
 
 namespace nightcap::auth {
@@ -206,6 +207,39 @@ void CookieJar::replace(std::vector<Cookie> cookies, std::int64_t now) {
             wipe(cookie.value);
         }
     }
+}
+
+Result<std::optional<std::string>> read_studio_sign_in(const std::filesystem::path& jar_file) {
+    constexpr std::string_view kUser = "/RobloxStudioAuth/userid";
+    constexpr std::string_view kSignIn = "/RobloxStudioAuth/.ROBLOSECURITY";
+    Result<PrivateRead> read = read_private_file(jar_file);
+    if (!read) return fail("Studio's cookies could not be read: " + read.error().message);
+    const CookieJar jar = CookieJar::parse(read->bytes);
+    wipe(read->bytes);
+
+    const auto on_roblox = [](const Cookie& cookie) {
+        std::string_view domain = cookie.domain;
+        if (domain.starts_with('.')) domain.remove_prefix(1);
+        return domain == "roblox.com" || domain.ends_with(".roblox.com");
+    };
+    std::string_view user;
+    for (const Cookie& cookie : jar.cookies()) {
+        if (cookie.name == kUser && on_roblox(cookie)) user = cookie.value;
+    }
+    const Cookie* only = nullptr;
+    std::size_t count = 0;
+    for (const Cookie& cookie : jar.cookies()) {
+        const std::string_view name = cookie.name;
+        // A ';' would end the value early in the request's Cookie header.
+        if (!on_roblox(cookie) || !name.starts_with(kSignIn) || cookie.value.empty() || cookie.value.contains(';'))
+            continue;
+        if (name.substr(kSignIn.size()) == user) return std::optional<std::string>(cookie.value);
+        only = &cookie;
+        ++count;
+    }
+    // With no match for the user, only a lone sign-in is unambiguous.
+    if (count == 1) return std::optional<std::string>(only->value);
+    return std::optional<std::string>();
 }
 
 }
