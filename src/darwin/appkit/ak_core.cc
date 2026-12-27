@@ -2149,6 +2149,17 @@ bool menu_is_open_over(Id window) {
     });
 }
 
+bool has_edges(Id window) {
+    constexpr std::uint64_t kResizable = 1U << 3;
+    return is_open(window) && S(window).popup_of != nullptr && is_floating_dock(S(window)) &&
+           (S(window).style_mask & kResizable) != 0;
+}
+
+void resize_popup(Id window, Rect frame) {
+    window_set_frame_display(window, nullptr, frame, 1);
+    tell_moved(window);
+}
+
 bool move_popup(Id window, Point origin) {
     if (!is_open(window) || S(window).popup_of == nullptr) return false;
     window_set_origin(window, nullptr, origin);

@@ -1100,6 +1100,12 @@ int probe_open_tool_panel(void) {
     [g_panel makeKeyAndOrderFront:nil];
     return (int)[g_panel windowNumber];
 }
+// Left, bottom, width and height.
+int probe_panel_frame(int side) {
+    const NSRect frame = [g_panel frame];
+    const double sides[] = {frame.origin.x, frame.origin.y, frame.size.width, frame.size.height};
+    return (int)sides[side];
+}
 int probe_hide_tool_panel(void) {
     [g_panel orderOut:nil];
     return 0;
@@ -1124,6 +1130,7 @@ int probe_open_floating_panel(void) {
     [g_panel setLevel:3];
     [g_panel setDelegate:[PopupWatcher new]];
     [g_panel setStyleMask:25 | (1 << 15)];
+    [g_panel setContentMinSize:(NSSize){90, 70}];
     [g_panel makeKeyWindow];
     [g_panel makeKeyAndOrderFront:nil];
     return (int)[g_panel windowNumber];

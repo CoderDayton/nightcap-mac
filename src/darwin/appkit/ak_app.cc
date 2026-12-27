@@ -358,6 +358,70 @@ bool follow_window_drag(std::int64_t type) {
     return false;
 }
 
+// The window system draws no edges on a floating panel, so they are ours, as they are the system's on a Mac.
+struct Edges {
+    int x = 0, y = 0;  // -1 left or bottom, 1 right or top, 0 neither
+    explicit operator bool() const { return x != 0 || y != 0; }
+};
+struct EdgeDrag {
+    Id window;
+    Edges edges;
+    Rect from;
+    Point pressed;
+};
+std::optional<EdgeDrag> g_edge_drag;
+bool g_on_edge = false;
+
+Edges edges_at(Id window, Point at) {
+    constexpr double kBand = 5, kCorner = 14;
+    if (!has_edges(window)) return {};
+    const Rect& frame = S(window).frame;
+    const double left = at.x - frame.origin.x, right = frame.size.width - left;
+    const double bottom = at.y - frame.origin.y, top = frame.size.height - bottom;
+    if (std::min({left, right, bottom, top}) < 0 || std::min({left, right, bottom, top}) > kBand) return {};
+    return {left <= kCorner ? -1 : right <= kCorner ? 1 : 0, bottom <= kCorner ? -1 : top <= kCorner ? 1 : 0};
+}
+
+Rect dragged_frame(const EdgeDrag& drag, Point at) {
+    const Slot least = slot(drag.window, "contentMinSize"), most = slot(drag.window, "contentMaxSize");
+    const auto side = [](double size, double low, double high) {
+        constexpr double kLeast = 40;
+        return std::max(high > 0 ? std::min(size, high) : size, std::max(low, kLeast));
+    };
+    Rect to = drag.from;
+    if (drag.edges.x != 0)
+        to.size.width = side(drag.from.size.width + drag.edges.x * (at.x - drag.pressed.x), least.v[0], most.v[0]);
+    if (drag.edges.y != 0)
+        to.size.height = side(drag.from.size.height + drag.edges.y * (at.y - drag.pressed.y), least.v[1], most.v[1]);
+    if (drag.edges.x < 0) to.origin.x -= to.size.width - drag.from.size.width;
+    if (drag.edges.y < 0) to.origin.y -= to.size.height - drag.from.size.height;
+    return to;
+}
+
+// Takes the presses and moves that belong to a panel's edges.
+bool follow_edges(Id window, std::int64_t type) {
+    if (!host_displays()) return false;
+    const Point at = mouse_location_class(nullptr, nullptr);
+    if (g_edge_drag) {
+        const EdgeDrag drag = *g_edge_drag;
+        if (type == kLeftDrag && has_edges(drag.window)) {
+            resize_popup(drag.window, dragged_frame(drag, at));
+            return true;
+        }
+        if (type == kLeftDrag || type == kLeftUp || type == kMoved) g_edge_drag.reset();
+        return type == kLeftUp;
+    }
+    if (type != kMoved && type != kLeftDown) return false;
+    const Edges edges = edges_at(window, at);
+    if (std::exchange(g_on_edge, static_cast<bool>(edges)) && !edges) g_cursor_view = nullptr;
+    if (!edges) return false;
+    if (type == kLeftDown) g_edge_drag = EdgeDrag{window, edges, S(window).frame, at};
+    constexpr int kLeftRight = 5, kUpDown = 6, kRising = 7, kFalling = 8;
+    const int shape = edges.y == 0 ? kLeftRight : edges.x == 0 ? kUpDown : edges.x == edges.y ? kRising : kFalling;
+    appkit_backend().set_cursor(shape, nullptr, 0, 0, 0, 0);
+    return true;
+}
+
 Point window_mouse_location(Id window, Sel) {
     const Point screen = mouse_location_class(nullptr, nullptr);
     const Rect& f = S(window).frame;
@@ -546,7 +610,7 @@ void convert_raw(const appkit::RawEvent& raw, Id app) {
         } else {
             g_pointer.x = x, g_pointer.y = y;
         }
-        if (follow_window_drag(type)) return;
+        if (follow_window_drag(type) || follow_edges(window, type)) return;
     }
     const bool motion = type == kMoved || type == kLeftDrag || type == kRightDrag || type == kOtherDrag;
     if (motion && window != nullptr && g_client_inside == false) {

@@ -1018,6 +1018,36 @@ TEST_F(DarwinAppKitPopups, FloatingPanelsArePartOfTheirWindow) {
     EXPECT_TRUE(spec->panel);
     EXPECT_EQ(spec->popup_of, window_);
 }
+TEST_F(DarwinAppKitPopups, FloatingPanelsResizeByTheirEdges) {
+    using enum appkit::EventKind;
+    const int panel = call("_probe_open_floating_panel");
+    const auto side = probe<int (*)(int)>(linker_, "_probe_panel_frame");
+    const auto frame = [&] { return std::array{side(0), side(1), side(2), side(3)}; };
+    const auto [left, bottom, width, height] = frame();
+    int x = 0, y = 0, across = 0, down = 0, owner_y = 0;
+    backend()->get_frame(window_, x, owner_y, across, down);
+    backend()->get_frame(panel, x, y, across, down);
+    const auto point = [&, screen = owner_y + y + down + bottom](appkit::EventKind kind, int at_x, int at_y) {
+        backend()->move_mouse(at_x, screen - at_y);
+        send(panel, kind);
+    };
+    point(kMouseMoved, left + width / 2, bottom + 1);
+    EXPECT_EQ(backend()->cursor_shape(), 6);
+    point(kMouseMoved, left + width - 2, bottom + 2);
+    EXPECT_EQ(backend()->cursor_shape(), 8);
+    point(kMouseDown, left + width - 2, bottom + 2);
+    point(kMouseDragged, left + width + 28, bottom - 18);
+    EXPECT_EQ(frame(), (std::array{left, bottom - 20, width + 30, height + 20}));
+    point(kMouseDragged, left - 200, bottom + 400);
+    EXPECT_EQ(side(0), left);
+    EXPECT_EQ(side(1) + side(3), bottom + height) << "the top edge stays";
+    EXPECT_EQ(side(2), 90);
+    EXPECT_EQ(side(3), 70);
+    point(kMouseUp, left, bottom);
+    const auto after = frame();
+    point(kMouseDragged, left + 300, bottom);
+    EXPECT_EQ(frame(), after);
+}
 TEST_F(DarwinAppKitPopups, AToolWindowTakesTextInputThroughTheWindowThatHasTheKeyboard) {
     const auto takes_text = probe<int (*)(int)>(linker_, "_probe_qt_input_takes_text");
     ASSERT_NE(takes_text, nullptr);

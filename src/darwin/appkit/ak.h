@@ -213,6 +213,9 @@ void follow_click(Id window);
 bool menu_is_open_over(Id window);
 // Moves an open popup to a frame origin and tells the client. False for any other window.
 bool move_popup(Id window, Point origin);
+// Whether the user can drag this popup's edges, and its new frame while they do.
+bool has_edges(Id window);
+void resize_popup(Id window, Rect frame);
 // -performWindowDragWithEvent:. Only popups move: the window system doesn't let an app place its other windows.
 void start_window_drag(Id window, Sel, Id event);
 const std::vector<Id>& open_windows();
