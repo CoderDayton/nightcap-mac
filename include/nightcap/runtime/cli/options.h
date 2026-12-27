@@ -7,7 +7,8 @@
 
 namespace nightcap::runtime {
 
-enum class CommandMode { kRun, kHelp, kVersion, kLauncher, kDesktopSetup };
+// kStudioMcp hands every argument after --studio-mcp to Studio's MCP program.
+enum class CommandMode { kRun, kHelp, kVersion, kLauncher, kDesktopSetup, kStudioMcp };
 enum class LauncherPage { kHome, kSettings };
 enum class WindowMode { kUnspecified, kHeadless, kWindowed };
 enum class VrChoice { kUnspecified, kOn, kOff };

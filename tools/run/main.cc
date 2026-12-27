@@ -84,6 +84,7 @@
 #include "nightcap/runtime/macho_program.h"
 #include "cookie_storage.h"
 #ifdef NIGHTCAP_HAS_VR
+#include "studio_mcp.h"
 #include "vr_flags.h"
 #endif
 #include "nightcap/runtime/roblox_theme.h"
@@ -1473,6 +1474,13 @@ std::filesystem::path installed_studio(const nightcap::runtime::Paths& paths) {
     }
     return executable;
 }
+
+std::filesystem::path installed_system_root() {
+    const char* root = std::getenv("NIGHTCAP_SYSTEM_ROOT");
+    if (root != nullptr && root[0] != '\0') return root;
+    const std::filesystem::path installed_root = nightcap::runtime::InstalledSystemRoot();
+    return installed_root.empty() ? std::filesystem::path(NIGHTCAP_DEFAULT_SYSTEM_ROOT) : installed_root;
+}
 #endif
 
 pid_t g_wrapper = -1;
@@ -1708,6 +1716,7 @@ int main(int argc, char** argv, char** envp) {
         return 0;
     case nightcap::runtime::CommandMode::kLauncher: return open_launcher(environment, paths, command.launcher_page);
     case nightcap::runtime::CommandMode::kDesktopSetup: return set_up_desktop(environment, paths, command);
+    case nightcap::runtime::CommandMode::kStudioMcp:
     case nightcap::runtime::CommandMode::kRun: break;
     }
     if (opens_launcher(command, environment, paths)) {
@@ -1744,6 +1753,17 @@ int main(int argc, char** argv, char** envp) {
     if (!command.place.empty()) g_this_launch.arguments.pop_back();
     // A restart drops the link; without --play the bare command would open the launcher.
     if (g_this_launch.arguments.size() == 1) g_this_launch.arguments.emplace_back("--play");
+    if (command.mode == nightcap::runtime::CommandMode::kStudioMcp) {
+#ifdef NIGHTCAP_HAS_UPDATER
+        const std::filesystem::path executable = installed_studio(paths);
+        if (executable.empty()) return 1;
+        return nightcap::run::RunStudioMcp(executable, installed_system_root(),
+                                           std::span(argv + 2, static_cast<std::size_t>(argc - 2)));
+#else
+        std::fputs("nightcap: --studio-mcp needs a build with the updater\n", stderr);
+        return 1;
+#endif
+    }
     nightcap::runtime::ScrubCommandLineLaunchArguments(command, argc, argv);
     std::string apply_error;
     if (!nightcap::runtime::ApplyCommandLineEnvironment(command, &apply_error)) {
@@ -1819,16 +1839,7 @@ int main(int argc, char** argv, char** envp) {
         if (executable.empty()) return 1;
         // The client calls into frameworks Nightcap has not finished.
         options.unbound_calls_return_zero = true;
-        if (!options.system_root) {
-            const char* root = std::getenv("NIGHTCAP_SYSTEM_ROOT");
-            if (root != nullptr && root[0] != '\0') {
-                options.system_root = root;
-            } else {
-                const std::filesystem::path installed_root = nightcap::runtime::InstalledSystemRoot();
-                options.system_root =
-                    installed_root.empty() ? std::filesystem::path(NIGHTCAP_DEFAULT_SYSTEM_ROOT) : installed_root;
-            }
-        }
+        if (!options.system_root) options.system_root = installed_system_root();
     }
 #endif
 

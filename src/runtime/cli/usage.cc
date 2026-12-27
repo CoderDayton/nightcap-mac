@@ -17,6 +17,7 @@ std::string CommandLineUsage() {
            "start:\n"
            "  --play                 update and start Roblox\n"
            "  --studio               start the installed Roblox Studio\n"
+           "  --studio-mcp           connect an AI tool to the open Studio; the tool starts this itself\n"
            "  --launch-uri <link>    open a roblox-player: or roblox: link in Roblox\n\n"
            "launcher:\n"
            "  --launcher             open the launcher on Home\n"

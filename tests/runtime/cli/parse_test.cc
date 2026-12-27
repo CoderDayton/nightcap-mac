@@ -81,6 +81,15 @@ TEST(CommandLineTest, OnlyAPlainStartOpensTheLauncher) {
     }
 }
 
+TEST(CommandLineTest, StudiosMcpProgramGetsItsOwnArguments) {
+    EXPECT_EQ(Parse({"--studio-mcp"}).options.mode, CommandMode::kStudioMcp);
+    const CommandLineParseResult own = Parse({"--studio-mcp", "--help", "--anything"});
+    ASSERT_TRUE(own) << own.error;
+    EXPECT_EQ(own.options.mode, CommandMode::kStudioMcp);
+    EXPECT_FALSE(StartsInLauncher(own.options));
+    EXPECT_FALSE(Parse({"--studio", "--studio-mcp"}));
+}
+
 TEST(CommandLineTest, StudioStartsTheInstalledStudioAlone) {
     const CommandLineParseResult studio = Parse({"--studio"});
     ASSERT_TRUE(studio) << studio.error;

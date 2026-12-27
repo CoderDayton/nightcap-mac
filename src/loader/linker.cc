@@ -240,6 +240,8 @@ struct Linker::State {
     Result<std::uint64_t> resolve_bind(const LoadedImage& image, const macho::Bind& bind);
     Result<void> coalesce_weak_definitions(std::size_t first);
     Result<void> run_initializers_of(LoadedImage& image);
+    // A program without C++ unwinds through libSystem alone, so nothing it links brings the unwinder in.
+    Result<void> load_unwinder_for(LoadedImage& main);
     Result<void> link_staged(std::size_t first);
     // Where the import reports stood before this load; a failed load drops what it added.
     std::size_t unbound_mark = 0;
@@ -692,6 +694,7 @@ Result<void> Linker::load_executable(const fs::path& path) {
         if (main->image.file_type != macho::FileType::kExecute) {
             return fail(canonical.string() + ": not an executable");
         }
+        NIGHTCAP_TRY_VOID(s.load_unwinder_for(*main));
         return s.link_staged(0);
     }();
     if (!linked) {
@@ -700,6 +703,16 @@ Result<void> Linker::load_executable(const fs::path& path) {
     }
     s.publish();
     s.loaded = true;
+    return {};
+}
+
+Result<void> Linker::State::load_unwinder_for(LoadedImage& main) {
+    if (std::ranges::contains(main.image.dylibs, kUnwinder, &macho::DylibReference::path)) return {};
+    NIGHTCAP_TRY(symbols, macho::read_symbols(main.image));
+    const auto unwinds = [](const macho::Symbol& s) { return s.is_undefined() && is_unwinder_symbol(s.name); };
+    if (std::ranges::none_of(symbols, unwinds)) return {};
+    const detail::PathRoots roots{executable_dir, main.path.parent_path(), options.system_root};
+    NIGHTCAP_TRY_VOID(load_from_candidates(main, kUnwinder, roots, {}));
     return {};
 }
 

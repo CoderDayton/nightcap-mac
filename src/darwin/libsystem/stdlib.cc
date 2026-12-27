@@ -72,6 +72,11 @@ std::size_t malloc_good_size(std::size_t size) { return size <= 16 ? 16 : (size 
 
 char*** ns_get_environ() { return &environ; }
 
+int g_argument_count = 0;
+char** g_arguments = nullptr;
+int* ns_get_argc() { return &g_argument_count; }
+char*** ns_get_argv() { return &g_arguments; }
+
 std::string g_temporary_directory;
 
 char* client_getenv(const char* name) {
@@ -97,6 +102,8 @@ void observe_exit(int status) {
 
 }  // namespace
 
+void set_program_arguments(int count, char** arguments) { g_argument_count = count, g_arguments = arguments; }
+
 void set_exit_observer(ExitObserver observer) { g_exit_observer = observer; }
 
 void set_temporary_directory(const std::filesystem::path& directory) {
@@ -118,6 +125,8 @@ void register_stdlib(loader::HostLibrary& library) {
 
     define(library, "_environ", &environ);
     define(library, "__NSGetEnviron", &ns_get_environ);
+    define(library, "__NSGetArgc", &ns_get_argc);
+    define(library, "__NSGetArgv", &ns_get_argv);
     define(library, "_getenv", &client_getenv);
 
     define(library, "___cxa_atexit", &::__cxa_atexit);

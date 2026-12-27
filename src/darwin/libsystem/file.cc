@@ -36,6 +36,7 @@
 #include "errno.h"
 #include "file_overlay.h"
 #include "generated/abi.h"
+#include "kqueue.h"
 #include "open_flags.h"
 #include "generated/translate.h"
 #include "registry.h"
@@ -152,7 +153,9 @@ int darwin_fcntl(int fd, int command, long argument) {
     default: {
         const int host = generated::fcntl_to_host(command, -1);
         if (host < 0) return darwin_error(abi::DARWIN_EINVAL);
-        return host_call([&] { return ::fcntl(fd, host, int_argument); });
+        const int result = host_call([&] { return ::fcntl(fd, host, int_argument); });
+        if (host == F_DUPFD || host == F_DUPFD_CLOEXEC) share_kqueue(fd, result);
+        return result;
     }
     }
 }

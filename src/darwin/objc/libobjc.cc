@@ -274,6 +274,7 @@ Sel sel_register_name(const char* name) { return sel_register(name); }
 const char* sel_get_name(Sel sel) { return sel; }
 Class object_get_class(Id object) { return object == nullptr ? nullptr : class_of(object); }
 const char* class_get_name(Class cls) { return cls == nullptr ? "nil" : class_name_of(cls); }
+signed char class_is_meta_class(Class cls) { return cls != nullptr && class_is_meta(cls) ? 1 : 0; }
 Class class_get_superclass(Class cls) { return cls == nullptr ? nullptr : cls->superclass; }
 // objc4 refuses a nil class or ivar in these.
 Id class_create_instance(Class cls, std::size_t extra) {
@@ -372,6 +373,7 @@ loader::HostLibrary make_libobjc() {
     define(library, "_sel_getName", &sel_get_name);
     define(library, "_object_getClass", &object_get_class);
     define(library, "_class_getName", &class_get_name);
+    define(library, "_class_isMetaClass", &class_is_meta_class);
     define(library, "_class_getSuperclass", &class_get_superclass);
     define(library, "_class_createInstance", &class_create_instance);
     define(library, "_objc_allocateClassPair", &objc_allocate_class_pair);

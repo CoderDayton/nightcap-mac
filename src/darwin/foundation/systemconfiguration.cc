@@ -163,6 +163,7 @@ bool reachability_set_queue(Id ref, Id queue) {
 struct StoreState {};
 
 Id store_create(void*, Id, void*, const Context*) { return make_ref(g_store, new StoreState); }
+Id store_create_with_options(void*, Id, Id, void*, const Context*) { return make_ref(g_store, new StoreState); }
 
 // "Create": the caller owns the key and releases it, so it must not also sit in a pool.
 Id store_key(void*, Id domain, Id entity) {
@@ -213,6 +214,7 @@ loader::HostLibrary make_systemconfiguration() {
     define(library, "_SCNetworkReachabilityScheduleWithRunLoop", &reachability_schedule);
     define(library, "_SCNetworkReachabilityUnscheduleFromRunLoop", &reachability_unschedule);
     define(library, "_SCDynamicStoreCreate", &store_create);
+    define(library, "_SCDynamicStoreCreateWithOptions", &store_create_with_options);
     define(library, "_SCDynamicStoreKeyCreateNetworkGlobalEntity", &store_key);
     define(library, "_SCDynamicStoreCopyValue", &store_copy_value);
     define(library, "_SCDynamicStoreCopyProxies", &store_copy_proxies);
@@ -224,6 +226,7 @@ loader::HostLibrary make_systemconfiguration() {
     static std::deque<Id> constants;
     for (const auto& [symbol, text] : std::initializer_list<std::pair<const char*, const char*>>{
              {"_kSCDynamicStoreDomainState", "State:"},
+             {"_kSCDynamicStoreUseSessionKeys", "UseSessionKeys"},
              {"_kSCDynamicStorePropNetPrimaryInterface", "PrimaryInterface"},
              {"_kSCEntNetIPv4", "IPv4"},
              {"_kSCEntNetInterface", "Interface"},

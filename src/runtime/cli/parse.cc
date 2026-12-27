@@ -46,6 +46,12 @@ CommandLineParseResult ParseCommandLine(int argc, const char* const argv[]) {
         return true;
     };
 
+    if (argc > 1 && argv != nullptr && argv[1] != nullptr && std::string_view(argv[1]) == "--studio-mcp") {
+        options.mode = CommandMode::kStudioMcp;
+        options.studio = true;
+        return result;
+    }
+
     int index = 1;
     for (; index < argc; ++index) {
         if (argv == nullptr || argv[index] == nullptr) return fail("invalid null command-line argument");

@@ -35,6 +35,9 @@ void attach_thread();
 // Mach-O code runs.
 void set_loaded_images(std::span<const loader::ImageInfo> images);
 
+// What _NSGetArgc and _NSGetArgv return. `arguments` must outlive Mach-O code.
+void set_program_arguments(int count, char** arguments);
+
 // Lets dlopen, dlsym and dladdr search what the linker loaded, and dlopen load
 // more. The Linker must outlive Mach-O code; pass nullptr to detach.
 void set_linker(loader::Linker* linker);

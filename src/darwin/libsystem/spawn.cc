@@ -47,6 +47,7 @@ struct Attributes {
     std::int16_t flags = 0;
     std::uint32_t sigdefault = 0;
     std::uint32_t sigmask = 0;
+    int group = 0;
 };
 
 constexpr int kSupportedFlags = abi::DARWIN_POSIX_SPAWN_RESETIDS | abi::DARWIN_POSIX_SPAWN_SETPGROUP |
@@ -98,6 +99,12 @@ int attr_setsigdefault(Attributes** attr, const std::uint32_t* set) {
 int attr_setsigmask(Attributes** attr, const std::uint32_t* set) {
     if (attr == nullptr || *attr == nullptr || set == nullptr) return abi::DARWIN_EINVAL;
     (*attr)->sigmask = *set;
+    return 0;
+}
+
+int attr_setpgroup(Attributes** attr, int group) {
+    if (attr == nullptr || *attr == nullptr) return abi::DARWIN_EINVAL;
+    (*attr)->group = group;
     return 0;
 }
 
@@ -181,6 +188,7 @@ public:
             const sigset_t set = host_sigset(attr.sigmask);
             if (const int error = posix_spawnattr_setsigmask(&attr_, &set)) return error;
         }
+        if (const int error = posix_spawnattr_setpgroup(&attr_, attr.group)) return error;
         if (const int error = posix_spawnattr_setflags(&attr_, flags)) return error;
 
         std::set<int> kept;
@@ -365,6 +373,7 @@ void register_spawn(loader::HostLibrary& library) {
     define(library, "_posix_spawnattr_setflags", &attr_setflags);
     define(library, "_posix_spawnattr_setsigdefault", &attr_setsigdefault);
     define(library, "_posix_spawnattr_setsigmask", &attr_setsigmask);
+    define(library, "_posix_spawnattr_setpgroup", &attr_setpgroup);
     define(library, "_posix_spawn_file_actions_init", &actions_init);
     define(library, "_posix_spawn_file_actions_destroy", &actions_destroy);
     define(library, "_posix_spawn_file_actions_addclose", &actions_addclose);

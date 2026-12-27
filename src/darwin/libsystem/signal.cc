@@ -752,7 +752,48 @@ void chain_host_handler(int host_signal) {
     }
 }
 
+namespace {
+
+int darwin_sigemptyset(std::uint32_t* set) {
+    *set = 0;
+    return 0;
+}
+
+int darwin_sigaddset(std::uint32_t* set, int signal) {
+    if (signal < 1 || signal >= abi::DARWIN_NSIG) return darwin_error(abi::DARWIN_EINVAL);
+    *set |= 1U << (signal - 1);
+    return 0;
+}
+
+struct DarwinStack {
+    void* base;
+    std::size_t size;
+    std::int32_t flags;
+};
+
+// SS_ONSTACK is 1 on both; SS_DISABLE is 4 on Darwin and 2 here.
+int darwin_sigaltstack(const DarwinStack* next, DarwinStack* previous) {
+    constexpr std::int32_t kDisable = 4;
+    stack_t wanted{}, before{};
+    if (next != nullptr) {
+        wanted.ss_sp = next->base, wanted.ss_size = next->size;
+        wanted.ss_flags = (next->flags & kDisable) != 0 ? SS_DISABLE : 0;
+    }
+    const int result = host_call([&] { return ::sigaltstack(next != nullptr ? &wanted : nullptr, &before); });
+    if (result == 0 && previous != nullptr) {
+        const std::int32_t flags =
+            (before.ss_flags & SS_ONSTACK) | ((before.ss_flags & SS_DISABLE) != 0 ? kDisable : 0);
+        *previous = {before.ss_sp, before.ss_size, flags};
+    }
+    return result;
+}
+
+}  // namespace
+
 void register_signal(loader::HostLibrary& library) {
+    define(library, "_sigemptyset", &darwin_sigemptyset);
+    define(library, "_sigaddset", &darwin_sigaddset);
+    define(library, "_sigaltstack", &darwin_sigaltstack);
     define(library, "_sigaction", &darwin_sigaction);
     define(library, "_waitid", &darwin_waitid);
     define(library, "_signal", &darwin_signal);

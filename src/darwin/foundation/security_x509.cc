@@ -35,6 +35,7 @@ constexpr std::uint32_t kResultInvalid = 0;
 constexpr std::uint32_t kResultUnspecified = 4;
 constexpr std::uint32_t kResultRecoverable = 5;
 constexpr std::uint32_t kDomainSystem = 2;
+constexpr std::int32_t kUnimplemented = -4;
 
 struct CertState {
     X509* x509 = nullptr;
@@ -287,6 +288,21 @@ Id policy_copy_properties(Id policy) {
     return new_dictionary_from({{g_policy_oid, g_policy_ssl}});
 }
 
+// StudioMCP checks its own HTTPS connections with these. Its link to Studio is plain local traffic, so they refuse:
+// no certificate passes.
+Id policy_create_ssl(unsigned char, Id) { return new_dictionary_from({{g_policy_oid, g_policy_ssl}}); }
+std::int32_t trust_create_with_certificates(Id, Id, Id* trust) {
+    if (trust != nullptr) *trust = nullptr;
+    return kUnimplemented;
+}
+unsigned char trust_evaluate_with_error(Id, Id* error) {
+    if (error != nullptr) *error = nullptr;
+    return 0;
+}
+std::int32_t trust_set_refused(Id, Id) { return kUnimplemented; }
+Id certificate_copy_subject_summary(Id) { return nullptr; }
+Id copy_error_message(std::int32_t status, void*) { return new_string_utf8("OSStatus " + std::to_string(status)); }
+
 std::int32_t pkcs12_import(Id data, Id options, Id* items) {
     if (!is_kind(data, g_classes.data) || items == nullptr) return kParam;
     std::string passphrase;
@@ -431,6 +447,13 @@ void register_security_x509(loader::HostLibrary& library) {
     define(library, "_SecTrustSettingsCopyTrustSettings", &trust_settings_copy_trust_settings);
     define(library, "_SecPolicyCopyProperties", &policy_copy_properties);
     define(library, "_SecPKCS12Import", &pkcs12_import);
+    define(library, "_SecPolicyCreateSSL", &policy_create_ssl);
+    define(library, "_SecTrustCreateWithCertificates", &trust_create_with_certificates);
+    define(library, "_SecTrustEvaluateWithError", &trust_evaluate_with_error);
+    define(library, "_SecTrustSetOCSPResponse", &trust_set_refused);
+    define(library, "_SecTrustSetVerifyDate", &trust_set_refused);
+    define(library, "_SecCertificateCopySubjectSummary", &certificate_copy_subject_summary);
+    define(library, "_SecCopyErrorMessageString", &copy_error_message);
     define(library, "_SecRandomCopyBytes", &random_copy_bytes);
 }
 

@@ -37,6 +37,8 @@ int connectx(int, const struct sa_endpoints*, unsigned, unsigned, const struct i
 
 int probe_errno(void) { return *__error(); }
 int probe_close(int fd) { return close(fd); }
+extern int fcntl(int fd, int command, ...);
+int probe_copy_fd(int fd) { return fcntl(fd, 67 /* F_DUPFD_CLOEXEC */, 3); }
 int probe_kqueue(void) { return kqueue(); }
 int probe_kevent(int kq, const struct kevent* changes, int nchanges, struct kevent* events, int nevents,
                  const struct timespec* timeout) {

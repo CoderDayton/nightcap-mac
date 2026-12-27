@@ -1,12 +1,13 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// CommonCrypto's one-shot CCCrypt on OpenSSL. Ciphers come from a private
+// CommonCrypto's random bytes, and its one-shot CCCrypt on OpenSSL. Ciphers come from a private
 // library context, so loading the legacy provider (DES, CAST, RC2, RC4,
 // Blowfish) doesn't change what the rest of the process negotiates.
 
 #include <openssl/evp.h>
 #include <openssl/provider.h>
+#include <openssl/rand.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -143,6 +144,14 @@ std::int32_t cc_crypt(std::uint32_t op, std::uint32_t algorithm, std::uint32_t o
 
 }
 
-void register_common_crypto(loader::HostLibrary& library) { define(library, "_CCCrypt", &cc_crypt); }
+static std::int32_t random_generate_bytes(void* bytes, std::size_t count) {
+    constexpr std::int32_t kCCRNGFailure = -4307;
+    return RAND_bytes_ex(nullptr, static_cast<unsigned char*>(bytes), count, 0) == 1 ? kCCSuccess : kCCRNGFailure;
+}
+
+void register_common_crypto(loader::HostLibrary& library) {
+    define(library, "_CCCrypt", &cc_crypt);
+    define(library, "_CCRandomGenerateBytes", &random_generate_bytes);
+}
 
 }

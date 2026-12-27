@@ -284,6 +284,28 @@ TEST_F(DarwinEvent, CloseDropsKnotes) {
     EXPECT_EQ(error(), abi::DARWIN_EBADF);
 }
 
+TEST_F(DarwinEvent, ACopyOfAKqueueIsTheSameKqueue) {
+    int fds[2];
+    ASSERT_EQ(::pipe2(fds, O_CLOEXEC | O_NONBLOCK), 0);
+    const int first = kqueue();
+    const int copy = fn<int (*)(int)>("_probe_copy_fd")(first);
+    ASSERT_GE(copy, 0);
+    const Kevent add = change(static_cast<std::uint64_t>(fds[0]), abi::DARWIN_EVFILT_READ, abi::DARWIN_EV_ADD);
+    ASSERT_EQ(kevent(copy, &add, 1, nullptr, 0, &kZero), 0);
+    ASSERT_EQ(::write(fds[1], "z", 1), 1);
+    Kevent out[2]{};
+    EXPECT_EQ(kevent(first, nullptr, 0, out, 2, &kZero), 1);
+
+    ASSERT_EQ(darwin_close(first), 0);
+    EXPECT_EQ(kevent(copy, nullptr, 0, out, 2, &kZero), 1) << "it outlives the descriptor it was made with";
+    const int still_open = ::dup(fds[0]);
+    EXPECT_EQ(darwin_close(fds[0]), 0);
+    EXPECT_EQ(kevent(copy, nullptr, 0, out, 2, &kZero), 0) << "and still hears of closed descriptors";
+    EXPECT_EQ(darwin_close(copy), 0);
+    ::close(still_open);
+    ::close(fds[1]);
+}
+
 // A closed kqueue's descriptor number is reused by the next kqueue.
 TEST_F(DarwinEvent, CloseFindsKnotesOfAReusedKqueueNumber) {
     int fds[2];

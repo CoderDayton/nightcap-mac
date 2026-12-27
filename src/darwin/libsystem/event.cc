@@ -51,6 +51,7 @@
 #include "errno.h"
 #include "generated/abi.h"
 #include "generated/translate.h"
+#include "kqueue.h"
 #include "mach/ipc_watch.h"
 #include "nightcap/darwin/libsystem.h"
 #include "nightcap/graphics/pacing.h"
@@ -156,8 +157,6 @@ public:
     }
     Kqueue(const Kqueue&) = delete;
     Kqueue& operator=(const Kqueue&) = delete;
-
-    int epoll() const { return epoll_; }
 
     int apply(const Kevent& change) {
         Knote* k = find(change.ident, change.filter);
@@ -268,6 +267,17 @@ public:
             if (watches_fd(knote->filter)) note_watch(static_cast<int>(knote->ident), epoll_, -1);
         }
         closed_ = true;
+    }
+
+    // The descriptor it went by is closing, and `fd` is a copy of it.
+    void move_to(int fd) {
+        if (closed_) return;
+        for (const auto& [key, knote] : knotes_) {
+            if (!watches_fd(knote->filter)) continue;
+            note_watch(static_cast<int>(knote->ident), epoll_, -1);
+            note_watch(static_cast<int>(knote->ident), fd, 1);
+        }
+        epoll_ = fd;
     }
 
     void forget_fd(int fd) {
@@ -840,7 +850,7 @@ timespec monotonic_now() {
 
 std::int64_t nanoseconds(const timespec& t) { return t.tv_sec * 1'000'000'000 + t.tv_nsec; }
 
-int wait_events(Kqueue& queue, Kevent* out, int capacity, const timespec* timeout) {
+int wait_events(Kqueue& queue, int epoll, Kevent* out, int capacity, const timespec* timeout) {
     const std::int64_t deadline = timeout != nullptr ? nanoseconds(monotonic_now()) + nanoseconds(*timeout) : 0;
     if (timeout != nullptr && timeout->tv_sec == 0 && timeout->tv_nsec == 0) ipc::link::catch_up();
     epoll_event events[64];
@@ -868,7 +878,7 @@ int wait_events(Kqueue& queue, Kevent* out, int capacity, const timespec* timeou
         // Every ready entry, not just capacity: the queue's own wake token would
         // otherwise take a one-event caller's slot. The surplus stays queued.
         const std::uint64_t start = graphics::pacing::Now();
-        const int got = ::epoll_pwait2(queue.epoll(), events, 64, wait_for, nullptr);
+        const int got = ::epoll_pwait2(epoll, events, 64, wait_for, nullptr);
         const std::uint64_t end = graphics::pacing::Now();
         graphics::pacing::Record(graphics::pacing::Wait::kKevent, start, end);
         if (got == 0 && wait_for != nullptr && graphics::pacing::ToNs(wait) > 0) {
@@ -917,7 +927,7 @@ int darwin_kevent(int kq, const Kevent* changes, int nchanges, Kevent* events, i
         if (queue->take_wake()) queue->wake();
     }
     if (n > 0 || nevents == 0) return n;
-    return wait_events(*queue, events, nevents, timeout);
+    return wait_events(*queue, kq, events, nevents, timeout);
 }
 
 // Runs before the host close, while fd still names the file.
@@ -925,6 +935,7 @@ void forget_descriptor(int fd) {
     Registry& r = registry();
     if (r.count.load(std::memory_order_acquire) == 0) return;
     std::shared_ptr<Kqueue> closing;
+    int copy = -1;
     std::vector<std::shared_ptr<Kqueue>> queues;
     const std::vector<int> watched_by = watching(fd);
     {
@@ -933,6 +944,9 @@ void forget_descriptor(int fd) {
             closing = std::move(it->second);
             r.queues.erase(it);
             r.count.store(r.queues.size(), std::memory_order_release);
+            for (const auto& [other, queue] : r.queues) {
+                if (queue == closing) copy = other;
+            }
         }
         for (const int kq : watched_by) {
             if (const auto it = r.queues.find(kq); it != r.queues.end()) queues.push_back(it->second);
@@ -940,7 +954,11 @@ void forget_descriptor(int fd) {
     }
     if (closing) {
         std::lock_guard lock(closing->mutex);
-        closing->drop_watches();
+        if (copy >= 0) {
+            closing->move_to(copy);
+        } else {
+            closing->drop_watches();
+        }
     }
     for (const auto& queue : queues) {
         std::lock_guard lock(queue->mutex);
@@ -954,6 +972,18 @@ int darwin_close(int fd) {
 }
 
 }  // namespace
+
+void share_kqueue(int fd, int copy) {
+    Registry& r = registry();
+    if (copy < 0 || r.count.load(std::memory_order_acquire) == 0) return;
+    std::lock_guard lock(r.mutex);
+    const auto it = r.queues.find(fd);
+    if (it == r.queues.end()) return;
+    const std::shared_ptr<Kqueue> queue = it->second;
+    r.queues.insert_or_assign(copy, queue);
+    r.count.store(r.queues.size(), std::memory_order_release);
+}
+
 }  // namespace nightcap::darwin
 
 namespace nightcap::darwin {

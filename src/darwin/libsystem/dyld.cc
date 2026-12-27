@@ -29,6 +29,7 @@ namespace {
 struct Images {
     std::vector<std::string> paths;
     std::vector<std::uintptr_t> headers;
+    std::vector<std::intptr_t> slides;
 };
 
 // Never freed: callers keep the name pointers _dyld_get_image_name returns.
@@ -77,6 +78,11 @@ const void* darwin_dyld_get_image_header(std::uint32_t index) {
 }
 
 // Fails with the size it needs when the buffer is short.
+std::intptr_t darwin_dyld_get_image_vmaddr_slide(std::uint32_t index) {
+    const Images* current = images();
+    return current == nullptr || index >= current->slides.size() ? 0 : current->slides[index];
+}
+
 int darwin_NSGetExecutablePath(char* buffer, std::uint32_t* size) {
     if (size == nullptr) return -1;
     const std::string path = executable_path();
@@ -174,6 +180,7 @@ void set_loaded_images(std::span<const loader::ImageInfo> list) {
     for (const loader::ImageInfo& image : list) {
         next->paths.push_back(image.path);
         next->headers.push_back(image.header_address);
+        next->slides.push_back(static_cast<std::intptr_t>(image.slide));
     }
     g_images.store(next, std::memory_order_release);
 
@@ -209,6 +216,7 @@ void register_dyld(loader::HostLibrary& library) {
     define(library, "__dyld_image_count", &darwin_dyld_image_count);
     define(library, "__dyld_get_image_name", &darwin_dyld_get_image_name);
     define(library, "__dyld_get_image_header", &darwin_dyld_get_image_header);
+    define(library, "__dyld_get_image_vmaddr_slide", &darwin_dyld_get_image_vmaddr_slide);
     define(library, "__NSGetExecutablePath", &darwin_NSGetExecutablePath);
     define(library, "__dyld_find_unwind_sections", &darwin_dyld_find_unwind_sections);
     define(library, "__dyld_register_func_for_remove_image", &darwin_dyld_register_func_for_remove_image);
