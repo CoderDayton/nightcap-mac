@@ -1158,7 +1158,10 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
     }
 
     const bool opengl_by_flag = !studio && !*headless && nightcap::run::follow_opengl_flag(environment, paths);
-    auto log = nightcap::diagnostics::SessionLog::Start(environment, paths, {self_program()});
+    nightcap::diagnostics::SessionLogOptions log_options{self_program()};
+    // Studio's are apart, so its sessions never push the Player's out.
+    if (studio) log_options.logs_root = paths.state_root() / "studio" / "logs";
+    auto log = nightcap::diagnostics::SessionLog::Start(environment, paths, log_options);
     if (opengl_by_flag) std::fputs("[nightcap] FFlagDebugGraphicsPreferOpenGL is on: drawing with OpenGL\n", stderr);
     if (!*headless) nightcap::run::fall_back_to_opengl(environment);
     if (log) {
@@ -1782,6 +1785,19 @@ int main(int argc, char** argv, char** envp) {
     }
     // A restart drops the link; without --play the bare command would open the launcher.
     if (g_this_launch.arguments.size() == 1) g_this_launch.arguments.emplace_back("--play");
+    // Studio keeps a Mac home, web profile and logs of its own: config.yaml is all it shares with the Player.
+    if (studio || command.mode == nightcap::runtime::CommandMode::kStudioMcp) {
+        const std::filesystem::path home = nightcap::runtime::StudioHome(paths);
+        if (const nightcap::Result<void> made = nightcap::runtime::Paths::EnsureDirectory(home); !made) {
+            std::fprintf(stderr, "nightcap: %s\n", made.error().message.c_str());
+            return 1;
+        }
+        nightcap::darwin::set_home_directory(home);
+        ::setenv(nightcap::runtime::kStudioWebProfileVariable, "1", 1);
+    } else {
+        // A Player opened from Studio inherits it.
+        ::unsetenv(nightcap::runtime::kStudioWebProfileVariable);
+    }
     if (command.mode == nightcap::runtime::CommandMode::kStudioMcp) {
 #ifdef NIGHTCAP_HAS_UPDATER
         const std::filesystem::path executable = installed_studio(paths);
@@ -2022,8 +2038,10 @@ int main(int argc, char** argv, char** envp) {
     }
     if (session && studio) {
         const std::filesystem::path file = paths.state_root() / "studio" / "ClientAppSettings.json";
-        const nightcap::runtime::TextRead saved_settings = nightcap::runtime::ReadTextFile(
-            nightcap::runtime::RobloxDataRoot(paths) / "GlobalBasicSettings_13_Studio.xml", true, 1 << 20);
+        const nightcap::runtime::TextRead saved_settings =
+            nightcap::runtime::ReadTextFile(std::filesystem::path(nightcap::darwin::home_directory()) /
+                                                "Library/Roblox/GlobalBasicSettings_13_Studio.xml",
+                                            true, 1 << 20);
         std::optional<long long> saved_cap;
         if (saved_settings) saved_cap = nightcap::perf::ParseSavedGraphics(saved_settings.text).frame_rate_cap;
         const double hz = headless ? 0 : primary_screen_hz();

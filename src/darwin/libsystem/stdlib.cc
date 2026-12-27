@@ -78,9 +78,11 @@ int* ns_get_argc() { return &g_argument_count; }
 char*** ns_get_argv() { return &g_arguments; }
 
 std::string g_temporary_directory;
+std::string g_home_directory;
 
 char* client_getenv(const char* name) {
     if (!g_temporary_directory.empty() && std::strcmp(name, "TMPDIR") == 0) return g_temporary_directory.data();
+    if (!g_home_directory.empty() && std::strcmp(name, "HOME") == 0) return g_home_directory.data();
     return std::getenv(name);
 }
 
@@ -110,6 +112,9 @@ void set_temporary_directory(const std::filesystem::path& directory) {
     g_temporary_directory = directory.empty() ? std::string() : (directory / "").string();
 }
 const std::string& temporary_directory() { return g_temporary_directory; }
+
+void set_home_directory(const std::filesystem::path& home) { g_home_directory = home.string(); }
+const char* home_directory() { return g_home_directory.empty() ? std::getenv("HOME") : g_home_directory.c_str(); }
 
 void register_stdlib(loader::HostLibrary& library) {
     define(library, "_realloc", &realloc);

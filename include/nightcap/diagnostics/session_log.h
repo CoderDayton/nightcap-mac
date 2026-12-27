@@ -28,6 +28,7 @@ struct SessionLogOptions {
     std::filesystem::path writer;
     std::chrono::system_clock::time_point started_at = std::chrono::system_clock::now();
     std::uint64_t byte_cap = kSessionLogByteCap;
+    std::filesystem::path logs_root{};
 };
 
 class SessionLog {

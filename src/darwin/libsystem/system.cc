@@ -30,6 +30,7 @@
 #include "generated/translate.h"
 #include "identity.h"
 #include "registry.h"
+#include "nightcap/darwin/libsystem.h"
 
 namespace nightcap::darwin {
 namespace {
@@ -59,7 +60,7 @@ char kNoClass[] = "";
 char* session_home() {
     static std::mutex mutex;
     static std::set<std::string> seen;
-    const char* home = std::getenv("HOME");
+    const char* home = home_directory();
     if (home == nullptr || home[0] != '/') return nullptr;
     const std::lock_guard lock(mutex);
     return const_cast<char*>(seen.emplace(home).first->c_str());

@@ -21,6 +21,8 @@ std::filesystem::path RobloxDataRoot(const Paths& paths);
 std::filesystem::path RobloxTemporaryRoot(const Paths& paths);
 // Studio's, apart from the Player's.
 std::filesystem::path StudioTemporaryRoot(const Paths& paths);
+// The Mac home Studio keeps its Library and Documents in, so the Player's are never its own.
+std::filesystem::path StudioHome(const Paths& paths);
 std::filesystem::path RobloxDataLockPath(const Paths& paths);
 
 class RobloxDataLock {

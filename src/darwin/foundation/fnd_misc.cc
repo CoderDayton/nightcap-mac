@@ -27,6 +27,7 @@
 
 #include "fnd_string.h"
 #include "nightcap/darwin/coregraphics.h"
+#include "nightcap/darwin/libsystem.h"
 
 namespace nightcap::darwin::fnd {
 
@@ -380,7 +381,7 @@ bool g_defaults_dirty = false;
 std::chrono::steady_clock::time_point g_defaults_written;
 
 std::string defaults_file() {
-    const char* home = std::getenv("HOME");
+    const char* home = home_directory();
     Id bundle = cmsg(objc::class_named("NSBundle"), "mainBundle");
     Id id = bundle != nullptr ? msg(bundle, "bundleIdentifier") : nullptr;
     if (home == nullptr || home[0] != '/' || id == nullptr || !is_string(id)) return {};

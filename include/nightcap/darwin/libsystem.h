@@ -59,6 +59,12 @@ bool overlay_replaces(const std::filesystem::path& guest_file);
 void set_temporary_directory(const std::filesystem::path& directory);
 const std::string& temporary_directory();
 
+// The HOME Mach-O code gets in place of the host's, so Studio's Library and Documents are its own. Set before Mach-O
+// code runs.
+void set_home_directory(const std::filesystem::path& home);
+// It, or else the host's HOME; null when neither is set.
+const char* home_directory();
+
 using DatagramObserver = void (*)(bool outgoing, const sockaddr* peer, socklen_t peer_length, ssize_t bytes);
 void set_datagram_observer(DatagramObserver observer);
 

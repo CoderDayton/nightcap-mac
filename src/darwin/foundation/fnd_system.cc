@@ -486,7 +486,7 @@ std::string main_bundle_root() {
 }
 
 Id search_path(std::int64_t directory) {
-    const char* home = std::getenv("HOME");
+    const char* home = home_directory();
     const std::string base = home != nullptr ? home : "/tmp";
     switch (directory) {
     case 5: return string_utf8(base + "/Library");

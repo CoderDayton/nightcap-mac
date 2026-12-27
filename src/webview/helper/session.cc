@@ -7,6 +7,7 @@
 
 #include <cerrno>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <optional>
 #include <string>
@@ -182,8 +183,10 @@ bool create_session(Context& context) {
         std::fputs("[webview] private network session ready; nothing is kept\n", stderr);
         return true;
     }
-    const std::string data = std::string(g_get_user_data_dir()) + "/nightcap/webview";
-    const std::string cache = std::string(g_get_user_cache_dir()) + "/nightcap/webview";
+    const std::string folder =
+        std::getenv(runtime::kStudioWebProfileVariable) != nullptr ? "/nightcap/studio/webview" : "/nightcap/webview";
+    const std::string data = g_get_user_data_dir() + folder;
+    const std::string cache = g_get_user_cache_dir() + folder;
     if (!private_directory(data) || !private_directory(cache)) {
         std::fprintf(stderr, "[webview] cannot create private XDG WebKit storage: %s\n", std::strerror(errno));
         return false;

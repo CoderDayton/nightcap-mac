@@ -64,7 +64,7 @@ objc::Sel ns_selector_from_string(Id name) {
 }
 Id ns_search_paths(std::int64_t directory, std::uint64_t, bool) { return array_from({fnd::search_path(directory)}); }
 Id ns_home_directory() {
-    const char* home = std::getenv("HOME");
+    const char* home = home_directory();
     return string_utf8(home != nullptr ? home : "/");
 }
 Id ns_temporary_directory() {

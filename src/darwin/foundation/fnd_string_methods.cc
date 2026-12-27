@@ -15,6 +15,7 @@
 #include "libsystem/client_heap.h"
 #include "objc/objc_runtime.h"
 #include "fnd_string.h"
+#include "nightcap/darwin/libsystem.h"
 
 namespace nightcap::darwin::fnd {
 namespace {
@@ -579,7 +580,7 @@ Id string_path_components(Id self, Sel) {
 Id string_expand_tilde(Id self, Sel) {
     std::string path = utf8_of(self);
     if (path == "~" || path.starts_with("~/")) {
-        const char* home = std::getenv("HOME");
+        const char* home = home_directory();
         path = std::string(home != nullptr ? home : "") + path.substr(1);
     }
     return string_utf8(path);

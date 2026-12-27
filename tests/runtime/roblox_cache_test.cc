@@ -58,6 +58,7 @@ TEST(RobloxDataPathsTest, NamesTheDataRootAndLock) {
     EXPECT_EQ(RobloxDataLockPath(paths), "/s/in-use.lock");
     EXPECT_EQ(RobloxTemporaryRoot(paths), "/home/u/.cache/nightcap/player");
     EXPECT_EQ(StudioTemporaryRoot(paths), "/home/u/.cache/nightcap/studio");
+    EXPECT_EQ(StudioHome(paths), "/home/u/.local/share/nightcap/studio/mac-home");
 }
 
 TEST_F(RobloxCacheTest, CountsOnlyTheCache) { EXPECT_EQ(RobloxCacheBytes(root()), 210u); }

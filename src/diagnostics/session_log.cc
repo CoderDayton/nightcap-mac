@@ -204,7 +204,7 @@ SessionLog SessionLog::Start(const runtime::Environment& environment, const runt
     std::cout.flush();
     std::cerr.flush();
     std::fflush(nullptr);
-    const fs::path logs = paths.logs_root();
+    const fs::path logs = options.logs_root.empty() ? paths.logs_root() : options.logs_root;
     const fs::path sessions = logs / "sessions";
     for (const fs::path& directory : {logs, sessions}) {
         if (const Result<void> made = runtime::EnsurePrivateDirectory(directory); !made) {

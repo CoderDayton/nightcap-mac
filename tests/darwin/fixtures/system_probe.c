@@ -13,6 +13,7 @@ long sysconf(int);
 int proc_pidinfo(int, int, unsigned long long, void*, int);
 int uname(void*);
 void* getpwuid(unsigned);
+char* getenv(const char*);
 int getpwuid_r(unsigned, void*, char*, size_t, void**);
 int getrusage(int, void*);
 int gettimeofday(void*, void*);
@@ -54,6 +55,7 @@ int probe_proc_pidinfo(int pid, int flavor, void* out, int size, int* error) {
 
 int probe_uname(void* out) { return result(uname(out)); }
 void* probe_getpwuid(unsigned uid) { return getpwuid(uid); }
+const char* probe_getenv(const char* name) { return getenv(name); }
 int probe_getpwuid_r(unsigned uid, void* pwd, char* buffer, size_t size, void** found) {
     return getpwuid_r(uid, pwd, buffer, size, found);
 }

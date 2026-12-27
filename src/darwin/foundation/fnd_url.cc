@@ -18,6 +18,7 @@
 
 #include "fnd.h"
 #include "fnd_url.h"
+#include "nightcap/darwin/libsystem.h"
 
 namespace nightcap::darwin::fnd {
 namespace {
@@ -132,7 +133,7 @@ std::string trimmed_path(const std::string& decoded) {
 
 std::string normalize_file_path(std::string path) {
     if (!path.empty() && path[0] == '~') {
-        const char* home = std::getenv("HOME");
+        const char* home = home_directory();
         path = std::string(home != nullptr ? home : "") + path.substr(1);
     }
     if (path.empty() || path[0] != '/') {

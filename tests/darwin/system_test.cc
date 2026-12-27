@@ -28,6 +28,7 @@
 #include "darwin/libsystem/identity.h"
 #include "nightcap/darwin/core_pinning.h"
 #include "probe_image.h"
+#include "nightcap/darwin/libsystem.h"
 
 namespace nightcap::darwin {
 namespace {
@@ -434,6 +435,19 @@ TEST_F(DarwinSystem, CurrentUsersHomeFollowsTheEnvironment) {
     if (old_home != nullptr) {
         ASSERT_EQ(setenv("HOME", saved.c_str(), 1), 0);
     }
+}
+
+// Studio's home: what the client reads names it, and the host's HOME stays as it was.
+TEST_F(DarwinSystem, AHomeOfItsOwnStandsInForTheHosts) {
+    const char* const host = std::getenv("HOME");
+    const std::string before = host != nullptr ? host : "";
+    set_home_directory("/tmp/nightcap-studio-home");
+    const auto variable = fn<const char* (*)(const char*)>("_probe_getenv");
+    EXPECT_STREQ(variable("HOME"), "/tmp/nightcap-studio-home");
+    EXPECT_STREQ(fn<abi::passwd* (*)(unsigned)>("_probe_getpwuid")(getuid())->pw_dir, "/tmp/nightcap-studio-home");
+    EXPECT_EQ(std::string(std::getenv("HOME")), before);
+    set_home_directory({});
+    EXPECT_EQ(std::string(variable("HOME")), before);
 }
 
 TEST_F(DarwinSystem, UserAndUsageMatchTheHost) {

@@ -30,4 +30,7 @@ bool enabled(const Environment& environment, std::string_view name);
 
 std::vector<char*> HelperEnvironment(char* const* inherited);
 
+// Set for Studio, whose web helper keeps its cookies and storage apart from the Player's.
+inline constexpr const char* kStudioWebProfileVariable = "NIGHTCAP_STUDIO_WEB_PROFILE";
+
 }

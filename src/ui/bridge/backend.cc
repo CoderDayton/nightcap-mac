@@ -77,7 +77,7 @@ BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& envir
     options.sign_in_file = paths.cookie_file();
     options.thumbnails = paths.cache_root() / "thumbnails";
     options.home = paths.home();
-    options.studio_preferences = paths.home() / "Library/Preferences/com.Roblox.RobloxStudio.plist";
+    options.studio_preferences = runtime::StudioHome(paths) / "Library/Preferences/com.Roblox.RobloxStudio.plist";
     // A Flatpak can't write the host's icon theme.
     if (!environment.HasNonEmpty("FLATPAK_ID")) {
         const std::string data_home = environment.GetOr("XDG_DATA_HOME", "");
