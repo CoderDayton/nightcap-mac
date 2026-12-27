@@ -12,8 +12,8 @@ QtObject {
     property real textSize: 1
     readonly property real scale: Math.min(1.5, Math.max(1, 1 + (fontPoints - 10) / 20)) * Math.min(1.6, Math.max(0.8, textSize))
     readonly property int unit: 4
-    readonly property int radius: 6
-    readonly property int radiusSmall: 5
+    readonly property int radius: 8
+    readonly property int radiusSmall: 6
     readonly property int control: px(30)
     readonly property int row: px(42)
     readonly property int label: px(184)
@@ -31,8 +31,6 @@ QtObject {
     readonly property int fast: Kirigami.Units.shortDuration > 0 ? 120 : 0
     readonly property int normal: Kirigami.Units.longDuration > 0 ? 200 : 0
     readonly property int statusSeconds: 6
-    // How opaque a button's face is.
-    readonly property real face: 0.9
     readonly property real hairline: 0.16
     readonly property real fill: 0.05
     // Set while a background picture lies under the window: cards then carry the window color themselves at `surface`

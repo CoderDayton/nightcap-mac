@@ -204,8 +204,6 @@ Flickable {
             }
             LinkButton {
                 objectName: "allServers"
-                // Its padding hangs past the edge, so the words end where the cards do.
-                Layout.rightMargin: -Style.unit
                 visible: home.backend.servers.list.count > home.servers.count
                 text: qsTr("All servers")
                 onClicked: home.allServersRequested()

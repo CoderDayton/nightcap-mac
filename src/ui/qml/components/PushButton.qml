@@ -69,34 +69,29 @@ T.Button {
         }
     }
 
-    // Flat solid faces over a soft shadow, brighter on hover and darker while pressed. Primary: the accent itself.
-    // Plain and danger: a face clearly lighter than a card, red-tinted for danger. Quiet: no face until hovered.
-    background: Item {
-        DropShadow {
-            visible: control.enabled && !control.quiet
-            pressed: control.down
-            radius: Style.radiusSmall
+    // Flat faces that brighten on hover and press in (darker) when pressed. Primary: the accent itself. Plain and
+    // danger: a face clearly lighter than whatever it sits on, red-tinted for danger. Quiet: no face until hovered.
+    background: Rectangle {
+        objectName: "buttonFace"
+        radius: Style.radiusSmall
+        color: control.primary && control.enabled
+            ? [Kirigami.Theme.highlightColor, Qt.lighter(Kirigami.Theme.highlightColor, 1.12),
+               Qt.darker(Kirigami.Theme.highlightColor, 1.14)][control.stage]
+            : !control.enabled ? Qt.alpha(Kirigami.Theme.textColor, control.quiet ? 0 : 0.04)
+            : Qt.alpha(control.tone, [control.quiet ? 0 : 0.1, 0.16, 0.06][control.stage])
+        border.width: control.visualFocus ? 2 : control.primary && control.enabled || control.quiet ? 0 : 1
+        border.color: control.visualFocus ? Kirigami.Theme.highlightColor
+            : Qt.alpha(control.tone, !control.enabled ? 0.08 : control.danger ? [0.35, 0.5, 0.35][control.stage]
+                       : [0.2, 0.3, 0.16][control.stage])
+
+        Behavior on color {
+            ColorAnimation {
+                duration: Style.fast
+            }
         }
-        Rectangle {
-            objectName: "buttonFace"
-            readonly property color surface: Qt.tint(Kirigami.Theme.backgroundColor,
-                Qt.alpha(Kirigami.Theme.textColor, Style.fill))
-
-            anchors.fill: parent
-            radius: Style.radiusSmall
-            color: control.primary && control.enabled
-                ? Qt.alpha([Kirigami.Theme.highlightColor, Qt.lighter(Kirigami.Theme.highlightColor, 1.12),
-                   Qt.darker(Kirigami.Theme.highlightColor, 1.14)][control.stage], Style.face)
-                : !control.enabled ? Qt.alpha(Kirigami.Theme.textColor, control.quiet ? 0 : 0.04)
-                : control.quiet ? Qt.alpha(control.tone, [0, 0.16, 0.06][control.stage])
-                : Qt.alpha(Qt.tint(surface, Qt.alpha(control.tone, [0.1, 0.16, 0.06][control.stage])), Style.face)
-            border.width: control.visualFocus ? 2 : 0
-            border.color: Kirigami.Theme.highlightColor
-
-            Behavior on color {
-                ColorAnimation {
-                    duration: Style.fast
-                }
+        Behavior on border.color {
+            ColorAnimation {
+                duration: Style.fast
             }
         }
     }

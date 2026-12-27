@@ -19,17 +19,17 @@ constexpr Keys At(const std::string_view (&keys)[N], std::size_t first, std::siz
 constexpr std::string_view kFrameKeys[] = {
     "graphics.frame_rate_limit", "studio.frame_rate_limit", "graphics.vsync", "graphics.present_mode"};
 constexpr Row kFrameRows[] = {
-    {.keys = At(kFrameKeys, 2)},
-    {.keys = At(kFrameKeys, 3)},
     {.keys = At(kFrameKeys, 0), .label = "Limit", .unit = "fps", .side = Side::kPlayer},
-    {.keys = At(kFrameKeys, 1), .label = "Limit", .unit = "fps", .side = Side::kStudio}};
+    {.keys = At(kFrameKeys, 1), .label = "Limit", .unit = "fps", .side = Side::kStudio},
+    {.keys = At(kFrameKeys, 2)},
+    {.keys = At(kFrameKeys, 3)}};
 
 constexpr std::string_view kWindowKeys[] = {
     "window.width", "window.height", "window.high_dpi", "window.title", "window.close_on_leave"};
 constexpr Row kWindowRows[] = {
     {.keys = At(kWindowKeys, 0, 2), .label = "Starting size", .joiner = "×"},
-    {.keys = At(kWindowKeys, 3), .hint = "Roblox", .short_text = true},
     {.keys = At(kWindowKeys, 2), .hint = "Sharper, but slower"},
+    {.keys = At(kWindowKeys, 3), .hint = "Roblox", .short_text = true},
     {.keys = At(kWindowKeys, 4), .hint = "Teleports don't count"}};
 
 constexpr std::string_view kThemeKeys[] = {"appearance.theme"};
@@ -162,11 +162,11 @@ constexpr std::string_view kBackgroundKeys[] = {
     "launcher.background",      "launcher.background_file",  "launcher.background_fit", "launcher.background_dim",
     "launcher.background_blur", "launcher.background_scene", "launcher.renderer"};
 constexpr Row kLauncherRows[] = {
-    {.keys = At(kLauncherKeys, 1), .label = "After Play", .section = "Starting"},
     {.keys = At(kLauncherKeys, 0),
      .label = "Skip the launcher",
      .hint = "The app menu entry starts the game",
      .section = "Starting"},
+    {.keys = At(kLauncherKeys, 1), .label = "After Play", .section = "Starting"},
     {.keys = At(kLauncherKeys, 10),
      .label = "Reopen when the game closes",
      .hint = "Crashes included",
@@ -189,19 +189,19 @@ constexpr Row kLauncherThemeRows[] = {
 constexpr Row kBackgroundRows[] = {
     {.keys = At(kBackgroundKeys, 0), .label = "Show"},
     {.keys = At(kBackgroundKeys, 5), .label = "Scene"},
-    {.keys = At(kBackgroundKeys, 2), .label = "Fit"},
-    {.keys = At(kBackgroundKeys, 6), .label = "Rendering", .hint = "A scene reopens the launcher to switch"},
     {.keys = At(kBackgroundKeys, 1), .label = "Picture"},
+    {.keys = At(kBackgroundKeys, 2), .label = "Fit"},
     {.keys = At(kBackgroundKeys, 3), .label = "Dim", .unit = "%", .zero_label = "Off"},
-    {.keys = At(kBackgroundKeys, 4), .label = "Blur", .unit = "px", .zero_label = "Off"}};
+    {.keys = At(kBackgroundKeys, 4), .label = "Blur", .unit = "px", .zero_label = "Off"},
+    {.keys = At(kBackgroundKeys, 6), .label = "Rendering", .hint = "A scene reopens the launcher to switch"}};
 constexpr Row kSurfaceRows[] = {
     {.keys = At(kLauncherKeys, 5),
      .label = "System title bar",
      .hint = "Your desktop's, in place of Nightcap's",
      .section = "Window"},
-    {.keys = At(kLauncherKeys, 12), .label = "Glass", .hint = "Blurs the desktop behind", .section = "Window"},
     {.keys = At(kLauncherKeys, 6), .label = "Corners", .unit = "px", .zero_label = "Square", .section = "Window"},
-    {.keys = At(kLauncherKeys, 7), .label = "Opacity", .unit = "%", .section = "Window"}};
+    {.keys = At(kLauncherKeys, 7), .label = "Opacity", .unit = "%", .section = "Window"},
+    {.keys = At(kLauncherKeys, 12), .label = "Glass", .hint = "Blurs the desktop behind", .section = "Window"}};
 constexpr Row kTextSizeRows[] = {{.keys = At(kLauncherKeys, 9), .label = "Text size", .unit = "%"}};
 constexpr std::string_view kUpdateKeys[] = {"updates.automatic", "updates.nightcap_automatic"};
 constexpr Row kUpdateRows[] = {

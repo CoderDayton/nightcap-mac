@@ -141,7 +141,6 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/components/FileControl.qml
   qml/components/PictureControl.qml
   qml/components/DockButton.qml
-  qml/components/DropShadow.qml
   qml/components/FooterBar.qml
   qml/components/Keycap.qml
   qml/components/AppArt.qml

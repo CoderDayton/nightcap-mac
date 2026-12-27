@@ -40,29 +40,18 @@ T.Button {
 
         text: segment.text
         font: segment.font
-        color: segment.on && segment.accent ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+        color: segment.on && segment.accent ? Style.accentInk : Kirigami.Theme.textColor
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
     }
 
-    background: Item {
-        DropShadow {
-            visible: segment.enabled
-            pressed: segment.down
-            radius: Style.radiusSmall
-        }
-        Rectangle {
-            readonly property color surface: Qt.tint(Kirigami.Theme.backgroundColor,
-                Qt.alpha(Kirigami.Theme.textColor, Style.fill))
-
-            anchors.fill: parent
-            radius: Style.radiusSmall
-            color: Qt.alpha(segment.on && segment.accent ? Kirigami.Theme.highlightColor
-                : Qt.tint(surface, Qt.alpha(Kirigami.Theme.textColor, segment.on || segment.down ? 0.24
-                                            : segment.hovered ? Style.tint : 0.1)), Style.face)
-            border.width: segment.visualFocus ? 2 : 0
-            border.color: segment.on && segment.accent ? Kirigami.Theme.highlightedTextColor
-                : Kirigami.Theme.highlightColor
-        }
+    background: Rectangle {
+        radius: Style.radiusSmall
+        color: segment.on && segment.accent ? Qt.alpha(Kirigami.Theme.highlightColor, Style.tint)
+            : Qt.alpha(Kirigami.Theme.textColor, segment.on || segment.down ? Style.tint
+                                                 : segment.hovered ? Style.hover : Style.fill)
+        border.width: segment.visualFocus ? 2 : 1
+        border.color: (segment.on && segment.accent) || segment.visualFocus ? Kirigami.Theme.highlightColor
+            : Qt.alpha(Kirigami.Theme.textColor, segment.on ? Style.hairline * 2 : Style.hairline)
     }
 }

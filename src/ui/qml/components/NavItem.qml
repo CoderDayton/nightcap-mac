@@ -14,7 +14,9 @@ T.Button {
     property bool current: false
     property bool compact: false
     property string shortcut: ""
-    readonly property color ink: item.current ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+    // The current page's ink: the text color with a hint of the accent, so it reads clearly on its fill.
+    readonly property color ink: item.current ? Qt.tint(Style.accentInk, Qt.alpha(Kirigami.Theme.textColor, 0.8))
+        : Kirigami.Theme.textColor
 
     implicitWidth: item.compact ? Style.px(40) : row.implicitWidth + Style.unit * 6
     implicitHeight: Style.px(36)
@@ -79,33 +81,41 @@ T.Button {
         }
     }
 
-    // The current page: a solid accent face, like Play. It and the entry under the pointer lift off the bar.
-    background: Item {
-        DropShadow {
-            pressed: item.down
-            opacity: item.current || item.hovered ? 1 : 0
+    // The current page: a soft accent tint with a bar at its left edge that grows in.
+    background: Rectangle {
+        radius: Style.radius
+        color: item.current ? Qt.alpha(Kirigami.Theme.highlightColor, item.hovered ? 0.705 : 0.625)
+            : Qt.alpha(Kirigami.Theme.textColor, item.down ? Style.tint : item.hovered ? Style.hover : 0)
+        border.width: item.visualFocus ? 2 : item.current ? 1 : 0
+        border.color: item.visualFocus ? Kirigami.Theme.highlightColor : Qt.alpha(Kirigami.Theme.highlightColor, 0.5)
+
+        Behavior on color {
+            ColorAnimation {
+                duration: Style.normal
+            }
+        }
+
+        Rectangle {
+            visible: !item.compact
+            anchors.left: parent.left
+            anchors.leftMargin: 3
+            anchors.verticalCenter: parent.verticalCenter
+            width: 3
+            height: parent.height * 0.45
+            radius: width / 2
+            color: Kirigami.Theme.highlightColor
+            opacity: item.current ? 1 : 0
+            scale: item.current ? 1 : 0.2
 
             Behavior on opacity {
                 NumberAnimation {
                     duration: Style.normal
                 }
             }
-        }
-        Rectangle {
-            readonly property color lifted: item.current
-                ? (item.hovered ? Qt.lighter(Kirigami.Theme.highlightColor, 1.12) : Kirigami.Theme.highlightColor)
-                : Qt.tint(Kirigami.Theme.backgroundColor,
-                    Qt.alpha(Kirigami.Theme.textColor, item.down ? Style.tint : Style.hover))
-
-            anchors.fill: parent
-            radius: Style.radius
-            color: Qt.alpha(lifted, item.current || item.hovered || item.down ? Style.face : 0)
-            border.width: item.visualFocus ? 2 : 0
-            border.color: item.current ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.highlightColor
-
-            Behavior on color {
-                ColorAnimation {
+            Behavior on scale {
+                NumberAnimation {
                     duration: Style.normal
+                    easing.type: Easing.OutBack
                 }
             }
         }

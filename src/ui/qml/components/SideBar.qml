@@ -46,7 +46,17 @@ Rectangle {
     readonly property real openWidth: Math.round(Math.max(Style.px(248), Math.min(Style.px(340), bar.room * 0.22)))
 
     implicitWidth: bar.compact ? Style.px(64) : bar.openWidth
-    color: Qt.alpha(bar.solid, bar.fill)
+    // A touch lighter at the top, settling to the bar's own shade at the foot.
+    gradient: Gradient {
+        GradientStop {
+            position: 0
+            color: Qt.alpha(Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.textColor, 0.055)), bar.fill)
+        }
+        GradientStop {
+            position: 0.55
+            color: Qt.alpha(bar.solid, bar.fill)
+        }
+    }
     Accessible.role: Accessible.Pane
     Accessible.name: qsTr("Pages")
 
@@ -91,13 +101,13 @@ Rectangle {
                     anchors.fill: parent
                     anchors.leftMargin: bar.compact ? 0 : Style.unit * 1.5
                     anchors.rightMargin: bar.compact ? 0 : Style.unit * 2.5
-                    spacing: Style.unit * 1.5
+                    spacing: Style.unit * 2.5
 
                     Image {
                         Layout.alignment: Qt.AlignCenter
                         Layout.fillWidth: bar.compact
-                        Layout.preferredWidth: Style.px(bar.compact ? 40 : 30)
-                        Layout.preferredHeight: Style.px(bar.compact ? 40 : 30)
+                        Layout.preferredWidth: Style.px(40)
+                        Layout.preferredHeight: Style.px(40)
                         source: bar.iconSource
                         sourceSize: Qt.size(Style.px(40), Style.px(40))
                         fillMode: Image.PreserveAspectFit
@@ -174,14 +184,14 @@ Rectangle {
             onClicked: bar.searchRequested()
 
             contentItem: RowLayout {
-                spacing: Style.unit * 3
+                spacing: Style.unit * 2.5
 
                 Glyph {
                     Layout.leftMargin: bar.compact ? 0 : Style.unit * 3
                     Layout.alignment: Qt.AlignHCenter
                     Layout.fillWidth: bar.compact
                     name: "search"
-                    size: 18
+                    size: 15
                     color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
                 }
                 Text {
@@ -212,39 +222,21 @@ Rectangle {
                 }
             }
 
-            // Sunk into the bar: a darker well, shaded under its top edge and lit along its foot.
-            background: Item {
-                id: well
+            background: Rectangle {
+                radius: Style.radius
+                color: Qt.alpha(Kirigami.Theme.textColor, search.down ? Style.tint : search.hovered ? Style.hover : Style.fill)
+                border.width: search.visualFocus ? 2 : 1
+                border.color: search.visualFocus ? Kirigami.Theme.highlightColor
+                    : Qt.alpha(Kirigami.Theme.textColor, search.hovered ? Style.hairline * 1.6 : Style.hairline)
 
-                readonly property bool deep: Style.luminance(Kirigami.Theme.backgroundColor) < 0.18
-
-                Rectangle {
-                    x: Style.radius
-                    y: parent.height
-                    width: parent.width - Style.radius * 2
-                    height: 1
-                    color: Qt.alpha("white", well.deep ? 0.035 : 0.4)
-                }
-                Rectangle {
-                    anchors.fill: parent
-                    radius: Style.radius
-                    color: Qt.alpha("black", (well.deep ? 0.11 : 0.035) * (search.down ? 1.3 : search.hovered ? 0.7 : 1))
-                    border.width: search.visualFocus ? 2 : 1
-                    border.color: search.visualFocus ? Kirigami.Theme.highlightColor
-                        : Qt.alpha("black", well.deep ? 0.18 : 0.07)
-
-                    Behavior on color {
-                        ColorAnimation {
-                            duration: Style.fast
-                        }
+                Behavior on color {
+                    ColorAnimation {
+                        duration: Style.fast
                     }
-
-                    Rectangle {
-                        x: Style.radius
-                        y: 1
-                        width: parent.width - Style.radius * 2
-                        height: 2
-                        color: Qt.alpha("black", well.deep ? 0.11 : 0.03)
+                }
+                Behavior on border.color {
+                    ColorAnimation {
+                        duration: Style.fast
                     }
                 }
             }
