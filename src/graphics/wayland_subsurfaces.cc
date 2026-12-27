@@ -106,6 +106,16 @@ PicturePart PartToFill(SurfacePixels picture, int width, int height) {
     return {(across - used_across) / 2, (down - used_down) / 2, used_across, used_down};
 }
 
+KeptPicture PartToKeep(SurfacePixels picture, int width, int height, double scale) {
+    const auto side = [&](int pixels, int points) {
+        const int shown = std::min(points, std::max(static_cast<int>(pixels / scale), 1));
+        return std::pair(shown, std::min(shown * scale, 1.0 * pixels));
+    };
+    const auto [across, used_across] = side(picture.width, width);
+    const auto [down, used_down] = side(picture.height, height);
+    return {{0, 0, used_across, used_down}, across, down};
+}
+
 struct WaylandSubsurfaces::Child {
     Proxy* surface = nullptr;
     Proxy* subsurface = nullptr;
@@ -176,21 +186,31 @@ struct WaylandSubsurfaces::Impl {
         w.marshal(child.viewport, 2, nullptr, 1, 0, hidden ? 1 : child.width, hidden ? 1 : child.height);
     }
 
-    // Fits what the child shows now to its new size, as its next present may be a while off; Studio asks for this
-    // (`NSViewLayerContentsPlacementScaleProportionallyToFill`). The part is for this commit only: one that reaches
-    // past the next buffer is a protocol error.
-    void FillWithLast(const Child& child) const {
+    // Fits what the child shows now to its new size, as its next present may be a while off. The part is for this
+    // commit only: one that reaches past the next buffer is a protocol error.
+    void ShowLast(const Child& child, LastPicture last) const {
         constexpr std::chrono::milliseconds kWait{5};
         const SurfaceCommits::Hold hold = WindowSurfaceCommits().ForCommit(kWait);
         const SurfacePixels shown = child.presented;
         if (!hold.held() || shown.width <= 0 || shown.height <= 0) return;
-        const PicturePart part = PartToFill(shown, child.width, child.height);
+        KeptPicture kept{PartToFill(shown, child.width, child.height), child.width, child.height};
+        if (last == LastPicture::kKeepsSize) {
+            int points = 0, pixels = 0;
+            if (!SDL_GetWindowSize(window, &points, nullptr) || !SDL_GetWindowSizeInPixels(window, &pixels, nullptr) ||
+                points <= 0 || pixels <= 0) {
+                return;
+            }
+            kept = PartToKeep(shown, child.width, child.height, static_cast<double>(pixels) / points);
+        }
+        const PicturePart& part = kept.part;
         const auto fixed = [](double pixels) { return static_cast<int>(pixels * 256); };
         w.marshal(child.viewport, 1, nullptr, 1, 0, fixed(part.x), fixed(part.y), std::max(fixed(part.width), 1),
                   std::max(fixed(part.height), 1));
+        w.marshal(child.viewport, 2, nullptr, 1, 0, kept.width, kept.height);
         w.marshal(child.surface, 6, nullptr, w.version(child.surface), 0);
         constexpr int kUnset = -256;
         w.marshal(child.viewport, 1, nullptr, 1, 0, kUnset, kUnset, kUnset, kUnset);
+        w.marshal(child.viewport, 2, nullptr, 1, 0, child.width, child.height);
         w.flush(display);
     }
 
@@ -384,7 +404,7 @@ void WaylandSubsurfaces::Remove(Child* child) {
     s.w.flush(s.display);
 }
 
-void WaylandSubsurfaces::Place(Child& child, int x, int y, int width, int height) {
+void WaylandSubsurfaces::Place(Child& child, int x, int y, int width, int height, LastPicture last) {
     width = std::max(width, 1);
     height = std::max(height, 1);
     if (child.x == x && child.y == y && child.width == width && child.height == height) return;
@@ -405,7 +425,7 @@ void WaylandSubsurfaces::Place(Child& child, int x, int y, int width, int height
     if (child.viewport == nullptr || !resized) return;
     // Applied by the child's next present, which scales its buffer to this size.
     w.marshal(child.viewport, 2, nullptr, 1, 0, width, height);
-    impl_->FillWithLast(child);
+    impl_->ShowLast(child, last);
 }
 
 std::vector<const WaylandSubsurfaces::Child*> WaylandSubsurfaces::Over() const {

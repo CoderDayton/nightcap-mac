@@ -46,6 +46,8 @@ struct LayerState {
     graphics::WaylandSubsurfaces::Child* child = nullptr;
     // Its surface could not be made: it stays offscreen.
     bool stuck = false;
+    // The 3D view, as of the last `arrange`.
+    bool scene = false;
 };
 struct DrawableState {
     Retained layer;
@@ -110,28 +112,51 @@ void ensure_exit_handler() {
     std::call_once(once, [] { std::atexit(close_layers_at_exit); });
 }
 
-void place(graphics::WaylandSubsurfaces& surfaces, graphics::WaylandSubsurfaces::Child& child, const ak::Rect& at) {
+using LastPicture = graphics::WaylandSubsurfaces::LastPicture;
+
+// The 3D view, or null. Studio makes its ribbon and panels just like it, so it is the largest layer in the main window;
+// one that is hidden still counts.
+Id scene_layer(int window) {
+    if (is_kind(ak::window_for_backend(window), objc::class_named("NSPanel"))) return nullptr;
+    Id largest = nullptr;
+    double most = 0;
+    for (const auto& [self, held] : g_layers) {
+        if (held.window != window) continue;
+        const ak::Slot& size = ak::slot(self, "drawableSize");
+        if (const double area = size.v[0] * size.v[1]; area > most) largest = self, most = area;
+    }
+    return largest;
+}
+
+// Studio asks for every layer to be filled, but text and icons must not change size.
+LastPicture last_of(const LayerState& held) { return held.scene ? LastPicture::kFills : LastPicture::kKeepsSize; }
+
+void place(graphics::WaylandSubsurfaces& surfaces, graphics::WaylandSubsurfaces::Child& child, const ak::Rect& at,
+           LastPicture last) {
     surfaces.Place(child, static_cast<int>(std::lround(at.origin.x)), static_cast<int>(std::lround(at.origin.y)),
-                   static_cast<int>(std::lround(at.size.width)), static_cast<int>(std::lround(at.size.height)));
+                   static_cast<int>(std::lround(at.size.width)), static_cast<int>(std::lround(at.size.height)), last);
 }
 
 // Each surface of a split window at its view's place, stacked as the views are. A hidden view's surface is put out of
 // sight rather than being destroyed, so it has its last frame when shown again without a redraw.
 void arrange(int window, graphics::WaylandSubsurfaces& surfaces) {
     std::vector<std::pair<std::vector<std::size_t>, graphics::WaylandSubsurfaces::Child*>> shown;
-    for (const auto& [self, held] : g_layers) {
+    Id scene = scene_layer(window);
+    for (auto& [self, held] : g_layers) {
+        if (held.window != window) continue;
+        held.scene = self == scene;
         ak::Rect at;
-        if (held.window != window || held.child == nullptr || ak::layer_backend_window(self) != window ||
-            !ak::layer_place(self, at) || shown_area(self) <= 0) {
+        if (held.child == nullptr || ak::layer_backend_window(self) != window || !ak::layer_place(self, at) ||
+            shown_area(self) <= 0) {
             continue;
         }
-        place(surfaces, *held.child, at);
+        place(surfaces, *held.child, at, last_of(held));
         shown.emplace_back(ak::layer_depth(self), held.child);
     }
     for (const auto& [view, held] : g_painted) {
         ak::Rect at;
         if (held.window != window || ak::view_backend_window(view) != window || !ak::view_shown(view, at)) continue;
-        place(surfaces, *held.child, at);
+        place(surfaces, *held.child, at, LastPicture::kKeepsSize);
         shown.emplace_back(ak::view_depth(view), held.child);
     }
     std::ranges::sort(shown, {}, [](const auto& entry) -> const auto& { return entry.first; });
@@ -148,7 +173,7 @@ LayerState* realize_child(Id self, Id device, int window, graphics::WaylandSubsu
     if (!ak::layer_place(self, at) || shown_area(self) <= 0) return keep({nullptr, window, nullptr});
     graphics::WaylandSubsurfaces::Child* child = surfaces.Add();
     if (child == nullptr) return keep({nullptr, window, nullptr, nullptr, true});
-    place(surfaces, *child, at);
+    place(surfaces, *child, at, LastPicture::kKeepsSize);
     surfaces.Refresh();
     const ak::Slot& size = ak::slot(self, "drawableSize");
     const graphics::VulkanSwapchain::WaylandTarget target{
@@ -281,7 +306,7 @@ LayerState* follow_view(Id self, Id device, LayerState* held) {
         drop_child(self, *held);
         return realize(self, device);
     }
-    if (held->child != nullptr) place(*split->second, *held->child, at);
+    if (held->child != nullptr) place(*split->second, *held->child, at, last_of(*held));
     split->second->Refresh();
     return held;
 }
@@ -567,7 +592,7 @@ void expose_window(int window) {
     for (auto& [self, held] : g_layers) {
         ak::Rect at;
         if (held.window == window && held.child != nullptr && ak::layer_place(self, at)) {
-            place(*split->second, *held.child, at);
+            place(*split->second, *held.child, at, last_of(held));
         }
     }
     split->second->Refresh(true);

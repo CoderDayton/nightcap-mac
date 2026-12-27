@@ -49,6 +49,14 @@ TEST(WaylandSubsurfaces, FillsAViewWithTheMiddleOfItsLastPicture) {
     EXPECT_EQ(PartToFill({800, 400}, 800, 200), (Part{0, 100, 800, 200}));
 }
 
+TEST(WaylandSubsurfaces, KeepsAPanelsLastPictureAtItsOwnSize) {
+    using Kept = KeptPicture;
+    EXPECT_EQ(PartToKeep({800, 40}, 800, 40, 1), (Kept{{0, 0, 800, 40}, 800, 40}));
+    EXPECT_EQ(PartToKeep({800, 40}, 600, 30, 1), (Kept{{0, 0, 600, 30}, 600, 30}));
+    EXPECT_EQ(PartToKeep({800, 40}, 1000, 90, 1), (Kept{{0, 0, 800, 40}, 800, 40})) << "a larger view shows an edge";
+    EXPECT_EQ(PartToKeep({1200, 60}, 600, 90, 1.5), (Kept{{0, 0, 900, 60}, 600, 40}));
+}
+
 TEST(WindowLooks, ATitleBarsTextReadsOnItsColor) {
     const std::string dark = TitleBarScheme(0x1f1f23), light = TitleBarScheme(0xf2d06b);
     EXPECT_NE(dark.find("\nactiveBackground=31,31,35\n"), std::string::npos) << dark;

@@ -22,6 +22,14 @@ struct PicturePart {
 };
 // The middle of a picture that fills a `width` by `height` view when scaled evenly.
 PicturePart PartToFill(SurfacePixels picture, int width, int height);
+// What a picture shows of itself in a `width` by `height` view without being scaled, from its top left. `scale` is
+// pixels for each point.
+struct KeptPicture {
+    PicturePart part;
+    int width, height;
+    friend bool operator==(const KeptPicture&, const KeptPicture&) = default;
+};
+KeptPicture PartToKeep(SurfacePixels picture, int width, int height, double scale);
 
 // Surfaces placed inside an SDL window on Wayland, one for each view that presents on its own. Pointer input passes
 // through them to the window. While a window has them, its own surface shows a plain fill so they stay mapped.
@@ -48,8 +56,9 @@ public:
     // Only after the Vulkan surface made on it is gone.
     void Remove(Child* child);
     // In points from the window's top-left. The position shows from the next `Refresh`. At a new size the last picture
-    // fills the child, scaled evenly, until its next present.
-    void Place(Child& child, int x, int y, int width, int height);
+    // shows until the child's next present: scaled evenly to fill it, or at its own size, cut off where it is larger.
+    enum class LastPicture { kFills, kKeepsSize };
+    void Place(Child& child, int x, int y, int width, int height, LastPicture last);
     // The children shown over the window's own surface, bottom first.
     std::vector<const Child*> Over() const;
     // Shows `over`, bottom first, above the window's surface and takes every other child off the screen. Those keep
