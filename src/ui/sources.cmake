@@ -143,6 +143,7 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/components/DockButton.qml
   qml/components/FooterBar.qml
   qml/components/Keycap.qml
+  qml/components/AppTile.qml
   qml/components/LaunchDock.qml
   qml/components/LinkButton.qml
   qml/components/UpdateBanner.qml
@@ -216,6 +217,8 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/dialogs/VariableSheet.qml)
 
 set(NIGHTCAP_UI_ICONS
+  qml/art/switch-player.svg
+  qml/art/switch-studio.svg
   qml/icons/alert.svg
   qml/icons/check.svg
   qml/icons/chevron.svg

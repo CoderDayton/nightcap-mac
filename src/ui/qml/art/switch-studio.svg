@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright 2026 CoderDayton -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
+<defs>
+<linearGradient id="bench" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0c2f36"/><stop offset=".65" stop-color="#14565a"/><stop offset="1" stop-color="#2c8a7c"/></linearGradient>
+<radialGradient id="lamp" cx="72" cy="33" r="22" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fff1b8" stop-opacity=".45"/><stop offset="1" stop-color="#fff1b8" stop-opacity="0"/></radialGradient>
+</defs>
+<rect width="96" height="96" rx="22" fill="url(#bench)"/>
+<path d="M12 4v88M24 1v94M36 0v96M48 0v96M60 0v96M72 1v94M84 4v88M4 12h88M1 24h94M0 36h96M0 48h96M0 60h96M1 72h94M4 84h88" stroke="#bff6ea" stroke-width=".6" opacity=".14"/>
+<circle cx="72" cy="33" r="22" fill="url(#lamp)"/>
+<!-- the island, half built -->
+<path d="M15 73l33 12v7L15 80z" fill="#7a4a63"/>
+<path d="M15 73l33 12v3.500L15 76.500z" fill="#3fae86"/>
+<path d="M48 61L15 73l33 12z" fill="#6fe0b0"/>
+<path d="M48 61l33 12-33 12M81 73v7L48 92v-7M48 61v24M64.500 67L31.500 79M64.500 79v7" fill="none" stroke="#d6fff5" stroke-width="1.200" stroke-dasharray="3 2.400" stroke-linejoin="round" opacity=".85"/>
+<ellipse cx="32" cy="73" rx="10" ry="3.300" fill="#1f6b52" opacity=".55"/>
+<!-- the builder -->
+<g transform="translate(-15 6)">
+<path d="M40 53h7v11a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2zM49 53h7v11a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2z" fill="#123a3f"/>
+<rect x="31" y="41" width="7" height="17" rx="3.500" fill="#ffc9a3" transform="rotate(14 35 43)"/>
+<rect x="37" y="39" width="22" height="17" rx="4" fill="#ff9f43"/>
+<path d="M42 39h4v17h-4zM50 39h4v17h-4z" fill="#ffe08a"/>
+<rect x="58" y="34" width="7" height="20" rx="3.500" fill="#ffc9a3" transform="rotate(68 60 43)"/>
+<rect x="36" y="20" width="24" height="21" rx="6" fill="#ffd9bd"/>
+<circle cx="47" cy="31" r="2.200" fill="#23212f"/>
+<circle cx="55" cy="31" r="2.200" fill="#23212f"/>
+<path d="M48 36q3.500 2.800 6.500-.3" fill="none" stroke="#23212f" stroke-width="1.800" stroke-linecap="round"/>
+<path d="M35 24c0-9 6-14 13-14s13 5 13 14z" fill="#ffcf33"/>
+<path d="M45.500 10.500h5V24h-5z" fill="#ffe47a"/>
+<rect x="33" y="22" width="32" height="5" rx="2.500" fill="#f0b51c"/>
+</g>
+<!-- the block being placed, on the move tool -->
+<path d="M70 36l11 5-11 5-11-5z" fill="#c9b8ff"/>
+<path d="M59 41l11 5v13l-11-5z" fill="#8f7bff"/>
+<path d="M81 41l-11 5v13l11-5z" fill="#6e59e0"/>
+<path d="M70 36V17" stroke="#63f08c" stroke-width="3" stroke-linecap="round"/>
+<path d="M70 9l5 9H65z" fill="#63f08c"/>
+<path d="M76 49l9 4.300" stroke="#ff6b6b" stroke-width="3" stroke-linecap="round"/>
+<path d="M93 57.200l-10.200-.3 4.200-8.800z" fill="#ff6b6b"/>
+<path d="M64 49l-6 2.800" stroke="#59b7ff" stroke-width="3" stroke-linecap="round"/>
+<path d="M50.500 55.300l6-8 4.100 8.800z" fill="#59b7ff"/>
+</svg>

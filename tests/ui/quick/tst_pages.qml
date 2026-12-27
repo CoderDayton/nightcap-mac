@@ -1079,6 +1079,28 @@ TestCase {
     }
 
     // The status's second line is the same with the pointer on it or away; ready puts both versions there.
+    function test_the_switch_shows_each_app_its_own_drawing() {
+        const dock = findChild(window.contentItem, "dock")
+        const button = findChild(dock, "dockTile")
+        compare(button.side, window.side)
+        tryCompare(findChild(button, "art"), "status", Image.Ready)
+        const menu = findChild(dock, "appMenu")
+        menu.open()
+        try {
+            tryVerify(() => menu.opened)
+            for (const app of ["player", "studio"]) {
+                const row = findChild(menu.contentItem, app === "player" ? "pickPlayer" : "pickStudio")
+                verify(row !== null, app)
+                const art = findChild(findChild(row, "pickTile"), "art")
+                tryCompare(art, "status", Image.Ready)
+                verify(String(art.source).endsWith("switch-" + app + ".svg"), art.source)
+            }
+        } finally {
+            menu.close()
+            tryVerify(() => !menu.visible)
+        }
+    }
+
     function test_the_status_line_does_not_change_on_hover() {
         const dock = findChild(window.contentItem, "dock")
         const status = findChild(dock, "appSwitch")

@@ -239,12 +239,32 @@ Rectangle {
 
                 spacing: Style.unit * 3
 
-                Dot {
-                    objectName: "dockDot"
+                AppTile {
+                    objectName: "dockTile"
                     Layout.alignment: Qt.AlignVCenter
-                    tone: dock.tone
-                    Accessible.role: Accessible.Indicator
-                    Accessible.name: dock.line(dock.shown)
+                    side: dock.side
+                    size: Style.px(36)
+
+                    // How the app stands, on the tile's corner, ringed to lift it off the drawing.
+                    Rectangle {
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        anchors.rightMargin: -Style.unit * 1.5
+                        anchors.bottomMargin: -Style.unit * 1.5
+                        width: Style.px(16)
+                        height: width
+                        radius: width / 2
+                        color: Kirigami.Theme.backgroundColor
+
+                        Dot {
+                            objectName: "dockDot"
+                            anchors.centerIn: parent
+                            size: Style.px(12)
+                            tone: dock.tone
+                            Accessible.role: Accessible.Indicator
+                            Accessible.name: dock.line(dock.shown)
+                        }
+                    }
                 }
                 ColumnLayout {
                     Layout.fillWidth: true
@@ -485,18 +505,11 @@ Rectangle {
                     contentItem: RowLayout {
                         spacing: Style.unit * 3
 
-                        Item {
-                            Layout.preferredWidth: Style.px(38)
-                            Layout.preferredHeight: Style.px(38)
-
-                            Image {
-                                anchors.fill: parent
-                                source: dock.backend.appIcon.source
-                                sourceSize: Qt.size(Style.px(38), Style.px(38))
-                                fillMode: Image.PreserveAspectFit
-                                smooth: true
-                                Accessible.ignored: true
-                            }
+                        AppTile {
+                            objectName: "pickTile"
+                            Layout.preferredWidth: size
+                            Layout.preferredHeight: size
+                            side: app.modelData.id
                         }
                         ColumnLayout {
                             Layout.fillWidth: true
