@@ -33,6 +33,8 @@ public:
 
     void* display() const;
     static void* surface(const Child& child);
+    // For whoever presents on `surface` to fill in; without it a smaller size shows from the next present.
+    static SurfacePixels* presented(Child& child);
 
     // Placed with `Place` before its first present. Null if the compositor refused.
     Child* Add();

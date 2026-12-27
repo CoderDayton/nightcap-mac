@@ -153,7 +153,7 @@ LayerState* realize_child(Id self, Id device, int window, graphics::WaylandSubsu
     const ak::Slot& size = ak::slot(self, "drawableSize");
     const graphics::VulkanSwapchain::WaylandTarget target{
         surfaces.display(), graphics::WaylandSubsurfaces::surface(*child), std::max(pixels(size.v[0]), 1u),
-        std::max(pixels(size.v[1]), 1u)};
+        std::max(pixels(size.v[1]), 1u), graphics::WaylandSubsurfaces::presented(*child)};
     auto layer = Layer::Create(device_of(device), sdl, &target, !see_through(self));
     if (!layer) {
         std::fprintf(stderr, "  [metal] layer surface: %s\n", layer.error().message.c_str());

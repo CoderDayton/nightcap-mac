@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "nightcap/base/result.h"
+#include "nightcap/graphics/surface_commits.h"
 #include "nightcap/graphics/vulkan_device.h"
 
 struct SDL_Window;
@@ -75,6 +76,7 @@ public:
         void* surface = nullptr;
         std::uint32_t width = 0;
         std::uint32_t height = 0;
+        SurfacePixels* presented = nullptr;  // Kept up to date with each present.
     };
 
     static Result<std::unique_ptr<VulkanSwapchain>> Create(const VulkanDevice& device, SDL_Window* window,

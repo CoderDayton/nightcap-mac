@@ -432,6 +432,9 @@ Result<void> VulkanSwapchain::Present(const Frame& frame) {
     DriverWaitTotals().present_ns.fetch_add(NowNs() - present_start, std::memory_order_relaxed);
     present.Arg("result", result);
     watch_.End();
+    if ((result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR) && target_ && target_->presented != nullptr) {
+        *target_->presented = {static_cast<int>(frame.extent.width), static_cast<int>(frame.extent.height)};
+    }
     if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR || result == VK_ERROR_SURFACE_LOST_KHR) {
         if (result == VK_ERROR_SURFACE_LOST_KHR) surface_lost_.store(true, std::memory_order_release);
         stale_.store(true, std::memory_order_release);
