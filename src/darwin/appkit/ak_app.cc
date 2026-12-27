@@ -564,6 +564,8 @@ void convert_raw(const appkit::RawEvent& raw, Id app) {
     }
     if (!drag_takes(drag_input(type, raw.key, Point{x, h - y}), window, event)) msg<void>(app, "sendEvent:", event);
     objc::release(event);
+    const bool menu_key = type == kKeyDown && raw.key == platform::kMacMenuKey && !raw.repeat && !raw.text.empty();
+    if (menu_key && key_window() != nullptr && is_qt_input(S(key_window()).first_responder)) open_qt_context_menu();
 }
 
 Id event_add_monitor(Class, Sel, std::uint64_t mask, const void* handler) {

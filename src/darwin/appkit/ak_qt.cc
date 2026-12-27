@@ -304,6 +304,22 @@ bool qt_menu_is_open() {
     return popup != nullptr && is_a(popup, "QMenu");
 }
 
+void open_qt_context_menu() {
+    struct QtPoint {
+        int x, y;
+    };
+    void* (*focus_window)() = nullptr;
+    void (*open)(void* window, bool by_mouse, const QtPoint* at, const QtPoint* on_screen, int modifiers) = nullptr;
+    if (!find(focus_window, "__ZN15QGuiApplication11focusWindowEv") ||
+        !find(open,
+              "__ZN22QWindowSystemInterface22handleContextMenuEventEP7QWindowbRK6QPointS4_"
+              "6QFlagsIN2Qt16KeyboardModifierEE"))
+        return;
+    // Qt places a menu asked for by key at the widget's caret or selected row.
+    const QtPoint unused{};
+    if (void* window = focus_window(); window != nullptr) open(window, false, &unused, &unused, 0);
+}
+
 void set_qt_theme_color(std::uint32_t rgb) {
     const std::uint32_t red = rgb >> 16 & 0xff, green = rgb >> 8 & 0xff, blue = rgb & 0xff;
     g_dark = red * 299 + green * 587 + blue * 114 < 128'000;

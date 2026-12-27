@@ -1634,12 +1634,6 @@ bool wants_text_input(Id responder) {
 bool g_qt_focus_moved = false;
 std::chrono::steady_clock::time_point g_qt_asked;
 
-bool is_qt_input(Id responder) {
-    return host_displays() && responder != nullptr && !is_kind(responder, objc::class_named("NSTextView")) &&
-           responds(responder, "setMarkedText:selectedRange:replacementRange:") &&
-           responds(responder, "firstRectForCharacterRange:actualRange:");
-}
-
 void watch_text_box(Id responder) {
     const objc::Ivar* ivar =
         responder != nullptr ? objc::class_find_ivar(objc::class_of(responder), "_hasFocusedTextbox") : nullptr;
@@ -1715,6 +1709,12 @@ std::size_t utf16_units(std::string_view utf8, int code_points) {
     return units;
 }
 
+}
+
+bool is_qt_input(Id responder) {
+    return host_displays() && responder != nullptr && !is_kind(responder, objc::class_named("NSTextView")) &&
+           responds(responder, "setMarkedText:selectedRange:replacementRange:") &&
+           responds(responder, "firstRectForCharacterRange:actualRange:");
 }
 
 void text_input_focus_changed() {

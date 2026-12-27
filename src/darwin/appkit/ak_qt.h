@@ -17,6 +17,9 @@ void refresh_qt_widget_colors();
 void style_qt_menus();
 // Whether a menu that style_qt_menus() covers is open. Main thread only.
 bool qt_menu_is_open();
+// Opens the right-click menu of the widget with focus, as Qt does for the Menu key everywhere but on a Mac. Main thread
+// only.
+void open_qt_context_menu();
 // The title bar color of Studio's theme, which says whether menus are dark or light. Main thread only.
 void set_qt_theme_color(std::uint32_t rgb);
 

@@ -716,8 +716,8 @@ private:
             const platform::KeyEvent* const key = &sent;
             const std::uint32_t scancode =
                 host_displays() ? platform::LinuxShortcutScancode(key->scancode, key->modifiers) : key->scancode;
-            r.key = scancode == SDL_SCANCODE_NONUSBACKSLASH && !host_displays() ? platform::kNoMacKey
-                                                                                : MacKeyCode(scancode);
+            r.key =
+                !host_displays() && platform::IsStudioOnlyKey(scancode) ? platform::kNoMacKey : MacKeyCode(scancode);
             r.modifiers = MacModifierFlags(key->modifiers);
             r.repeat = key->repeat;
             if (IsModifierScancode(scancode)) {

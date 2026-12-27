@@ -62,6 +62,8 @@ std::uint32_t MacKeyCode(std::uint32_t sdl_scancode) {
     case SDL_SCANCODE_SLASH: return 44;
     case SDL_SCANCODE_NONUSBACKSLASH: return 10;
     case SDL_SCANCODE_CAPSLOCK: return 57;
+    case SDL_SCANCODE_APPLICATION: return kMacMenuKey;
+    case SDL_SCANCODE_INSERT: return 114;
     case SDL_SCANCODE_HOME: return 115;
     case SDL_SCANCODE_PAGEUP: return 116;
     case SDL_SCANCODE_DELETE: return 117;
@@ -88,6 +90,11 @@ std::uint32_t MacKeyCode(std::uint32_t sdl_scancode) {
     case SDL_SCANCODE_RGUI: return 54;
     default: return kNoMacKey;
     }
+}
+
+bool IsStudioOnlyKey(std::uint32_t sdl_scancode) {
+    return sdl_scancode == SDL_SCANCODE_NONUSBACKSLASH || sdl_scancode == SDL_SCANCODE_INSERT ||
+           sdl_scancode == SDL_SCANCODE_APPLICATION;
 }
 
 std::string KeyText(std::uint32_t key) {
@@ -214,6 +221,9 @@ std::uint32_t MacKeyCharacter(std::uint32_t sdl_scancode, std::uint32_t sdl_keym
     case SDL_SCANCODE_DOWN: return 0xf701;
     case SDL_SCANCODE_LEFT: return 0xf702;
     case SDL_SCANCODE_RIGHT: return 0xf703;
+    case SDL_SCANCODE_APPLICATION:
+        // A layout can make it Compose.
+        return SDL_GetKeyFromScancode(SDL_SCANCODE_APPLICATION, SDL_KMOD_NONE, false) == SDLK_APPLICATION ? 0xf735 : 0;
     case SDL_SCANCODE_INSERT: return 0xf727;
     case SDL_SCANCODE_DELETE: return 0xf728;
     case SDL_SCANCODE_HOME: return 0xf729;

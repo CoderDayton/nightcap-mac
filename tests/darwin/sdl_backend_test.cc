@@ -206,6 +206,19 @@ TEST_F(SdlBackendTest, StudioGetsTheCharactersOfKeysThatTypeNone) {
     EXPECT_EQ(Press(SDL_SCANCODE_A).text, "a");
 }
 
+TEST_F(SdlBackendTest, OnlyStudioGetsTheKeysAMacLacks) {
+    for (const SDL_Scancode key : {SDL_SCANCODE_INSERT, SDL_SCANCODE_APPLICATION, SDL_SCANCODE_NONUSBACKSLASH})
+        EXPECT_EQ(Press(key).key, platform::kNoMacKey) << key;
+    use_host_displays(true);
+    const RawEvent insert = Press(SDL_SCANCODE_INSERT);
+    EXPECT_EQ(insert.key, 114U);
+    EXPECT_EQ(insert.text, "\xef\x9c\xa7");
+    const RawEvent menu = Press(SDL_SCANCODE_APPLICATION);
+    EXPECT_EQ(menu.key, platform::kMacMenuKey);
+    EXPECT_EQ(menu.text, "\xef\x9c\xb5");
+    EXPECT_EQ(Press(SDL_SCANCODE_NONUSBACKSLASH).key, 10U);
+}
+
 TEST_F(SdlBackendTest, StudioGetsCtrlAsCommand) {
     use_host_displays(true);
     const RawEvent copy = Press(SDL_SCANCODE_C, SDL_KMOD_LCTRL);

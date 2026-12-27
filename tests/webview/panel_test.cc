@@ -486,6 +486,8 @@ TEST(PanelKeysTest, MacKeysBecomeLinuxKeysAndCommandIsControl) {
     EXPECT_EQ(linux_key(55), 29u);
     EXPECT_EQ(linux_key(59), 125u);
     EXPECT_EQ(linux_key(10), 86u);
+    EXPECT_EQ(linux_key(110), 127u);
+    EXPECT_EQ(linux_key(114), 110u);
     EXPECT_EQ(linux_key(0xffff), std::nullopt);
     const std::string keymap =
         panel_keymap([](std::uint32_t key) { return key == 0 ? KeyLevels{'q', 'Q', 0, 0} : KeyLevels{}; });
