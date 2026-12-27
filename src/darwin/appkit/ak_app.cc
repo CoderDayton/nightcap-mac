@@ -589,6 +589,20 @@ void convert_raw(const appkit::RawEvent& raw, Id app) {
                                             std::chrono::steady_clock::now().time_since_epoch())
                                             .count()) /
                         1e6);
+    constexpr std::uint64_t kShortcut =
+        platform::kMacFlagCommand | platform::kMacFlagControl | platform::kMacFlagOption;
+    if (host_displays() && (type == kKeyDown || type == kKeyUp) && raw.text.empty() && raw.unmodified_text.empty() &&
+        (raw.modifiers & kShortcut) != 0) {
+        // A dead key: a Mac still names its accent in a shortcut, and Qt looks none up for a key without a character.
+        const auto key = static_cast<std::uint16_t>(raw.key);
+        const bool shift = (raw.modifiers & platform::kMacFlagShift) != 0;
+        const char16_t c = layout_character(key, shift).value_or(us_character(key, shift));
+        if (c >= u' ') {
+            const std::string named = platform::KeyText(c);
+            set_object_prop(event, "characters", string_utf8(named));
+            set_object_prop(event, "charactersIgnoringModifiers", string_utf8(named));
+        }
+    }
     if (!raw.text.empty() || !raw.unmodified_text.empty()) {
         std::string characters = raw.text;
         if (host_displays() && (raw.modifiers & platform::kMacFlagCommand) != 0 && !layout_is_latin()) {

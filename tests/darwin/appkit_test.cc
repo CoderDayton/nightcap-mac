@@ -368,6 +368,33 @@ TEST_F(DarwinAppKit, ShortcutsHaveTheirLatinLetterOnACyrillicLayoutInStudio) {
     forget_keyboard_layout();
 }
 
+// Qt looks up no shortcut for a key without a character.
+TEST_F(DarwinAppKit, AShortcutOnADeadKeyCarriesItsAccentInStudio) {
+    appkit::RawEvent down;
+    down.kind = appkit::EventKind::kMouseDown;
+    down.x = down.y = 10;
+    deliver(down);
+    backend()->typed = {{0, {'a', 'A'}}, {6, {'z', 'Z'}}};
+    backend()->dead = {{41, {0xfe50, 0xfe53}}};
+    const auto press = [&](std::uint32_t modifiers) {
+        appkit::RawEvent key;
+        key.kind = appkit::EventKind::kKeyDown;
+        key.key = 50;
+        key.modifiers = modifiers;
+        deliver(key);
+        return call("_probe_key_character");
+    };
+    const int none = press(platform::kMacFlagCommand);
+    use_host_displays(true);
+    forget_keyboard_layout();
+    EXPECT_NE(none, '`') << "the Player's keys stay as they were";
+    EXPECT_EQ(press(platform::kMacFlagCommand), '`');
+    EXPECT_EQ(press(platform::kMacFlagCommand | platform::kMacFlagShift), '~');
+    EXPECT_EQ(press(0), none) << "typing an accent is left to the text input";
+    use_host_displays(false);
+    forget_keyboard_layout();
+}
+
 TEST_F(DarwinAppKit, TypingIntoATextViewInsertsTextAndTellsTheDelegate) {
     ASSERT_EQ(call("_probe_editor_setup"), 1);
     for (const char* text : {"h", "i", "!"}) {

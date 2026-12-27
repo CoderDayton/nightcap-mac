@@ -151,6 +151,39 @@ TEST_F(DarwinCoreServices, StudiosShortcutsFollowTheDesktopsLayout) {
     forget_keyboard_layout();
 }
 
+// A dead key has its accent as a shortcut, so Ctrl+` works on German and US International keyboards.
+TEST_F(DarwinCoreServices, StudiosShortcutsKnowADeadKeyByItsAccent) {
+    auto keyboard = std::make_unique<appkit::HeadlessBackend>();
+    auto& typed = keyboard->typed;
+    auto& dead = keyboard->dead;
+    std::unique_ptr<appkit::Backend> previous = set_appkit_backend(std::move(keyboard));
+    const auto plain = probe<int (*)(int)>(linker_, "_probe_translate_key");
+    const auto shifted = probe<int (*)(int)>(linker_, "_probe_translate_shifted_key");
+    constexpr int kEqual = 24, kQuote = 39, kBackslash = 42, kGrave = 50;
+    constexpr std::uint32_t kLinuxEqual = 13, kLinuxQuote = 40, kLinuxGrave = 41;
+    use_host_displays(true);
+
+    typed = {{0, {'a', 'A'}}, {6, {'z', 'Z'}}};
+    dead = {{kLinuxGrave, {0xfe50, 0xfe53}}, {kLinuxQuote, {0xfe51, 0xfe57}}};
+    forget_keyboard_layout();
+    EXPECT_EQ(plain(kGrave), '`');
+    EXPECT_EQ(shifted(kGrave), '~');
+    EXPECT_EQ(plain(kQuote), '\'') << "US International has no other key for it";
+    EXPECT_EQ(shifted(kQuote), '"');
+
+    typed = {{0, {'a', 'A'}}, {16, {'z', 'Z'}}, {kBackslash, {'#', '\''}}};
+    dead = {{kLinuxGrave, {0xfe52}}, {kLinuxEqual, {0xfe51, 0xfe50}}, {kLinuxQuote, {0xff20}}};
+    forget_keyboard_layout();
+    EXPECT_EQ(plain(kGrave), '^');
+    EXPECT_EQ(plain(kEqual), 0xb4) << "German types ' on another key";
+    EXPECT_EQ(shifted(kEqual), '`');
+    EXPECT_EQ(plain(kQuote), -2) << "Compose has no character";
+
+    use_host_displays(false);
+    set_appkit_backend(std::move(previous));
+    forget_keyboard_layout();
+}
+
 TEST_F(DarwinCoreServices, KeyTranslateChecksItsArguments) {
     EXPECT_EQ(call("_probe_translate_rejects_foreign_layout"), 1);
     EXPECT_EQ(call("_probe_translate_needs_room"), 1);
