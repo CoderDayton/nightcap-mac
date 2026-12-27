@@ -6,8 +6,10 @@
 #include <chrono>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -37,6 +39,9 @@ public:
     void scroll(double dx, double dy, bool precise);
     void modifiers(std::uint32_t held, std::uint32_t locked);
     void key(std::uint32_t key, bool down);
+    std::optional<graphics::Box> caret() const;
+    void compose(std::string_view text, int cursor_begin, int cursor_end);
+    void insert(std::string_view text);
     graphics::Damage take_damage() { return std::exchange(damage_, {}); }
     void draw(const PanelTarget& target, graphics::Box box) const;
 
@@ -74,6 +79,8 @@ private:
         kFractionalScale,
         kCursorManager,
         kCursorDevice,
+        kTextInputManager,
+        kTextInput,
     };
     // `link` is the surface a role, viewport or scale object belongs to.
     struct Object {
@@ -87,6 +94,15 @@ private:
         Kind kind;
     };
     static const Global kGlobals[];
+    // zwp_text_input_v3. What the page asks for counts from its next commit.
+    struct TextInput {
+        struct State {
+            bool enabled = false, secret = false;
+            graphics::Box caret;
+        };
+        State now, pending;
+        std::uint32_t commits = 0;
+    };
 
     // False when the request is wrong: the client is then cut off.
     bool answer(const panel::Request& request);
@@ -104,6 +120,7 @@ private:
     bool answer_role(const Object& object, std::uint32_t id, std::uint16_t opcode, panel::Arguments& in);
     bool answer_scaling(const Object& object, std::uint32_t id, std::uint16_t opcode, panel::Arguments& in);
     bool answer_cursor(const Object& object, std::uint32_t id, std::uint16_t opcode, panel::Arguments& in);
+    bool answer_text_input(const Object& object, std::uint32_t id, std::uint16_t opcode, panel::Arguments& in);
     void bound(std::uint32_t id, const Object& object);
 
     bool add(std::uint32_t id, Object object);
@@ -140,6 +157,8 @@ private:
     void follow_pointer();
     void end_pointer_events();
     void follow_focus();
+    // The one an input method types into, or null.
+    const std::pair<const std::uint32_t, TextInput>* text_field() const;
     bool send_keymap(std::uint32_t keyboard);
     void send_modifiers();
     void offer_clipboard();
@@ -160,6 +179,7 @@ private:
     std::unordered_map<std::uint32_t, panel::Buffer> buffers_;
     std::unordered_map<std::uint32_t, panel::Positioner> positioners_;
     std::unordered_map<std::uint32_t, std::vector<std::string>> sources_;
+    std::unordered_map<std::uint32_t, TextInput> text_inputs_;
     std::vector<std::uint32_t> stack_;  // Mapped windows and popups, oldest first.
     std::uint32_t serial_ = 0, next_offer_ = 0xff000000;
 

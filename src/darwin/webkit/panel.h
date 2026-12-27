@@ -8,6 +8,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 
 #include "appkit/ak.h"
 #include "nightcap/webview/panel_display.h"
@@ -40,6 +41,13 @@ public:
     void modifier_key(fnd::Id event);
     void paste();
 
+    // On the screen, as AppKit asks for it.
+    ak::Rect caret() const;
+    bool composing() const { return !composed_.empty(); }
+    void compose(std::string text, fnd::NSRange selected);
+    void insert(std::string_view text);
+    void finish_composing();
+
 private:
     explicit Panel(fnd::Id view) : view_(view) {}
     std::string read_keymap();
@@ -53,6 +61,7 @@ private:
     std::uint32_t held_ = 0, locked_ = 0;
     std::uint32_t cursor_ = 1;
     bool pointer_inside_ = false;
+    std::string composed_;  // What an input method has not settled on yet.
 };
 
 }  // namespace nightcap::darwin::webkit

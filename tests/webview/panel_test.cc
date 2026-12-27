@@ -429,6 +429,75 @@ TEST_F(PanelTest, CursorShapesReachTheApp) {
     EXPECT_EQ(cursor_, 4u);
 }
 
+TEST_F(PanelTest, AnInputMethodTypesIntoTheFocusedField) {
+    const Window w = window();
+    paint(w.surface, 200, 100, kRed);
+    const std::uint32_t field = take();
+    send(bind("zwp_text_input_manager_v3"), 1).u32(field).u32(seat_);
+    exchange();
+    display_->set_visible(true);
+    display_->set_focused(true);
+    auto events = exchange();
+    ASSERT_NE(find(events, field, 0), nullptr);
+    EXPECT_EQ(words(*find(events, field, 0)).at(0), w.surface);
+    display_->compose("a", 1, 1);
+    EXPECT_TRUE(exchange().empty()) << "no field has asked for it";
+
+    const auto enable = [&](std::uint32_t purpose) {
+        send(field, 1);
+        send(field, 5).u32(0).u32(purpose);
+        send(field, 6).i32(20).i32(30).i32(0).i32(16);
+    };
+    enable(0);
+    exchange();
+    EXPECT_FALSE(display_->caret()) << "counts from the commit";
+    send(field, 7);
+    exchange();
+    EXPECT_EQ(display_->caret(), (Box{20, 30, 21, 46}));
+
+    display_->compose("\u304b", 0, 3);
+    events = exchange();
+    ASSERT_NE(find(events, field, 2), nullptr);
+    EXPECT_EQ(words(*find(events, field, 2)), (std::vector<std::uint32_t>{4, 0x008b81e3, 0, 3}));
+    ASSERT_NE(find(events, field, 5), nullptr);
+    EXPECT_EQ(words(*find(events, field, 5)).at(0), 1u) << "answers the commit it has seen";
+    display_->insert("\u304b");
+    events = exchange();
+    EXPECT_NE(find(events, field, 3), nullptr);
+    EXPECT_NE(find(events, field, 5), nullptr);
+
+    std::string dictated, typed;
+    for (int i = 0; i < 3000; ++i) dictated += "\u304b";
+    display_->insert(dictated);
+    std::vector<std::uint16_t> steps;
+    for (int i = 0; i < 4; ++i) {
+        for (const Request& event : exchange()) {
+            if (event.object != field) continue;
+            steps.push_back(event.opcode);
+            if (event.opcode != 3) continue;
+            panel::Arguments in(event.arguments, wire_->fds());
+            const std::string piece = in.string();
+            EXPECT_EQ(piece.size() % 3, 0u) << "a character is never cut";
+            typed += piece;
+        }
+    }
+    EXPECT_TRUE(typed == dictated) << typed.size() << " of " << dictated.size() << " bytes";
+    EXPECT_EQ(steps, (std::vector<std::uint16_t>{3, 5, 3, 5, 3, 5}));
+
+    enable(8);
+    send(field, 7);
+    exchange();
+    EXPECT_FALSE(display_->caret()) << "a password";
+    enable(0);
+    send(field, 7);
+    exchange();
+    EXPECT_TRUE(display_->caret());
+    display_->set_focused(false);
+    EXPECT_NE(find(exchange(), field, 1), nullptr);
+    EXPECT_FALSE(display_->caret());
+    EXPECT_TRUE(display_->alive());
+}
+
 TEST_F(PanelTest, WrongRequestsEndTheConnection) {
     send(4000, 0);
     exchange();

@@ -1716,6 +1716,13 @@ void serve_text_input(Id view, int window) {
     g_composing = false;
 }
 
+// Qt's view or a web panel: either says where its caret is, and shows an input method's unfinished text.
+bool composes(Id responder) {
+    return host_displays() && responder != nullptr && !is_kind(responder, objc::class_named("NSTextView")) &&
+           responds(responder, "setMarkedText:selectedRange:replacementRange:") &&
+           responds(responder, "firstRectForCharacterRange:actualRange:");
+}
+
 void follow_qt_focus() {
     constexpr std::chrono::milliseconds kAskEvery{30};
     const auto now = std::chrono::steady_clock::now();
@@ -1724,7 +1731,7 @@ void follow_qt_focus() {
     g_qt_asked = now;
     Id key = key_window();
     Id view = key != nullptr ? S(key).first_responder : nullptr;
-    if (!is_qt_input(view)) return;
+    if (!composes(view)) return;
     const Rect screen = screen_caret(view);
     const bool takes_text =
         screen.origin.x != 0 || screen.origin.y != 0 || screen.size.width != 0 || screen.size.height != 0;
@@ -1757,17 +1764,13 @@ std::size_t utf16_units(std::string_view utf8, int code_points) {
 
 }
 
-bool is_qt_input(Id responder) {
-    return host_displays() && responder != nullptr && !is_kind(responder, objc::class_named("NSTextView")) &&
-           responds(responder, "setMarkedText:selectedRange:replacementRange:") &&
-           responds(responder, "firstRectForCharacterRange:actualRange:");
-}
+bool is_qt_input(Id responder) { return composes(responder) && !is_kind(responder, objc::class_named("WKWebView")); }
 
 void text_input_focus_changed() {
     Id key = key_window();
     Id responder = key != nullptr ? S(key).first_responder : nullptr;
     watch_text_box(responder);
-    if (is_qt_input(responder)) {
+    if (composes(responder)) {
         // Asked later: Qt is still moving its focus here.
         g_qt_focus_moved = true;
         if (responder != g_text_input_view) serve_text_input(nullptr, 0);
@@ -1800,7 +1803,7 @@ bool text_input_finish() {
     if (view == nullptr && key_window() != nullptr) view = S(key_window()).first_responder;
     // Qt can still hold marked text after text input stopped, and drops every click until it is unmarked.
     const bool marked =
-        is_qt_input(view) && responds(view, "hasMarkedText") && msg<signed char>(view, "hasMarkedText") != 0;
+        composes(view) && responds(view, "hasMarkedText") && msg<signed char>(view, "hasMarkedText") != 0;
     if (!text_input_discard() && !marked) return false;
     if (responds(view, "unmarkText")) msg<void>(view, "unmarkText");
     return true;

@@ -184,12 +184,14 @@ TEST_F(WebViewHelperTest, APageInAPanelPaintsAndTakesInput) {
             if (t.value == '\u00e9') s.background = '#010203';
             if (t.value == '\u00e8') s.background = '#040506';
             if (t.value == 'q') s.background = '#070809';
+            if (t.value == '\u304b\u306a') s.background = '#0a0b0c';
+            if (t.value == '\u4eee\u540d') s.background = '#0d0e0f';
         };
         window.onresize = () => { if (innerWidth == 480 && innerHeight == 320) s.background = '#00ffff'; };
         0;
     )")));
     EXPECT_TRUE(pump([&] { return pixel(5, 5) == 0xffff0000; })) << std::hex << pixel(5, 5);
-    EXPECT_EQ(pixel(499, 374), 0xffff0000) << "no frame, and the page reaches the last pixel";
+    EXPECT_TRUE(pump([&] { return pixel(499, 374) == 0xffff0000; })) << "no frame, and the page reaches the last pixel";
 
     display.motion(100, 100);
     EXPECT_TRUE(pump([&] { return cursor == 9; })) << "the text pointer, not " << cursor;
@@ -234,6 +236,26 @@ TEST_F(WebViewHelperTest, APageInAPanelPaintsAndTakesInput) {
     EXPECT_TRUE(pump([&] { return pixel(5, 5) == 0xff070809; }))
         << "an open page types in the new layout: " << std::hex << pixel(5, 5);
     display.set_keymap(panel_keymap(us_letters));
+
+    ASSERT_TRUE(pump([&] { return display.caret().has_value(); })) << "the page asks for an input method";
+    EXPECT_TRUE(display.caret()->x0 >= 50 && display.caret()->x1 <= 250) << display.caret()->x0;
+    EXPECT_TRUE(display.caret()->y0 >= 50 && display.caret()->y1 <= 150) << display.caret()->y0;
+    ASSERT_TRUE(helper.send(Control::evaluate("t.select(); s.background = '#101112'; 0;")));
+    ASSERT_TRUE(pump([&] { return pixel(5, 5) == 0xff101112; }));
+    display.compose("\u304b\u306a", 6, 6);
+    EXPECT_TRUE(pump([&] { return pixel(5, 5) == 0xff0a0b0c; }))
+        << "unfinished text shows in the page: " << std::hex << pixel(5, 5);
+    display.insert("\u4eee\u540d");
+    EXPECT_TRUE(pump([&] { return pixel(5, 5) == 0xff0d0e0f; }))
+        << "and the settled text takes its place: " << std::hex << pixel(5, 5);
+    ASSERT_TRUE(helper.send(Control::evaluate("t.blur(); 0;")));
+    EXPECT_TRUE(pump([&] { return !display.caret(); })) << "nothing takes text";
+    ASSERT_TRUE(helper.send(Control::evaluate("t.focus(); 0;")));
+    EXPECT_TRUE(pump([&] { return display.caret().has_value(); }));
+    ASSERT_TRUE(helper.send(Control::evaluate(
+        "document.body.insertAdjacentHTML('beforeend', '<input type=password id=p>'); p.focus(); 0;")));
+    EXPECT_TRUE(pump([&] { return !display.caret(); })) << "an input method never sees a password";
+    ASSERT_TRUE(helper.send(Control::evaluate("p.remove(); t.focus(); 0;")));
 
     clipboard = "copied elsewhere";
     display.set_focused(false);

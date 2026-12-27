@@ -34,6 +34,16 @@ bool watch(int epoll, int fd) {
     return fd >= 0 && ::epoll_ctl(epoll, EPOLL_CTL_ADD, fd, &event) == 0;
 }
 
+// The protocol keeps a message under 4000 bytes, and a string on the wire ends at its first NUL.
+std::string_view sendable(std::string_view text) {
+    constexpr std::size_t kMost = 4000;
+    text = text.substr(0, text.find('\0'));
+    if (text.size() <= kMost) return text;
+    std::size_t end = kMost;
+    while (end > 0 && (static_cast<unsigned char>(text[end]) & 0xc0) == 0x80) --end;
+    return text.substr(0, end);
+}
+
 PanelSize usable(PanelSize size) {
     return {std::clamp(size.width, 1, 8192), std::clamp(size.height, 1, 8192), std::clamp(size.scale, 0.5, 4.0)};
 }
@@ -70,6 +80,11 @@ void PanelDisplay::button(std::uint32_t button, bool down) { server_->button(but
 void PanelDisplay::scroll(double dx, double dy, bool precise) { server_->scroll(dx, dy, precise); }
 void PanelDisplay::modifiers(std::uint32_t held, std::uint32_t locked) { server_->modifiers(held, locked); }
 void PanelDisplay::key(std::uint32_t key, bool down) { server_->key(key, down); }
+std::optional<graphics::Box> PanelDisplay::caret() const { return server_->caret(); }
+void PanelDisplay::compose(std::string_view text, int cursor_begin, int cursor_end) {
+    server_->compose(text, cursor_begin, cursor_end);
+}
+void PanelDisplay::insert(std::string_view text) { server_->insert(text); }
 graphics::Damage PanelDisplay::take_damage() { return server_->take_damage(); }
 void PanelDisplay::draw(const PanelTarget& target, graphics::Box box) const { server_->draw(target, box); }
 
@@ -364,6 +379,49 @@ void PanelDisplay::Server::key(std::uint32_t key, bool down) {
     finish();
 }
 
+const std::pair<const std::uint32_t, PanelDisplay::Server::TextInput>* PanelDisplay::Server::text_field() const {
+    if (key_focus_ == 0) return nullptr;
+    const auto found = std::ranges::find_if(
+        text_inputs_, [](const auto& entry) { return entry.second.now.enabled && !entry.second.now.secret; });
+    return found != text_inputs_.end() ? &*found : nullptr;
+}
+
+std::optional<graphics::Box> PanelDisplay::Server::caret() const {
+    const auto* const field = text_field();
+    const Surface* const s = surface(key_focus_);
+    if (field == nullptr || s == nullptr) return std::nullopt;
+    const auto [x, y] = surface_origin(*s);
+    const int left = static_cast<int>(x), top = static_cast<int>(y);
+    const Box& at = field->second.now.caret;
+    return Box{at.x0 + left, at.y0 + top, std::max(at.x1, at.x0 + 1) + left, std::max(at.y1, at.y0 + 1) + top};
+}
+
+void PanelDisplay::Server::compose(std::string_view text, int cursor_begin, int cursor_end) {
+    const auto* const field = text_field();
+    if (field == nullptr) return;
+    text = sendable(text);
+    const int size = static_cast<int>(text.size());
+    event(field->first, 2).string(text).i32(std::clamp(cursor_begin, 0, size)).i32(std::clamp(cursor_end, 0, size));
+    event(field->first, 5).u32(field->second.commits);
+    finish();
+}
+
+// Without a composition in the same step, the page drops the one it shows.
+void PanelDisplay::Server::insert(std::string_view text) {
+    const auto* const field = text_field();
+    if (field == nullptr) return;
+    text = text.substr(0, text.find('\0'));
+    do {
+        const std::string_view piece = sendable(text);
+        event(field->first, 3).string(piece);
+        event(field->first, 5).u32(field->second.commits);
+        // Bytes that aren't text can't be split.
+        if (piece.empty()) break;
+        text.remove_prefix(piece.size());
+    } while (!text.empty());
+    finish();
+}
+
 void PanelDisplay::Server::set_focused(bool focused) {
     if (std::exchange(focused_, focused) == focused) return;
     if (!focused_) close_popups();
@@ -384,6 +442,10 @@ void PanelDisplay::Server::follow_focus() {
     const std::vector<std::uint32_t> keyboards = all(Kind::kKeyboard);
     if (surface(key_focus_) != nullptr) {
         for (const std::uint32_t id : keyboards) event(id, 2).u32(next_serial()).u32(key_focus_);
+        for (auto& [id, input] : text_inputs_) {
+            event(id, 1).u32(key_focus_);
+            input.now = input.pending = {};
+        }
     }
     const bool arrived = key_focus_ == 0;
     key_focus_ = wanted;
@@ -394,6 +456,7 @@ void PanelDisplay::Server::follow_focus() {
     }
     if (arrived) offer_clipboard();
     for (const std::uint32_t id : keyboards) event(id, 1).u32(next_serial()).u32(wanted).array({});
+    for (const auto& [id, input] : text_inputs_) event(id, 0).u32(wanted);
     send_modifiers();
 }
 

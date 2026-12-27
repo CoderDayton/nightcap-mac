@@ -229,6 +229,47 @@ TEST_F(DarwinWebPanel, ClicksWheelAndKeysReachThePage) {
     EXPECT_NE(find(exchange(), keyboard_, 2), nullptr);
 }
 
+TEST_F(DarwinWebPanel, AnInputMethodTypesIntoThePage) {
+    using enum appkit::EventKind;
+    open_page();
+    const std::uint32_t field = take();
+    send(bind("zwp_text_input_manager_v3"), 1).u32(field).u32(seat_);
+    mouse(kMouseDown, 60, 175);
+    mouse(kMouseUp, 60, 175);
+    ASSERT_NE(find(exchange(), field, 0), nullptr);
+    const auto& backend = static_cast<appkit::HeadlessBackend&>(appkit_backend());
+    const auto takes_text = [&](bool wanted) {
+        for (int i = 0; i < 50 && backend.text_input().active != wanted; ++i) {
+            exchange();
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        return backend.text_input().active;
+    };
+    EXPECT_FALSE(takes_text(false));
+    send(field, 1);
+    send(field, 6).i32(10).i32(20).i32(1).i32(16);
+    send(field, 7);
+    ASSERT_TRUE(takes_text(true));
+    EXPECT_EQ(backend.text_input().caret.x, 60);
+    EXPECT_EQ(backend.text_input().caret.y, 180);
+    EXPECT_EQ(backend.text_input().caret.height, 16);
+
+    appkit::RawEvent typed;
+    typed.kind = kTextEditing, typed.text = "\u304b\u306a", typed.selection_start = 1;
+    inject(typed);
+    auto events = exchange();
+    ASSERT_NE(find(events, field, 2), nullptr);
+    EXPECT_EQ(words(*find(events, field, 2)).at(3), 3u) << "the cursor in bytes";
+    typed = {};
+    typed.kind = kTextInput, typed.text = "\u4eee";
+    inject(typed);
+    EXPECT_NE(find(exchange(), field, 3), nullptr);
+
+    send(field, 2);
+    send(field, 7);
+    EXPECT_FALSE(takes_text(false));
+}
+
 TEST_F(DarwinWebPanel, AModifierHeldSinceBeforeThePageHadTheKeysIsNotPressedByItsRelease) {
     using enum appkit::EventKind;
     open_page();

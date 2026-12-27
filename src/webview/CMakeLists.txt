@@ -53,6 +53,7 @@ if(NOT NIGHTCAP_WEBVIEW STREQUAL "OFF" AND TARGET Nightcap::WebViewHost)
     add_executable(nightcap_webview_helper
       helper/main.cc
       helper/surface.cc
+      helper/panel_input.cc
       helper/session.cc
       helper/policy.cc
       helper/bridge.cc

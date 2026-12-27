@@ -59,6 +59,7 @@ const PanelDisplay::Server::Global PanelDisplay::Server::kGlobals[] = {
     {"wp_viewporter", 1, Kind::kViewporter},
     {"wp_fractional_scale_manager_v1", 1, Kind::kFractionalManager},
     {"wp_cursor_shape_manager_v1", 1, Kind::kCursorManager},
+    {"zwp_text_input_manager_v3", 1, Kind::kTextInputManager},
 };
 
 bool PanelDisplay::Server::add(std::uint32_t id, Object object) {
@@ -125,6 +126,8 @@ bool PanelDisplay::Server::answer(const panel::Request& request) {
     case Kind::kFractionalScale: return answer_scaling(object, id, opcode, in);
     case Kind::kCursorManager:
     case Kind::kCursorDevice: return answer_cursor(object, id, opcode, in);
+    case Kind::kTextInputManager:
+    case Kind::kTextInput: return answer_text_input(object, id, opcode, in);
     case Kind::kCallback: return false;
     }
     return false;
@@ -425,6 +428,42 @@ bool PanelDisplay::Server::answer_cursor(const Object& object, std::uint32_t id,
     if (opcode != 1 || !in.ok() || shape == 0) return false;
     if (pointer_focus_ != 0 && host_.cursor) host_.cursor(shape);
     return true;
+}
+
+bool PanelDisplay::Server::answer_text_input(const Object& object, std::uint32_t id, std::uint16_t opcode,
+                                             Arguments& in) {
+    if (opcode == 0) {
+        text_inputs_.erase(id);
+        remove(id);
+        return in.ok();
+    }
+    if (object.kind == Kind::kTextInputManager) {
+        const std::uint32_t made = in.u32();
+        (void)in.u32();
+        if (opcode != 1 || !in.ok() || !add(made, {Kind::kTextInput, object.version})) return false;
+        text_inputs_[made] = {};
+        if (surface(key_focus_) != nullptr) event(made, 0).u32(key_focus_);
+        return true;
+    }
+    TextInput& input = text_inputs_.at(id);
+    switch (opcode) {
+    case 1: input.pending = {true, false, {}}; return in.ok();
+    case 2: input.pending = {}; return in.ok();
+    case 3: (void)in.string(), (void)in.u32(), (void)in.u32(); return in.ok();
+    case 4: (void)in.u32(); return in.ok();
+    case 5: {
+        constexpr std::uint32_t kHiddenText = 0x40, kSensitive = 0x80, kPassword = 8, kPin = 9;
+        const std::uint32_t hint = in.u32(), purpose = in.u32();
+        input.pending.secret = (hint & (kHiddenText | kSensitive)) != 0 || purpose == kPassword || purpose == kPin;
+        return in.ok();
+    }
+    case 6: input.pending.caret = read_box(in); return in.ok();
+    case 7:
+        ++input.commits;
+        input.now = key_focus_ != 0 ? input.pending : TextInput::State{};
+        return in.ok();
+    default: return false;
+    }
 }
 
 bool PanelDisplay::Server::answer_scaling(const Object& object, std::uint32_t id, std::uint16_t opcode, Arguments& in) {

@@ -5,7 +5,9 @@
 
 #include <linux/input-event-codes.h>
 
+#include <algorithm>
 #include <cmath>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 
@@ -65,6 +67,38 @@ void paste_event(Id self, Sel, Id) {
     if (Panel* panel = panel_of(self)) panel->paste();
 }
 
+// NSTextInputClient, as far as an input method needs it. The page keeps the text itself.
+NSRange selected_range(Id, Sel) { return {0, 0}; }
+ak::Rect first_rect(Id self, Sel, NSRange, NSRange*) {
+    const Panel* panel = panel_of(self);
+    return panel != nullptr ? panel->caret() : ak::Rect{};
+}
+signed char has_marked_text(Id self, Sel) {
+    const Panel* panel = panel_of(self);
+    return panel != nullptr && panel->composing() ? 1 : 0;
+}
+void set_marked_text(Id self, Sel, Id text, NSRange selected, NSRange) {
+    if (Panel* panel = panel_of(self)) panel->compose(utf8_of(text), selected);
+}
+void unmark_text(Id self, Sel) {
+    if (Panel* panel = panel_of(self)) panel->finish_composing();
+}
+void insert_text(Id self, Sel, Id text, NSRange) {
+    if (Panel* panel = panel_of(self)) panel->insert(utf8_of(text));
+}
+
+// How many UTF-8 bytes hold the first `units` UTF-16 units.
+int utf8_bytes(std::string_view text, std::size_t units) {
+    std::size_t at = 0;
+    for (std::size_t seen = 0; at < text.size() && seen < units;) {
+        const auto lead = static_cast<unsigned char>(text[at]);
+        const std::size_t length = lead < 0x80 ? 1 : lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : 4;
+        seen += length == 4 ? 2 : 1;
+        at += length;
+    }
+    return static_cast<int>(std::min(at, text.size()));
+}
+
 template <typename R, typename... A>
 void add(const char* name, R (*method)(Id, Sel, A...)) {
     objc::class_add_method(objc::class_named("WKWebView"), objc::sel_register(name), reinterpret_cast<Imp>(method),
@@ -88,6 +122,12 @@ void add_methods() {
     add("keyUp:", key_event<false>);
     add("flagsChanged:", take<&Panel::modifier_key>);
     add("paste:", paste_event);
+    add("selectedRange", selected_range);
+    add("firstRectForCharacterRange:actualRange:", first_rect);
+    add("hasMarkedText", has_marked_text);
+    add("setMarkedText:selectedRange:replacementRange:", set_marked_text);
+    add("unmarkText", unmark_text);
+    add("insertText:replacementRange:", insert_text);
 }
 
 // wp_cursor_shape_device_v1's shapes.
@@ -206,7 +246,36 @@ void Panel::show_cursor(std::uint32_t shape) {
     if (pointer_inside_) msg<void>(msg(as_id(objc::class_named("NSCursor")), cursor_named(cursor_)), "set");
 }
 
+// Empty while the page takes no text.
+ak::Rect Panel::caret() const {
+    const std::optional<graphics::Box> at = display_->caret();
+    Id window = ak::S(view_).window;
+    if (!at || window == nullptr) return {};
+    const double height = at->y1 - at->y0;
+    const bool flipped = msg<signed char>(view_, "isFlipped") != 0;
+    const double y = flipped ? at->y0 : ak::S(view_).frame.size.height - at->y1;
+    const ak::Rect in_view{{static_cast<double>(at->x0), y}, {static_cast<double>(at->x1 - at->x0), height}};
+    return msg<ak::Rect>(
+        window, "convertRectToScreen:", msg<ak::Rect>(view_, "convertRect:toView:", in_view, static_cast<Id>(nullptr)));
+}
+
+void Panel::compose(std::string text, NSRange selected) {
+    composed_ = std::move(text);
+    display_->compose(composed_, utf8_bytes(composed_, selected.location),
+                      utf8_bytes(composed_, selected.location + selected.length));
+}
+
+void Panel::insert(std::string_view text) {
+    composed_.clear();
+    display_->insert(text);
+}
+
+void Panel::finish_composing() {
+    if (const std::string text = std::exchange(composed_, {}); !text.empty()) display_->insert(text);
+}
+
 void Panel::focus(bool focused) {
+    composed_.clear();
     modifier_keys_.clear();
     display_->set_focused(focused);
 }

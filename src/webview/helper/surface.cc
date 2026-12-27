@@ -6,6 +6,7 @@
 #include <cstdio>
 
 #include "helper/bridge.h"
+#include "helper/panel_input.h"
 #include "helper/policy.h"
 #include "helper/session.h"
 
@@ -160,6 +161,7 @@ Surface* create_surface(Context& context, WebKitWebView* related, Surface* paren
     surface.primary = parent == nullptr;
     surface.view = make_view(context, surface, related);
     if (surface.view == nullptr) return nullptr;
+    if (context.start.panel) use_panel_input(surface.view);
     GtkWidget* window = gtk_application_window_new(context.application);
     surface.window = GTK_WINDOW(window);
     gtk_window_set_title(surface.window, "Roblox");

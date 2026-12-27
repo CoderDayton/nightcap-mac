@@ -60,6 +60,12 @@ public:
     void modifiers(std::uint32_t held, std::uint32_t locked);
     void key(std::uint32_t key, bool down);
 
+    // Where the page's text cursor is, in points from the panel's top-left, while an input method may type there.
+    std::optional<graphics::Box> caret() const;
+    // An input method's unfinished text, with its cursor or selection in bytes, then the text it settled on.
+    void compose(std::string_view text, int cursor_begin, int cursor_end);
+    void insert(std::string_view text);
+
     // In pixels from the panel's top-left.
     graphics::Damage take_damage();
     void draw(const PanelTarget& target, graphics::Box box) const;
