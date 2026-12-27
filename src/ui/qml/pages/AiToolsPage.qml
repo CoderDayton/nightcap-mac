@@ -109,16 +109,24 @@ Flickable {
                 radius: Style.radiusSmall
                 color: Qt.alpha(Kirigami.Theme.textColor, 0.05)
 
-                Words {
+                TextEdit {
                     id: code
 
+                    objectName: "mcpJson"
                     x: Style.unit * 3
                     y: Style.unit * 3
                     width: parent.width - Style.unit * 6
                     text: page.mcp.json
+                    textFormat: TextEdit.PlainText
                     font.family: "monospace"
                     font.pixelSize: Style.textSmall
-                    wrapMode: Text.WrapAnywhere
+                    color: Kirigami.Theme.textColor
+                    selectionColor: Kirigami.Theme.highlightColor
+                    selectedTextColor: Kirigami.Theme.highlightedTextColor
+                    wrapMode: TextEdit.WrapAnywhere
+                    readOnly: true
+                    selectByMouse: true
+                    Accessible.name: qsTr("The JSON")
                 }
             }
         }
