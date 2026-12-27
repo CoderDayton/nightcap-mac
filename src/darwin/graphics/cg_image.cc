@@ -15,6 +15,7 @@
 
 #include "coretext/text.h"
 #include "graphics/cg.h"
+#include "nightcap/perf/trace.h"
 #include "registry.h"
 
 namespace nightcap::darwin::cg {
@@ -132,6 +133,9 @@ Id image_create(std::size_t width, std::size_t height, std::size_t bpc, std::siz
         storage->stride = bpr / 4;
         storage->opaque = alpha_opaque(alpha_of(f)) ? 0xff000000u : 0;
     } else {
+        perf::TraceScope trace(perf::ActiveProfileTrace(), "convert picture", "window");
+        trace.Arg("width", static_cast<std::int64_t>(width));
+        trace.Arg("height", static_cast<std::int64_t>(height));
         read_into(f, *bytes, storage->pixels);
     }
     return image_from(std::move(storage));

@@ -800,6 +800,13 @@ bool draw_tree(Id view) {
     if (view == nullptr || view_hidden(view)) return false;
     bool drew = false;
     if (draws_itself(view)) {
+        perf::TraceScope trace(perf::ActiveProfileTrace(), "draw view", "window");
+        if (Rect place; perf::ActiveProfileTrace() != nullptr && view_place(view, place)) {
+            trace.Arg("x", static_cast<std::int64_t>(place.origin.x));
+            trace.Arg("y", static_cast<std::int64_t>(place.origin.y));
+            trace.Arg("width", static_cast<std::int64_t>(place.size.width));
+            trace.Arg("height", static_cast<std::int64_t>(place.size.height));
+        }
         push_focus(view);
         msg<void>(view, "drawRect:", S(view).bounds);
         pop_focus();

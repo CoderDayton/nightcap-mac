@@ -250,6 +250,9 @@ void draw_in_focus(Id self, Rect to, Rect from, std::int64_t operation, double f
     const int y1 = clamp_to(
         std::min(std::round(dst_y + dst_h), std::round((t.view.origin.y + t.view.size.height) * t.scale)), 0, t.height);
     if (x0 >= x1 || y0 >= y1) return;
+    perf::TraceScope trace(perf::ActiveProfileTrace(), "copy picture", "window");
+    trace.Arg("width", x1 - x0);
+    trace.Arg("height", y1 - y0);
     const auto alpha = static_cast<std::uint32_t>(std::lround(std::clamp(fraction, 0.0, 1.0) * 255));
     graphics::Box changed{x0, y1, x1, y0};
     const auto row_changed = [&](int y) {
@@ -262,6 +265,7 @@ void draw_in_focus(Id self, Rect to, Rect from, std::int64_t operation, double f
     if (operation == kCopy && alpha == 255 && !mirrored && src_w == dst_w && src_h == dst_h && whole(skip_x) &&
         whole(skip_y) && skip_x >= 0 && skip_y >= 0 && skip_x + (x1 - x0) <= double(source->width) &&
         skip_y + (y1 - y0) <= double(source->height)) {
+        trace.Arg("direct", 1);
         const auto across = static_cast<std::size_t>(x1 - x0);
         for (int y = y0; y < y1; ++y) {
             const std::uint32_t* in =
