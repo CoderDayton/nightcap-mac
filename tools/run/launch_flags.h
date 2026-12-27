@@ -8,8 +8,7 @@
 
 namespace nightcap::run {
 
-// `json` (fflags.json merged) with the flags every desktop launch sets; a value
-// `json` already has stays.
-std::string AddLaunchFlags(std::string_view json);
+// Apply launch defaults without replacing values from fflags.json.
+std::string AddLaunchFlags(std::string_view json, bool high_dpi);
 
 }

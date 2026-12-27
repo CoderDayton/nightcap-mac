@@ -62,6 +62,7 @@ typedef struct {
 - (void)addSubview:(NSView*)view;
 - (NSPoint)convertPoint:(NSPoint)point toView:(NSView*)view;
 - (NSPoint)convertPoint:(NSPoint)point fromView:(NSView*)view;
+- (NSSize)convertSizeToBacking:(NSSize)size;
 - (void)setHidden:(BOOL)hidden;
 - (BOOL)isHidden;
 - (id)window;
@@ -188,6 +189,13 @@ int probe_setup(void) {
 int probe_pump(void) {
     [NSApp nextEventMatchingMask:~0UL untilDate:nil inMode:nil dequeue:YES];
     return 0;
+}
+
+int probe_detached_backing_width(void) { return (int)[[NSView new] convertSizeToBacking:(NSSize){400, 300}].width; }
+int probe_content_backing(int height) {
+    NSView* view = [g_window contentView];
+    NSSize size = [view convertSizeToBacking:[view bounds].size];
+    return (int)(height ? size.height : size.width);
 }
 
 int probe_frame_height(void) { return (int)[g_window frame].size.height; }

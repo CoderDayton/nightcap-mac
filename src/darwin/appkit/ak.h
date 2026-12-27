@@ -91,6 +91,7 @@ struct State : Obj {
     std::string title;
     std::uint64_t style_mask = 0;
     int backend_id = 0;
+    double told_scale = 0;
     int number = 0;
     bool visible = false;
     bool key = false;

@@ -159,8 +159,11 @@ public:
         window::host::MakeFullscreen(id_of(window), fullscreen);
     }
     double window_scale(int window) override {
-        SDL_Window* w = find(window);
-        return w != nullptr ? static_cast<double>(SDL_GetWindowPixelDensity(w)) : 1.0;
+        const auto id = window == 0 ? window::host::GameWindowId() : id_of(window);
+        SDL_Window* w = window::host::SdlWindowOf(id);
+        // SDL derives pixel density from the rounded width, so only use it to detect a 1:1 buffer.
+        if (w == nullptr || SDL_GetWindowPixelDensity(w) == 1.0F) return 1.0;
+        return SDL_GetWindowDisplayScale(w);
     }
 
     std::vector<Display> displays() override {
@@ -334,6 +337,9 @@ private:
                 r.kind = EventKind::kWindowFullscreen;
             } else if (resized->change == platform::WindowChange::kLeaveFullscreen) {
                 r.kind = EventKind::kWindowWindowed;
+            } else if (resized->change == platform::WindowChange::kPixelSizeChanged ||
+                       resized->change == platform::WindowChange::kDisplayScaleChanged) {
+                r.kind = EventKind::kWindowScale;
             } else {
                 return;
             }
