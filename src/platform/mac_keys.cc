@@ -181,6 +181,11 @@ std::uint32_t WithoutKeySides(std::uint32_t mac_flags) {
     return flags;
 }
 
+std::uint32_t WithAltGrAsOption(std::uint32_t mac_flags) {
+    const bool alt_gr = (mac_flags & kKeyEvent) != 0 && (mac_flags & kMacFlagRightOption) != 0;
+    return alt_gr ? mac_flags | kMacFlagOption : mac_flags;
+}
+
 std::uint32_t LinuxShortcutScancode(std::uint32_t sdl_scancode, std::uint32_t sdl_keymod) {
     switch (sdl_scancode) {
     case SDL_SCANCODE_LCTRL: return SDL_SCANCODE_LGUI;

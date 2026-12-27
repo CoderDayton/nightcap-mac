@@ -532,7 +532,10 @@ void convert_raw(const appkit::RawEvent& raw, Id app) {
     if (scrolled && scrolled->x == 0 && scrolled->y == 0) return;
     const double h = content_height(window);
     Id event = make_event(type, window, Point{x, h - y});
-    set_number_prop(event, "modifierFlags", static_cast<double>(raw.modifiers));
+    // Qt takes no key from AltGr's own bit. A web panel does, and would take Option for Alt.
+    const bool qt_modifier = type == kFlags && is_qt_input(S(window).first_responder);
+    set_number_prop(event, "modifierFlags",
+                    static_cast<double>(qt_modifier ? platform::WithAltGrAsOption(raw.modifiers) : raw.modifiers));
     set_number_prop(event, "buttonNumber", raw.button);
     set_number_prop(event, "clickCount", raw.click_count);
     set_number_prop(event, "keyCode", raw.key);

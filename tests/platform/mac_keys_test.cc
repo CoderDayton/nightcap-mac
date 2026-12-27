@@ -69,6 +69,14 @@ TEST(MacKeysTest, AModifiersOwnFlagsTurnBackIntoThoseOfOtherEvents) {
     EXPECT_EQ(WithoutKeySides(kMacFlagControl), kMacFlagControl);
 }
 
+TEST(MacKeysTest, AltGrsOwnEventCanCountAsRightOption) {
+    EXPECT_EQ(WithAltGrAsOption(StudioModifierKeyFlags(SDL_KMOD_MODE)), StudioModifierKeyFlags(SDL_KMOD_RALT));
+    EXPECT_EQ(WithAltGrAsOption(StudioModifierKeyFlags(SDL_KMOD_MODE | SDL_KMOD_LSHIFT)),
+              StudioModifierKeyFlags(SDL_KMOD_RALT | SDL_KMOD_LSHIFT));
+    EXPECT_EQ(WithAltGrAsOption(StudioModifierKeyFlags(SDL_KMOD_LSHIFT)), StudioModifierKeyFlags(SDL_KMOD_LSHIFT));
+    EXPECT_EQ(WithAltGrAsOption(kMacFlagRightOption), kMacFlagRightOption) << "a key typed with AltGr held";
+}
+
 TEST(MacKeysTest, EncodesPrintableKeysAsUtf8) {
     EXPECT_EQ(KeyText('a'), "a");
     EXPECT_EQ(KeyText(0xE9), "\xC3\xA9");

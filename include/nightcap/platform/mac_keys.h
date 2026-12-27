@@ -44,6 +44,7 @@ std::uint32_t LinuxShortcutKeymod(std::uint32_t sdl_keymod);
 std::uint32_t StudioModifierKeyFlags(std::uint32_t sdl_keymod);
 // The same keys as every other event has them; other flags stay as they are.
 std::uint32_t WithoutKeySides(std::uint32_t mac_flags);
+std::uint32_t WithAltGrAsOption(std::uint32_t mac_flags);
 std::uint32_t LinuxShortcutScancode(std::uint32_t sdl_scancode, std::uint32_t sdl_keymod);
 // The character AppKit gives a key KeyText has none for (Return, Backspace, arrows, F-keys, the keypad); 0 for others.
 std::uint32_t MacKeyCharacter(std::uint32_t sdl_scancode, std::uint32_t sdl_keymod);
