@@ -64,8 +64,17 @@ TEST_F(ExperiencesControllerTest, EverythingIsListedUntilAnOwnerIsPicked) {
     ASSERT_TRUE(Settled(*experiences));
     EXPECT_EQ(experiences->owner(), QStringLiteral("-1"));
     EXPECT_EQ(experiences->games()->count(), 2);
+    // Only the group's card names its owner, and only while the list is mixed.
+    const auto details = [&] {
+        QStringList all;
+        for (int row = 0; row < experiences->games()->count(); ++row)
+            all << experiences->games()->value(row, QStringLiteral("detail")).toString();
+        return all;
+    };
+    EXPECT_EQ(details().filter(QStringLiteral("Studio Club")).size(), 1);
     experiences->choose(QStringLiteral("7"));
     EXPECT_EQ(experiences->games()->count(), 1);
+    EXPECT_TRUE(details().filter(QStringLiteral("Studio Club")).isEmpty());
     experiences->choose(QStringLiteral("0"));
     EXPECT_EQ(experiences->games()->count(), 1);
 }

@@ -446,9 +446,15 @@ void ExperiencesController::Show() {
                       << tr("%1 visits").arg(Short(experience.stats->visits));
                 if (const int liked = Liked(*experience.stats); liked >= 0) stats << tr("%1% liked").arg(liked);
             }
+            // In the mixed list a group's card says whose it is, first, so a narrow card cuts the date instead.
+            QStringList detail;
+            if (owner_ == kAll) {
+                const auto group = std::ranges::find(groups_, experience.group, &session::StudioGroup::id);
+                if (group != groups_.end()) detail << ToQString(group->name);
+            }
+            if (!ago.isEmpty()) detail << tr("Updated %1").arg(ago);
             games.push_back(
-                {QString::number(experience.universe), ToQString(experience.name),
-                 ago.isEmpty() ? QString() : tr("Updated %1").arg(ago),
+                {QString::number(experience.universe), ToQString(experience.name), detail.join(QStringLiteral(" · ")),
                  experience.is_public ? tr("Public") : tr("Private"), stats.join(QStringLiteral(" · ")), QString(),
                  Picture(experience.universe), fetching_.contains(experience.universe), experience.root_place > 0});
         }
