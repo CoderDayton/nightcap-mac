@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "nightcap/loader/host_library.h"
+#include "nightcap/platform/cursor.h"
 
 namespace nightcap::darwin {
 
@@ -173,7 +174,8 @@ public:
     virtual void set_clipboard_image(const std::string& png) { (void)png; }
     virtual void set_cursor_visible(bool visible) = 0;
     // Shape 0 arrow, 1 text, 2 pointing hand, 3 custom (rgba is w*h*4 bytes, hot spot in pixels), 4 crosshair,
-    // 5 left-right resize, 6 up-down, 7 NE-SW, 8 NW-SE, 9 not allowed, 10 hand grab.
+    // 5 left-right resize, 6 up-down, 7 NE-SW, 8 NW-SE, 9 not allowed, 10 move, 11 open hand,
+    // 12 closed hand.
     virtual void set_cursor(int shape, const unsigned char* rgba, int width, int height, int hot_x, int hot_y) {
         (void)shape, (void)rgba, (void)width, (void)height, (void)hot_x, (void)hot_y;
     }
@@ -346,6 +348,8 @@ std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path& window_st
 bool add_stock_cursor(const std::filesystem::path& guest_png, bool text);
 // Desktop cursors in place of the standard ones. From any thread.
 void set_system_cursors(bool on);
+// How the open and closed hands find the desktop's cursor theme.
+void read_cursor_theme_with(CursorTheme (*read)());
 void set_game_session_active(bool active);
 // From any thread; the game window takes it on its next event pump.
 void set_game_title(std::string title);

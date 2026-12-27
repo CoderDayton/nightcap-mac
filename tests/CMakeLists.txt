@@ -836,6 +836,7 @@ if(TARGET Nightcap::WindowSupport)
     window/present_gate_test.cc
     window/steam_overlay_test.cc
     window/stock_cursors_test.cc
+    window/theme_cursor_test.cc
     window/window_flags_test.cc)
   target_link_libraries(window_test PRIVATE
     Nightcap::WindowSupport

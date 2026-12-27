@@ -104,6 +104,8 @@ typedef struct {
 @interface NSCursor : NSObject
 + (id)currentCursor;
 + (id)arrowCursor;
++ (id)openHandCursor;
++ (id)closedHandCursor;
 + (id)resizeUpDownCursor;
 + (id)_windowResizeEastWestCursor;
 - (id)initWithImage:(id)image hotSpot:(NSPoint)hot;
@@ -2081,6 +2083,14 @@ int probe_tracker_moves(void) { return g_tracker_moves; }
 
 int probe_cursor_left_right(void) {
     [[NSCursor _windowResizeEastWestCursor] set];
+    return 0;
+}
+int probe_cursor_open_hand(void) {
+    [[NSCursor openHandCursor] set];
+    return 0;
+}
+int probe_cursor_closed_hand(void) {
+    [[NSCursor closedHandCursor] set];
     return 0;
 }
 int probe_cursor_up_down(void) {

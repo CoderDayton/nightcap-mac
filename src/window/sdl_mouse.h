@@ -15,6 +15,9 @@ struct SDL_Window;
 
 namespace nightcap::window {
 
+// Where the hand cursors ask for the desktop's theme, the first time one shows.
+void ReadCursorThemeWith(CursorTheme (*read)());
+
 class SdlCursorCache final {
 public:
     static constexpr std::size_t kCustomLimit = 16;
@@ -37,7 +40,7 @@ private:
     SDL_Cursor* System(CursorShape shape);
     SDL_Cursor* Build(const CursorImagePtr& image);
 
-    std::array<SDL_Cursor*, static_cast<std::size_t>(CursorShape::kMove) + 1> system_{};
+    std::array<SDL_Cursor*, static_cast<std::size_t>(CursorShape::kClosedHand) + 1> system_{};
     std::vector<Custom> custom_;
     SDL_Cursor* in_use_ = nullptr;
 };

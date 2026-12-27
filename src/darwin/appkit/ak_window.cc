@@ -44,6 +44,7 @@
 #include "nightcap/platform/mac_keys.h"
 #include "graphics/metal.h"
 #include "libsystem/file_overlay.h"
+#include "window/sdl_mouse.h"
 #include "window/stock_cursors.h"
 #include "window/window.h"
 
@@ -498,6 +499,8 @@ public:
                 CursorShape::kResizeNwSe,
                 CursorShape::kNotAllowed,
                 CursorShape::kMove,
+                CursorShape::kOpenHand,
+                CursorShape::kClosedHand,
             };
             const auto index = static_cast<std::size_t>(shape);
             cursor_shape_ = index < kShapes.size() ? kShapes[index] : CursorShape::kArrow;
@@ -831,6 +834,8 @@ void set_game_title(std::string title) { window::host::SetGameTitle(std::move(ti
 
 void set_system_cursors(bool on) { g_system_cursors.store(on, std::memory_order_relaxed); }
 
+void read_cursor_theme_with(CursorTheme (*read)()) { window::ReadCursorThemeWith(read); }
+
 bool add_stock_cursor(const std::filesystem::path& guest_png, bool text) {
     std::string storage;
     return g_stock_cursors.Add(overlay_read_path(guest_png.c_str(), storage),
@@ -853,6 +858,7 @@ std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path&, const st
     return nullptr;
 }
 void set_system_cursors(bool) {}
+void read_cursor_theme_with(CursorTheme (*)()) {}
 bool add_stock_cursor(const std::filesystem::path&, bool) { return false; }
 void set_game_session_active(bool) {}
 void set_game_title(std::string) {}

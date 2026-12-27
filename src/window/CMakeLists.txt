@@ -14,6 +14,7 @@ add_library(nightcap_window_support STATIC
   sdl_mouse.cc
   steam_overlay.cc
   stock_cursors.cc
+  theme_cursor.cc
   window_flags.cc
   x11_pointer.cc)
 add_library(Nightcap::WindowSupport ALIAS nightcap_window_support)

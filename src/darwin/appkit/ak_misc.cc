@@ -501,15 +501,18 @@ Id cursor_shared(Class cls, Sel sel) {
         {"_windowResizeNorthEastSouthWestCursor", 7},
         {"_windowResizeNorthWestSouthEastCursor", 8},
         {"operationNotAllowedCursor", 9},
-        {"openHandCursor", 10},
-        {"closedHandCursor", 10},
+        {"_moveCursor", 10},
+        {"openHandCursor", 11},
+        {"closedHandCursor", 12},
     };
-    static Id shared[11] = {};
+    static Id shared[13] = {};
     const std::string_view name = sel;
     int shape = 0;
     for (const auto& [known, number] : kShapes) {
         if (name == known) shape = number;
     }
+    // The Player's hands are the move arrow.
+    if (shape > 10 && !host_displays()) shape = 10;
     if (shared[shape] == nullptr) {
         shared[shape] = objc::retain(fresh(cls));
         set_number_prop(shared[shape], "shape", shape);
@@ -1350,7 +1353,7 @@ void define_misc() {
     for (const char* name :
          {"arrowCursor", "IBeamCursor", "pointingHandCursor", "crosshairCursor", "openHandCursor", "closedHandCursor",
           "resizeLeftRightCursor", "resizeUpDownCursor", "operationNotAllowedCursor", "dragCopyCursor",
-          "dragLinkCursor", "_windowResizeEastWestCursor", "_windowResizeNorthSouthCursor",
+          "dragLinkCursor", "_moveCursor", "_windowResizeEastWestCursor", "_windowResizeNorthSouthCursor",
           "_windowResizeNorthEastSouthWestCursor", "_windowResizeNorthWestSouthEastCursor"}) {
         cursor.cmethod(name, cursor_shared);
     }

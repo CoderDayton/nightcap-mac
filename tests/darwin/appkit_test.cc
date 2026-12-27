@@ -1083,6 +1083,19 @@ TEST_F(DarwinAppKit, ResizeCursorsReachTheBackendAsResizeCursors) {
     EXPECT_EQ(backend()->cursor_shape(), 6);
 }
 
+TEST_F(DarwinAppKit, OnlyStudioTellsTheHandCursorsFromTheMoveArrow) {
+    use_host_displays(true);
+    call("_probe_cursor_open_hand");
+    EXPECT_EQ(backend()->cursor_shape(), 11);
+    call("_probe_cursor_closed_hand");
+    EXPECT_EQ(backend()->cursor_shape(), 12);
+    use_host_displays(false);
+    call("_probe_cursor_open_hand");
+    EXPECT_EQ(backend()->cursor_shape(), 10);
+    call("_probe_cursor_closed_hand");
+    EXPECT_EQ(backend()->cursor_shape(), 10);
+}
+
 TEST_F(DarwinAppKit, ACursorMadeFromACGImageKeepsItsPicture) {
     call("_probe_cursor_from_cg_image");
     EXPECT_EQ(backend()->cursor_shape(), 3);

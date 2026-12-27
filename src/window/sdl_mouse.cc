@@ -9,9 +9,37 @@
 #include <utility>
 
 #include "nightcap/graphics/surface_commits.h"
+#include "window/theme_cursor.h"
 
 namespace nightcap::window {
 namespace {
+
+CursorTheme (*g_read_theme)() = nullptr;
+
+SDL_Surface* SurfaceOf(const CursorImage& image) {
+    return SDL_CreateSurfaceFrom(static_cast<int>(image.width), static_cast<int>(image.height), SDL_PIXELFORMAT_RGBA32,
+                                 const_cast<std::uint8_t*>(image.rgba.data()), static_cast<int>(image.width * 4));
+}
+
+SDL_Cursor* HandCursor(CursorShape shape) {
+    const CursorTheme theme = g_read_theme != nullptr ? g_read_theme() : CursorTheme{};
+    const std::vector<CursorImage> images = shape == CursorShape::kOpenHand
+                                                ? LoadThemeCursor(theme, {"grab", "openhand"})
+                                                : LoadThemeCursor(theme, {"grabbing", "closedhand"});
+    if (images.empty()) return nullptr;
+    SDL_Surface* const surface = SurfaceOf(images.front());
+    if (surface == nullptr) return nullptr;
+    for (std::size_t i = 1; i < images.size(); ++i) {
+        SDL_Surface* const sharper = SurfaceOf(images[i]);
+        if (sharper == nullptr) continue;
+        SDL_AddSurfaceAlternateImage(surface, sharper);
+        SDL_DestroySurface(sharper);
+    }
+    SDL_Cursor* const cursor =
+        SDL_CreateColorCursor(surface, static_cast<int>(images.front().hot_x), static_cast<int>(images.front().hot_y));
+    SDL_DestroySurface(surface);
+    return cursor;
+}
 
 std::uint64_t Digest(const CursorImage& image) {
     std::uint64_t digest = 1469598103934665603ULL;
@@ -32,6 +60,8 @@ bool SamePicture(const CursorImage& a, const CursorImage& b) {
 }
 
 }
+
+void ReadCursorThemeWith(CursorTheme (*read)()) { g_read_theme = read; }
 
 SdlCursorCache::~SdlCursorCache() {
     for (SDL_Cursor* cursor : system_) {
@@ -58,12 +88,17 @@ SDL_Cursor* SdlCursorCache::System(CursorShape shape) {
     case CursorShape::kResizeNeSw: id = SDL_SYSTEM_CURSOR_NESW_RESIZE; break;
     case CursorShape::kResizeNwSe: id = SDL_SYSTEM_CURSOR_NWSE_RESIZE; break;
     case CursorShape::kNotAllowed: id = SDL_SYSTEM_CURSOR_NOT_ALLOWED; break;
+    case CursorShape::kOpenHand:
+    case CursorShape::kClosedHand:
     case CursorShape::kMove: id = SDL_SYSTEM_CURSOR_MOVE; break;
     case CursorShape::kHidden:
     case CursorShape::kArrow:
     case CursorShape::kCustom: break;
     }
     const auto slot = static_cast<std::size_t>(shape);
+    if (system_[slot] == nullptr && (shape == CursorShape::kOpenHand || shape == CursorShape::kClosedHand)) {
+        system_[slot] = HandCursor(shape);
+    }
     if (system_[slot] == nullptr) system_[slot] = SDL_CreateSystemCursor(id);
     return system_[slot];
 }
@@ -132,9 +167,7 @@ SDL_Cursor* SdlCursorCache::Build(const CursorImagePtr& image) {
     }
     const std::size_t bytes = static_cast<std::size_t>(image->width) * image->height * 4;
     if (image->width == 0 || image->height == 0 || image->rgba.size() < bytes) return nullptr;
-    SDL_Surface* surface =
-        SDL_CreateSurfaceFrom(static_cast<int>(image->width), static_cast<int>(image->height), SDL_PIXELFORMAT_RGBA32,
-                              const_cast<std::uint8_t*>(image->rgba.data()), static_cast<int>(image->width * 4));
+    SDL_Surface* surface = SurfaceOf(*image);
     if (surface == nullptr) return nullptr;
     SDL_Cursor* cursor = SDL_CreateColorCursor(surface, static_cast<int>(image->hot_x), static_cast<int>(image->hot_y));
     SDL_DestroySurface(surface);

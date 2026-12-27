@@ -1771,6 +1771,9 @@ int main(int argc, char** argv, char** envp) {
     if (studio) nightcap::darwin::set_keychain_name("studio");
     // Qt places Studio's windows by the real displays; the Player keeps the single display it has always seen.
     if (studio) nightcap::darwin::use_host_displays(true);
+#ifdef NIGHTCAP_HAS_DESKTOP_GIO
+    if (studio) nightcap::darwin::appkit::read_cursor_theme_with(nightcap::desktop::ReadDesktopCursorTheme);
+#endif
 #ifdef NIGHTCAP_HAS_PLATFORM
     if (studio) nightcap::platform::UseStudioIdentity();
 #endif

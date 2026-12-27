@@ -38,6 +38,8 @@ enum class CursorShape : std::uint8_t {
     kResizeNwSe,
     kNotAllowed,
     kMove,
+    kOpenHand,
+    kClosedHand,
 };
 
 using CursorImagePtr = std::shared_ptr<const CursorImage>;

@@ -99,9 +99,9 @@ const char* cursor_named(std::uint32_t shape) {
     case 14:
     case 15: return "operationNotAllowedCursor";
     case 13:
-    case 16:
-    case 17:
-    case 32: return "openHandCursor";
+    case 32: return "_moveCursor";
+    case 16: return "openHandCursor";
+    case 17: return "closedHandCursor";
     case 18:
     case 25:
     case 26:
