@@ -228,8 +228,9 @@ Rectangle {
             Layout.maximumWidth: dock.sideWidth - Style.unit * 6.5 - 1
             implicitWidth: Layout.maximumWidth
             implicitHeight: Style.px(54)
-            leftPadding: Style.unit * 4
-            rightPadding: Style.unit * 4
+            // Tight, so the status still fits beside the tile at the narrowest sidebar.
+            leftPadding: Style.unit * 2.5
+            rightPadding: Style.unit * 3
             hoverEnabled: true
             Accessible.name: qsTr("%1: %2. Switch app").arg(appName.text).arg(statusLine.text)
             onClicked: menu.opened ? menu.close() : menu.open()
@@ -237,15 +238,15 @@ Rectangle {
             contentItem: RowLayout {
                 id: switchRow
 
-                spacing: Style.unit * 3
+                spacing: Style.unit * 2.5
 
-                AppTile {
-                    objectName: "dockTile"
+                AppArt {
+                    objectName: "dockArt"
                     Layout.alignment: Qt.AlignVCenter
                     side: dock.side
                     size: Style.px(36)
 
-                    // How the app stands, on the tile's corner, ringed to lift it off the drawing.
+                    // How the app stands, on the drawing's corner, ringed to set it apart.
                     Rectangle {
                         anchors.right: parent.right
                         anchors.bottom: parent.bottom
@@ -303,7 +304,6 @@ Rectangle {
                 }
                 Glyph {
                     Layout.alignment: Qt.AlignVCenter
-                    Layout.leftMargin: Style.unit
                     name: "chevron"
                     size: 14
                     rotation: menu.opened ? 0 : 180
@@ -505,10 +505,8 @@ Rectangle {
                     contentItem: RowLayout {
                         spacing: Style.unit * 3
 
-                        AppTile {
-                            objectName: "pickTile"
-                            Layout.preferredWidth: size
-                            Layout.preferredHeight: size
+                        AppArt {
+                            objectName: "pickArt"
                             side: app.modelData.id
                         }
                         ColumnLayout {

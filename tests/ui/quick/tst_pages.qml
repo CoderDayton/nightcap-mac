@@ -1079,11 +1079,30 @@ TestCase {
     }
 
     // The status's second line is the same with the pointer on it or away; ready puts both versions there.
+    function test_the_switch_status_fits_beside_the_drawing() {
+        const dock = findChild(window.contentItem, "dock")
+        const headline = findChild(dock, "dockHeadline")
+        const side = window.side
+        const width = window.width
+        window.width = 1100
+        window.switchSide("studio")
+        harness.openStudio()
+        try {
+            tryCompare(headline, "text", "Running · Studio 0.751", 5000)
+            compare(dock.sideWidth, Style.px(248))
+            tryCompare(headline, "truncated", false)
+        } finally {
+            harness.closeStudio()
+            window.switchSide(side)
+            window.width = width
+        }
+    }
+
     function test_the_switch_shows_each_app_its_own_drawing() {
         const dock = findChild(window.contentItem, "dock")
-        const button = findChild(dock, "dockTile")
+        const button = findChild(dock, "dockArt")
         compare(button.side, window.side)
-        tryCompare(findChild(button, "art"), "status", Image.Ready)
+        tryCompare(button, "status", Image.Ready)
         const menu = findChild(dock, "appMenu")
         menu.open()
         try {
@@ -1091,9 +1110,9 @@ TestCase {
             for (const app of ["player", "studio"]) {
                 const row = findChild(menu.contentItem, app === "player" ? "pickPlayer" : "pickStudio")
                 verify(row !== null, app)
-                const art = findChild(findChild(row, "pickTile"), "art")
+                const art = findChild(row, "pickArt")
                 tryCompare(art, "status", Image.Ready)
-                verify(String(art.source).endsWith("switch-" + app + ".svg"), art.source)
+                verify(String(art.source).endsWith("switch-" + app + ".png"), art.source)
             }
         } finally {
             menu.close()
