@@ -352,6 +352,8 @@ void set_system_cursors(bool on);
 void read_cursor_theme_with(CursorTheme (*read)());
 // How Studio learns the desktop's double-click time in milliseconds, the first time it asks.
 void read_double_click_time_with(std::optional<int> (*read)());
+// For the loader's `replacements`: has Studio's menus name shortcuts as Ctrl+C, not with a Mac's symbols.
+std::map<std::string, std::uintptr_t, std::less<>> studio_replacements();
 void set_game_session_active(bool active);
 // From any thread; the game window takes it on its next event pump.
 void set_game_title(std::string title);

@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -35,6 +36,9 @@ struct LoadOptions {
     // For kStub: an address to bind an unresolved data symbol to instead of a
     // code stub, or nothing to stub it. Objective-C class symbols are the use.
     std::function<std::optional<std::uintptr_t>(std::string_view)> unbound_data;
+    // What imports of a symbol bind to instead of its definition, as dyld's interposing does. Lookups by name still
+    // find the definition.
+    std::map<std::string, std::uintptr_t, std::less<>> replacements;
 };
 
 struct UnboundImport {

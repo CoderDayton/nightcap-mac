@@ -95,6 +95,22 @@ TEST(Linker, RunsFixtureExecutable) {
     EXPECT_EQ(run_main(linker), 47 + 0 + 52 + 2);
 }
 
+TEST(Linker, ReplacementsTakeImportsButNotLookups) {
+    NIGHTCAP_REQUIRE_FIXTURES();
+    const AddFunction hundred = [](int, int) { return 100; };
+    LoadOptions options;
+    options.replacements["_fixture_add"] = reinterpret_cast<std::uintptr_t>(hundred);
+    Linker linker(options);
+    const Result<void> loaded = load_and_init(linker, kFixtureDir / "fixture");
+    ASSERT_TRUE(loaded) << loaded.error().message;
+    // main's own call, the initializer's, and weak_ptr().
+    EXPECT_EQ(run_main(linker), 100 + 0 + 100 + 2);
+
+    const std::optional<std::uintptr_t> add = linker.find_symbol("_fixture_add");
+    ASSERT_TRUE(add);
+    EXPECT_EQ(reinterpret_cast<AddFunction>(*add)(1, 1), 1 + 1 + 42 + 2);
+}
+
 TEST(Linker, LoadsDependencyThroughRpath) {
     NIGHTCAP_REQUIRE_FIXTURES();
     Linker linker;

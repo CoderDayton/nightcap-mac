@@ -9,6 +9,8 @@
 #include <cstdint>
 #include <filesystem>
 #include <format>
+#include <functional>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -17,6 +19,7 @@
 #include <vector>
 
 #include "../libsystem/images.h"
+#include "nightcap/darwin/appkit.h"
 #include "nightcap/darwin/dispatch.h"
 
 namespace nightcap::darwin::ak {
@@ -285,6 +288,19 @@ bool before_qt_event(void** event) {
     return false;
 }
 
+constexpr const char* kShortcutText = "__ZNK12QKeySequence8toStringENS_14SequenceFormatE";
+// Qt's native format on a Mac is the symbols on a Mac keyboard. The portable one is the words of other keyboards.
+void* shortcut_in_words(void* text, const void* shortcut, int) {
+    constexpr int kPortableText = 1;
+    using ToString = void* (*)(void* text, const void* shortcut, int format);
+    static const ToString to_string = [] {
+        ToString function = nullptr;
+        find(function, kShortcutText);
+        return function;
+    }();
+    return to_string(text, shortcut, kPortableText);
+}
+
 bool g_asked = false;
 // Long enough for the engine to take the new color, or the new size, and draw.
 constexpr std::chrono::milliseconds kEngineDraws{150};
@@ -340,3 +356,11 @@ void refresh_qt_widget_colors() {
 }
 
 }  // namespace nightcap::darwin::ak
+
+namespace nightcap::darwin::appkit {
+
+std::map<std::string, std::uintptr_t, std::less<>> studio_replacements() {
+    return {{ak::kShortcutText, reinterpret_cast<std::uintptr_t>(&ak::shortcut_in_words)}};
+}
+
+}  // namespace nightcap::darwin::appkit

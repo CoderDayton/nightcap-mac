@@ -1846,6 +1846,7 @@ int main(int argc, char** argv, char** envp) {
 
     use_roblox_temporary_directory(paths, studio, child);
     options.unbound_data = [](std::string_view symbol) { return nightcap::darwin::missing_class_address(symbol); };
+    if (studio) options.replacements = nightcap::darwin::appkit::studio_replacements();
     nightcap::darwin::attach_thread();
     nightcap::darwin::AudioDevices audio;
     if (session) audio = {session->settings.audio.output_device, session->settings.audio.input_device};

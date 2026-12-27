@@ -580,7 +580,11 @@ Result<std::uint64_t> Linker::State::resolve_bind(const LoadedImage& image, cons
         if (auto coalesced = coalesced_lookup(load_order.staged(), bind.symbol)) found = coalesced;
     }
 
-    if (found) return found->address + static_cast<std::uint64_t>(bind.addend);
+    if (found) {
+        const auto replacement = options.replacements.find(bind.symbol);
+        const std::uintptr_t address = replacement != options.replacements.end() ? replacement->second : found->address;
+        return address + static_cast<std::uint64_t>(bind.addend);
+    }
     if (bind.weak_import || missing_weak_library) {
         if (weak_seen.insert(library + '\n' + bind.symbol).second)
             weak_unresolved.push_back(UnboundImport{image.path.string(), library, bind.symbol});
