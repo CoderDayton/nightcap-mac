@@ -838,17 +838,29 @@ TypeMenu type_menu(Id panel) {
     std::rotate(menu.types.begin(), current, current + 1);
     return menu;
 }
+bool names_one_of(const std::string& path, const std::vector<std::string>& extensions) {
+    const auto same = [](unsigned char a, unsigned char b) { return std::tolower(a) == std::tolower(b); };
+    return std::ranges::any_of(extensions, [&](const std::string& extension) {
+        const std::string ending = "." + extension;
+        return path.size() > ending.size() &&
+               std::equal(ending.begin(), ending.end(), path.end() - static_cast<std::ptrdiff_t>(ending.size()), same);
+    });
+}
+// Whether a saved file's name lacks its type. "Map v1.2" has no type unless the panel offers every file.
+bool lacks_type(const appkit::FilePanel& panel, const std::filesystem::path& file) {
+    if (panel.extensions.empty()) return false;
+    if (!file.has_extension()) return true;
+    return !names_one_of(file.string(), panel.extensions) &&
+           std::ranges::none_of(panel.types, [&](const appkit::FileType& type) {
+               return type.extensions.empty() || names_one_of(file.string(), type.extensions);
+           });
+}
 // The desktop's window doesn't say which type was chosen, so the file's extension does.
-void choose_type(Id panel, std::string path) {
+void choose_type(Id panel, const std::string& path) {
     const TypeMenu menu = type_menu(panel);
     if (menu.types.empty()) return;
-    std::ranges::transform(path, path.begin(), [](unsigned char c) { return std::tolower(c); });
-    const auto names = [&path](std::string extension) {
-        std::ranges::transform(extension, extension.begin(), [](unsigned char c) { return std::tolower(c); });
-        return path.ends_with("." + extension);
-    };
-    auto type = std::ranges::find_if(
-        menu.types, [&](const auto& each) { return std::ranges::any_of(each.second.extensions, names); });
+    auto type =
+        std::ranges::find_if(menu.types, [&](const auto& each) { return names_one_of(path, each.second.extensions); });
     if (type == menu.types.end()) {
         type = std::ranges::find_if(menu.types, [](const auto& each) { return each.second.extensions.empty(); });
     }
@@ -893,8 +905,7 @@ void ask_for_files(appkit::FilePanel panel, appkit::FilesPicked picked) {
     appkit_backend().pick_files(panel, [panel, picked = std::move(picked)](std::vector<std::string> paths) {
         on_main_queue([panel, picked, paths = std::move(paths)]() mutable {
             std::filesystem::path file(paths.empty() ? "" : paths.front());
-            if (panel.kind == appkit::FilePanel::Kind::kSave && !file.empty() && !file.has_extension() &&
-                !panel.extensions.empty()) {
+            if (panel.kind == appkit::FilePanel::Kind::kSave && !file.empty() && lacks_type(panel, file)) {
                 file += "." + panel.extensions.front();
                 // The user was asked about replacing the name without the extension, not this file: ask again with it.
                 std::error_code error;

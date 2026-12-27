@@ -2295,6 +2295,16 @@ TEST_F(DarwinAppKitFilePanel, ASavePanelAnswersAfterBeginReturns) {
     }
 }
 
+TEST_F(DarwinAppKitFilePanel, ASavedNameWithADotStillGetsItsExtension) {
+    for (const auto& [picked, kept] : {std::pair{"Map v1.2", "Map v1.2.rbxl"}, {"Map v1.2.RBXL", "Map v1.2.RBXL"}}) {
+        answers_ = {{(folder_ / picked).string()}};
+        asked_.clear();
+        save(0);
+        EXPECT_EQ(answer(), 1);
+        EXPECT_EQ(saved(), (folder_ / kept).string());
+    }
+}
+
 TEST_F(DarwinAppKitFilePanel, ASaveAsksAgainBeforeReplacingAFileTheUserDidNotName) {
     const std::filesystem::path taken = folder_ / "Mine.rbxl";
     std::ofstream(taken) << "place";
