@@ -147,6 +147,8 @@ struct WaylandSubsurfaces::Impl {
     bool blank = true;
     std::uint32_t format = kXrgb8888;
     std::vector<Child*> children;
+    // A new child starts above everything, a window attached to this one included, until the next `Stack`.
+    bool added = false;
     bool moved = false;
     int geometry_width = 0, geometry_height = 0;
     // The window's size in pixels at the last fill that covered it; a painted fill of another size keeps.
@@ -392,6 +394,7 @@ WaylandSubsurfaces::Child* WaylandSubsurfaces::Add() {
     }
     w.marshal(child->surface, 6, nullptr, w.version(child->surface), 0);
     s.children.push_back(child);
+    s.added = true;
     w.flush(s.display);
     return child;
 }
@@ -437,8 +440,8 @@ std::vector<const WaylandSubsurfaces::Child*> WaylandSubsurfaces::Over() const {
 }
 
 void WaylandSubsurfaces::Stack(const std::vector<Child*>& over) {
-    if (std::ranges::equal(over, Over())) return;
     Impl& s = *impl_;
+    if (!std::exchange(s.added, false) && std::ranges::equal(over, Over())) return;
     const Wayland& w = s.w;
     std::vector<Child*> stacked;
     for (Child* child : s.children) {

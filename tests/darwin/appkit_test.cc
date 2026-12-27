@@ -1010,6 +1010,14 @@ TEST_F(DarwinAppKitPopups, FramelessToolWindowsOpenInPlaceAndTakeTheKeyboard) {
     send(window_, appkit::EventKind::kKeyDown);
     EXPECT_EQ(call("_probe_tool_panel_keys"), 1);
 }
+TEST_F(DarwinAppKitPopups, FloatingPanelsArePartOfTheirWindow) {
+    EXPECT_FALSE(backend()->opened(call("_probe_open_menu"))->panel);
+    const int panel = call("_probe_open_floating_panel");
+    const auto spec = backend()->opened(panel);
+    ASSERT_TRUE(spec);
+    EXPECT_TRUE(spec->panel);
+    EXPECT_EQ(spec->popup_of, window_);
+}
 TEST_F(DarwinAppKitPopups, AToolWindowTakesTextInputThroughTheWindowThatHasTheKeyboard) {
     const auto takes_text = probe<int (*)(int)>(linker_, "_probe_qt_input_takes_text");
     ASSERT_NE(takes_text, nullptr);

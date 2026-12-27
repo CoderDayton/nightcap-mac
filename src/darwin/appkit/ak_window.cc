@@ -19,6 +19,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -34,6 +35,7 @@
 #include "nightcap/graphics/surface_commits.h"
 #include "nightcap/perf/trace.h"
 #if NIGHTCAP_HAVE_METAL
+#include "nightcap/graphics/attached_window.h"
 #include "nightcap/graphics/dead_keys.h"
 #include "nightcap/graphics/window_drag.h"
 #include "nightcap/graphics/window_looks.h"
@@ -130,6 +132,7 @@ public:
         mtl::close_layers(0);
 #if NIGHTCAP_HAVE_METAL
         nightcap::graphics::CloseWindowDrags();
+        panels_.clear();
         nightcap::graphics::CloseWindowLooks();
 #endif
         window::host::Stop();
@@ -165,10 +168,20 @@ public:
         perf::TraceScope trace(perf::ActiveProfileTrace(), "create window", "window");
         window::WindowOptions options;
         options.title = spec.title;
-        const SDL_Point origin = spec.popup_of != 0 ? SDL_Point{0, 0} : desktop_origin();
-        options.x = spec.x + origin.x, options.y = spec.y + origin.y;
+        SDL_Point origin = spec.popup_of != 0 ? SDL_Point{0, 0} : desktop_origin();
         options.parent = id_of(spec.popup_of);
         if (spec.popup_of != 0) options.popup = spec.tooltip ? window::Popup::kTooltip : window::Popup::kMenu;
+#if NIGHTCAP_HAVE_METAL
+        // The window system hangs no popup from an attached window, so a panel's menus hang from the panel's owner.
+        const auto over = panels_.find(spec.popup_of);
+        if (over != panels_.end()) {
+            options.parent = id_of(over->second.owner);
+            origin = {over->second.window->x(), over->second.window->y()};
+        }
+        if (spec.panel && nightcap::graphics::AttachedWindow::Available(find(spec.popup_of)))
+            options.popup = window::Popup::kPanel;
+#endif
+        options.x = spec.x + origin.x, options.y = spec.y + origin.y;
         options.width = spec.width, options.height = spec.height;
         options.resizable = spec.resizable;
         options.borderless = spec.borderless;
@@ -180,6 +193,14 @@ public:
         const std::uint32_t id = window::host::OpenWindow(options);
 #if NIGHTCAP_HAVE_METAL
         if (host_displays() && spec.popup_of == 0) nightcap::graphics::WatchForWindowDrags(find(static_cast<int>(id)));
+        const int made = static_cast<int>(id);
+        if (id != 0 && over != panels_.end()) hung_[made] = origin;
+        if (id != 0 && options.popup == window::Popup::kPanel) {
+            Panel panel{spec.popup_of, nightcap::graphics::AttachedWindow::Open(find(made), find(spec.popup_of))};
+            panel.window->Move(options.x, options.y);
+            panel.window->OwnerInUse((SDL_GetWindowFlags(find(spec.popup_of)) & SDL_WINDOW_INPUT_FOCUS) != 0);
+            panels_.insert_or_assign(made, std::move(panel));
+        }
 #endif
         trace.Arg("window", id);
         trace.Arg("over", spec.popup_of);
@@ -206,6 +227,8 @@ public:
         if (id_of(window) == window::host::GameWindowId()) mouse_lock_registered_ = false;
         mtl::close_layers(window);
 #if NIGHTCAP_HAVE_METAL
+        panels_.erase(window);
+        hung_.erase(window);
         nightcap::graphics::ForgetWindowLooks(find(window));
 #endif
         window::host::CloseWindow(id_of(window));
@@ -225,16 +248,25 @@ public:
         // Moving a fullscreen window commits its surface.
         const nightcap::graphics::SurfaceCommits::Hold commits = nightcap::graphics::WindowSurfaceCommits().ForCommit();
         SDL_SetWindowSize(w, width, height);
-        const SDL_Point origin = position_origin(w);
+#if NIGHTCAP_HAVE_METAL
+        if (const auto panel = panels_.find(window); panel != panels_.end()) return panel->second.window->Move(x, y);
+#endif
+        const SDL_Point origin = position_origin(window);
         SDL_SetWindowPosition(w, x + origin.x, y + origin.y);
     }
     void get_frame(int window, int& x, int& y, int& width, int& height) override {
         x = y = width = height = 0;
         if (SDL_Window* w = find(window)) {
-            SDL_GetWindowPosition(w, &x, &y);
-            const SDL_Point origin = position_origin(w);
-            x -= origin.x, y -= origin.y;
             SDL_GetWindowSize(w, &width, &height);
+#if NIGHTCAP_HAVE_METAL
+            if (const auto panel = panels_.find(window); panel != panels_.end()) {
+                x = panel->second.window->x(), y = panel->second.window->y();
+                return;
+            }
+#endif
+            SDL_GetWindowPosition(w, &x, &y);
+            const SDL_Point origin = position_origin(window);
+            x -= origin.x, y -= origin.y;
         }
     }
     void set_size_limits(int window, const SizeLimits& limits) override {
@@ -262,6 +294,9 @@ public:
         perf::TraceScope trace(perf::ActiveProfileTrace(), visible ? "show window" : "hide window", "window");
         trace.Arg("window", window);
         window::host::RevealWindow(id_of(window), visible, host_displays());
+#if NIGHTCAP_HAVE_METAL
+        if (const auto panel = panels_.find(window); panel != panels_.end()) panel->second.window->Show(visible);
+#endif
     }
     void raise(int window) override {
         if (SDL_Window* w = find(window)) SDL_RaiseWindow(w);
@@ -328,7 +363,9 @@ public:
         return {bounds.x, bounds.y};
     }
     // SDL counts a popup's position from its parent.
-    static SDL_Point position_origin(SDL_Window* w) {
+    SDL_Point position_origin(int window) const {
+        if (const auto hung = hung_.find(window); hung != hung_.end()) return hung->second;
+        SDL_Window* const w = find(window);
         const bool popup = w != nullptr && (SDL_GetWindowFlags(w) & (SDL_WINDOW_POPUP_MENU | SDL_WINDOW_TOOLTIP)) != 0;
         return popup ? SDL_Point{0, 0} : desktop_origin();
     }
@@ -369,9 +406,31 @@ public:
         if (out.empty()) out.push_back(Display{0, 0, 1920, 1080, 1, 60, ""});
         return out;
     }
+    // A panel being dragged has often moved on since the window system placed the pointer in it.
+    void follow_panel([[maybe_unused]] RawEvent& r) const {
+#if NIGHTCAP_HAVE_METAL
+        const auto panel = panels_.find(r.window);
+        if (panel == panels_.end()) return;
+        float x = 0, y = 0;
+        panel->second.window->Pointer(x, y);
+        r.x = static_cast<double>(x) - panel->second.window->x();
+        r.y = static_cast<double>(y) - panel->second.window->y();
+#endif
+    }
     void mouse_position(double& x, double& y) override {
         float fx = 0, fy = 0;
         SDL_GetGlobalMouseState(&fx, &fy);
+#if NIGHTCAP_HAVE_METAL
+        // SDL doesn't know where an attached window is.
+        SDL_Window* const focus = panels_.empty() ? nullptr : SDL_GetMouseFocus();
+        if (const auto panel = panels_.find(focus != nullptr ? static_cast<int>(SDL_GetWindowID(focus)) : 0);
+            panel != panels_.end()) {
+            SDL_Point owner{};
+            SDL_GetWindowPosition(find(panel->second.owner), &owner.x, &owner.y);
+            panel->second.window->Pointer(fx, fy);
+            fx += static_cast<float>(owner.x), fy += static_cast<float>(owner.y);
+        }
+#endif
         const SDL_Point origin = desktop_origin();
         fx -= static_cast<float>(origin.x), fy -= static_cast<float>(origin.y);
         if (SDL_GetMouseFocus() != nullptr) {
@@ -407,6 +466,7 @@ public:
         }
         out_ = nullptr;
 #if NIGHTCAP_HAVE_METAL
+        for (const auto& [id, panel] : panels_) panel.window->Settle();
         follow_drag(out);
 #endif
         const graphics::pacing::MainScope scope("gc flush");
@@ -676,13 +736,22 @@ private:
                 return;
             }
         } else if (const auto* moved = std::get_if<platform::WindowMovedEvent>(&event.payload)) {
+#if NIGHTCAP_HAVE_METAL
+            // Only `set_frame` moves an attached window.
+            if (panels_.contains(r.window)) return;
+#endif
             r.kind = EventKind::kWindowMoved;
-            const SDL_Point origin = position_origin(find(r.window));
+            const SDL_Point origin = position_origin(r.window);
             r.x = moved->x - origin.x, r.y = moved->y - origin.y;
         } else if (const auto* minimized = std::get_if<platform::WindowMinimizedEvent>(&event.payload)) {
             r.kind = minimized->minimized ? EventKind::kWindowMinimized : EventKind::kWindowRestored;
         } else if (const auto* focus = std::get_if<platform::WindowFocusEvent>(&event.payload)) {
             r.kind = focus->focused ? EventKind::kWindowFocus : EventKind::kWindowBlur;
+#if NIGHTCAP_HAVE_METAL
+            for (const auto& [id, panel] : panels_) {
+                if (panel.owner == r.window) panel.window->OwnerInUse(focus->focused);
+            }
+#endif
             // A title bar the app draws, and the clickable edges around it, change with the window's next commit.
             if (host_displays()) mtl::expose_window(r.window);
         } else if (const auto* crossing = std::get_if<platform::PointerCrossingEvent>(&event.payload)) {
@@ -692,12 +761,14 @@ private:
             r.kind = held != 0 ? EventKind::kMouseDragged : EventKind::kMouseMoved;
             if (held != 0) r.button = dragged_button(held);
             r.x = static_cast<double>(motion->x), r.y = static_cast<double>(motion->y);
+            if (held != 0) follow_panel(r);
             r.dx = static_cast<double>(motion->delta_x), r.dy = static_cast<double>(motion->delta_y);
             r.relative = motion->relative;
             r.modifiers = MacModifierFlags(SDL_GetModState());
         } else if (const auto* button = std::get_if<platform::MouseButtonEvent>(&event.payload)) {
             r.kind = button->pressed ? EventKind::kMouseDown : EventKind::kMouseUp;
             r.x = static_cast<double>(button->x), r.y = static_cast<double>(button->y);
+            follow_panel(r);
             r.button = mac_button(button->button);
             trace_click_wait(event, r);
             r.click_count = button->clicks;
@@ -817,6 +888,15 @@ private:
     std::optional<window::CursorShape> matched_stock_;
     bool cursor_hidden_ = false;
     bool mouse_lock_registered_ = false;
+#if NIGHTCAP_HAVE_METAL
+    struct Panel {
+        int owner;
+        std::unique_ptr<nightcap::graphics::AttachedWindow> window;
+    };
+    std::map<int, Panel> panels_;
+#endif
+    // Menus opened from a panel: where the panel was in the window they hang from.
+    std::map<int, SDL_Point> hung_;
     std::atomic<float> pointer_x_{0.0F};
     std::atomic<float> pointer_y_{0.0F};
     int last_cursor_kind_ = -1;

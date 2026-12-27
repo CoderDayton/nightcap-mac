@@ -694,15 +694,28 @@ bool Start(int width, int height, const char* title) {
 
 namespace {
 
+SDL_Window* MakePanel(const WindowOptions& options, SDL_WindowFlags flags) {
+    const SDL_PropertiesID make = SDL_CreateProperties();
+    SDL_SetNumberProperty(make, SDL_PROP_WINDOW_CREATE_FLAGS_NUMBER, static_cast<Sint64>(flags));
+    SDL_SetNumberProperty(make, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, options.width);
+    SDL_SetNumberProperty(make, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, options.height);
+    SDL_SetBooleanProperty(make, SDL_PROP_WINDOW_CREATE_WAYLAND_SURFACE_ROLE_CUSTOM_BOOLEAN, true);
+    SDL_Window* const window = SDL_CreateWindowWithProperties(make);
+    SDL_DestroyProperties(make);
+    return window;
+}
+
 std::uint32_t OpenPopup(const WindowOptions& options, bool high_density) {
     SDL_Window* const parent = SdlWindowOf(options.parent);
     if (parent == nullptr) return 0;
     const SDL_WindowFlags flags =
         WindowFlagsFor(WindowLook{.surface = options.surface, .high_density = high_density, .popup = options.popup});
     SDL_Window* const window =
-        SDL_CreatePopupWindow(parent, options.x, options.y, options.width, options.height, flags);
+        options.popup == Popup::kPanel
+            ? MakePanel(options, flags)
+            : SDL_CreatePopupWindow(parent, options.x, options.y, options.width, options.height, flags);
     if (window == nullptr) {
-        std::fprintf(stderr, "  [window] SDL_CreatePopupWindow failed: %s\n", SDL_GetError());
+        std::fprintf(stderr, "  [window] a popup could not be made: %s\n", SDL_GetError());
         return 0;
     }
     const std::uint32_t id = SDL_GetWindowID(window);

@@ -8,8 +8,9 @@
 namespace nightcap::window {
 
 enum class Surface { kNone, kOpenGl, kVulkan };
-// A window attached to another: a menu, or a tooltip the pointer passes through. Neither takes the keyboard.
-enum class Popup { kNone, kMenu, kTooltip };
+// A window attached to another: a menu, a tooltip the pointer passes through, or a panel its maker puts on screen with
+// `graphics::AttachedWindow`. None takes the keyboard.
+enum class Popup { kNone, kMenu, kTooltip, kPanel };
 
 struct WindowLook {
     Surface surface = Surface::kOpenGl;

@@ -109,6 +109,8 @@ struct WindowSpec {
     int popup_of = 0;
     // A popup the pointer passes through.
     bool tooltip = false;
+    // A popup that stays open beside its window, as a floating panel does.
+    bool panel = false;
 };
 
 // The smallest and largest content the user can resize a window to. 0 is no limit.

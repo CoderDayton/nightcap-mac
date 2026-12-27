@@ -95,6 +95,7 @@ add_library(nightcap_vulkan STATIC
   present_scaler.cc
   vulkan_device.cc
   vulkan_swapchain.cc
+  attached_window.cc
   wayland_client.cc
   wayland_subsurfaces.cc
   window_drag.cc

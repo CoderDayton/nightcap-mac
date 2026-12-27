@@ -51,6 +51,7 @@ struct Wayland {
     void* (*user_data)(Proxy*);
     void (*destroy_proxy)(Proxy*);
     const Interface* registry;
+    const Interface* callback;
     const Interface* compositor;
     const Interface* subcompositor;
     const Interface* surface;

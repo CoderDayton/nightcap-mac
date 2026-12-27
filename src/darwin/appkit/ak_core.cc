@@ -1339,6 +1339,11 @@ bool passes_clicks(Id window) {
     return S(window).popup_of != nullptr && is_tooltip(window) && number_prop(window, "ignoresMouseEvents") != 0;
 }
 
+// Studio's floating dock panels draw over their title bar; its ribbon menus have none.
+bool is_floating_dock(const State& s) {
+    return (s.style_mask & kStyleTitled) != 0 && (s.style_mask & kStyleUtility) != 0;
+}
+
 appkit::WindowSpec backend_spec(Id self) {
     const State& s = S(self);
     const Rect content = content_rect_for(s.frame, s.style_mask);
@@ -1357,6 +1362,7 @@ appkit::WindowSpec backend_spec(Id self) {
     if (s.popup_of != nullptr) {
         spec.popup_of = S(s.popup_of).backend_id;
         spec.tooltip = passes_clicks(self);
+        spec.panel = is_floating_dock(s);
     }
     return spec;
 }
