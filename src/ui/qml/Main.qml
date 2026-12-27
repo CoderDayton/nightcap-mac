@@ -330,6 +330,12 @@ QQC2.ApplicationWindow {
             return shown
         }
     }
+    StudioMcpSheet {
+        id: aiTools
+
+        objectName: "studioMcpSheet"
+        backend: window.backend
+    }
     AboutSheet {
         id: about
 
@@ -515,6 +521,7 @@ QQC2.ApplicationWindow {
                             side: window.side
                             topInset: window.ownTitleBar ? titleBar.height : 0
                             onAllServersRequested: window.show("servers")
+                            onAiToolsRequested: aiTools.open()
                         }
                         Loader {
                             id: serversSlot

@@ -3,9 +3,20 @@
 
 #include <QGuiApplication>
 #include <QClipboard>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSignalSpy>
 
+#include <functional>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+
 #include "bridge/value_convert.h"
+#include "nightcap/runtime/text_file.h"
 #include "ui/bridge_fixture.h"
 
 namespace nightcap::ui::testing {
@@ -14,6 +25,85 @@ namespace {
 using test_support::WriteFile;
 
 class ServicesBridgeTest : public BridgeTest {};
+
+class MapEnvironment : public runtime::Environment {
+public:
+    explicit MapEnvironment(std::map<std::string, std::string, std::less<>> values) : values_(std::move(values)) {}
+    std::optional<std::string> Get(std::string_view name) const override {
+        const auto found = values_.find(name);
+        return found == values_.end() ? std::nullopt : std::optional(found->second);
+    }
+
+private:
+    std::map<std::string, std::string, std::less<>> values_;
+};
+
+void WriteProgram(const std::filesystem::path& path, std::string_view text) {
+    WriteFile(path, text);
+    std::filesystem::permissions(path, std::filesystem::perms::owner_all);
+}
+
+TEST_F(ServicesBridgeTest, TheStudioMcpCommandFollowsHowNightcapIsInstalled) {
+    const std::string bin = (root() / "tools").string();
+    const std::filesystem::path program = root() / "opt" / "nightcap";
+    const auto command = [&](std::map<std::string, std::string, std::less<>> values) {
+        return StudioMcpSetup::Find(MapEnvironment(std::move(values)), program).command.join(u' ');
+    };
+    EXPECT_EQ(command({{"PATH", bin}}), ToQString(program.string()) + " --studio-mcp");
+    WriteProgram(root() / "tools" / "nightcap", "#!/bin/sh\n");
+    EXPECT_EQ(command({{"PATH", bin}}), "nightcap --studio-mcp");
+    const std::string appimage = (root() / "Night cap.AppImage").string();
+    WriteFile(appimage, "");
+    EXPECT_EQ(command({{"PATH", bin}, {"APPIMAGE", appimage}}), ToQString(appimage) + " --studio-mcp");
+    EXPECT_EQ(command({{"PATH", bin}, {"FLATPAK_ID", "io.example.app"}}), "flatpak run io.example.app --studio-mcp");
+    EXPECT_TRUE(StudioMcpSetup::Find(MapEnvironment({{"PATH", bin}}), program).tools.isEmpty());
+}
+
+// A desktop session's PATH lacks the folders that only a shell adds.
+TEST_F(ServicesBridgeTest, AiToolsAreFoundInTheUsersOwnInstallFolders) {
+    const std::filesystem::path home = root() / "someone";
+    WriteProgram(home / ".local" / "bin" / "nightcap", "#!/bin/sh\n");
+    WriteProgram(home / ".bun" / "bin" / "opencode", "#!/bin/sh\n");
+    const StudioMcpSetup setup = StudioMcpSetup::Find(
+        MapEnvironment({{"HOME", home.string()}, {"PATH", (root() / "empty").string()}}), root() / "opt" / "nightcap");
+    EXPECT_EQ(setup.command.join(u' '), "nightcap --studio-mcp");
+    ASSERT_EQ(setup.tools.size(), 1);
+    EXPECT_EQ(setup.tools.first().name, "OpenCode");
+    EXPECT_TRUE(setup.path.contains(ToQString((home / ".bun" / "bin").string())));
+}
+
+TEST_F(ServicesBridgeTest, StudioIsAddedToAnAiToolWithItsOwnCommand) {
+    StudioMcpController* mcp = Start().studioMcp();
+    EXPECT_EQ(mcp->tools(), (QStringList{"Claude Code", "Codex", "OpenCode"}));
+    const std::filesystem::path said = root() / "said";
+    const std::filesystem::path tools = root() / "home" / ".local" / "bin";
+    const std::string record = "#!/bin/sh\necho \"$@\" >> '" + said.string() + "'\n";
+    WriteProgram(tools / "claude", record);
+    WriteProgram(tools / "opencode", record);
+    WriteProgram(tools / "codex", "#!/bin/sh\necho no room >&2\nexit 1\n");
+    mcp->add("Claude Code");
+    EXPECT_TRUE(mcp->busy());
+    ASSERT_TRUE(WaitFor([&] { return !mcp->busy(); }));
+    mcp->add("OpenCode");
+    ASSERT_TRUE(WaitFor([&] { return !mcp->busy(); }));
+    EXPECT_EQ(mcp->added(), (QStringList{"Claude Code", "OpenCode"}));
+    EXPECT_EQ(runtime::ReadTextFile(said, false).text,
+              "mcp add --scope user robloxstudio -- nightcap --studio-mcp\n"
+              "mcp add robloxstudio --global -- nightcap --studio-mcp\n");
+    mcp->add("Codex");
+    ASSERT_TRUE(WaitFor([&] { return !mcp->busy(); }));
+    EXPECT_EQ(mcp->error(), "no room");
+    EXPECT_EQ(mcp->added().size(), 2);
+    EXPECT_EQ(mcp->json(),
+              "{\n"
+              "  \"mcpServers\": {\n"
+              "    \"robloxstudio\": {\n"
+              "      \"command\": \"nightcap\",\n"
+              "      \"args\": [\"--studio-mcp\"]\n"
+              "    }\n"
+              "  }\n"
+              "}");
+}
 
 TEST_F(ServicesBridgeTest, RecordListsUpdateRowsInPlaceWhenTheKeysMatch) {
     RecordList list({"key", "value"});

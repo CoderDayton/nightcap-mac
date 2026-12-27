@@ -433,6 +433,13 @@ bool ShootLauncher(const QString& out, const QString& theme) {
                                 R"({"version_name":"0.751.0.7511598","client_version":"version-f8"})");
         backend.studio()->updates()->load();
         studio_shot("studio-ready");
+        if (QObject* sheet = window->findChild<QObject*>(QStringLiteral("studioMcpSheet"))) {
+            QMetaObject::invokeMethod(sheet, "open");
+            studio_shot("studio-ai-tools");
+            sheet->setProperty("unfolded", true);
+            studio_shot("studio-ai-tools-json");
+            QMetaObject::invokeMethod(sheet, "close");
+        }
         // Set off by hand, so the shot shows the update before anything installs it.
         SettingItem* automatic = backend.config()->item(QStringLiteral("updates.automatic"));
         ok = automatic != nullptr && automatic->set(false) && ok;

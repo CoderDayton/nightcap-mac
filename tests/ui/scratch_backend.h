@@ -9,6 +9,9 @@
 #include <vector>
 
 #include "bridge/backend.h"
+#include "bridge/value_convert.h"
+#include "support/environment.h"
+#include "support/scratch.h"
 
 namespace nightcap::ui::testing {
 
@@ -61,6 +64,14 @@ inline BackendOptions ScratchOptions(const std::filesystem::path& root,
     options.game_program = root / "bin" / "nightcap";
     options.studio_entry.entry = root / "apps" / "io.github.CoderDayton.nightcap-mac-studio.desktop";
     options.studio_entry.program = options.game_program;
+    for (const char* tool : {"claude", "codex", "opencode"}) {
+        const std::filesystem::path program = root / "home" / ".local" / "bin" / tool;
+        test_support::WriteFile(program, "#!/bin/sh\n");
+        std::filesystem::permissions(program, std::filesystem::perms::owner_all);
+    }
+    options.studio_mcp =
+        StudioMcpSetup::Find(test_support::MapEnvironment({{"HOME", (root / "home").string()}}), options.game_program);
+    options.studio_mcp.command = {QStringLiteral("nightcap"), QStringLiteral("--studio-mcp")};
     options.audio = std::move(audio);
     options.gpus = std::make_shared<FakeGpus>();
     return options;

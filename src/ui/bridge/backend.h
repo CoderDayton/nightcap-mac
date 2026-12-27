@@ -43,6 +43,7 @@
 #include "bridge/theme_controller.h"
 #include "bridge/storage_controller.h"
 #include "bridge/studio_controller.h"
+#include "bridge/studio_mcp_controller.h"
 #include "bridge/studio_menu_controller.h"
 #include "bridge/updates_controller.h"
 #include "bridge/worker.h"
@@ -92,6 +93,7 @@ struct BackendOptions {
     std::filesystem::path appimage_studio_icon;
     LinkPlaces links;
     desktop::StudioEntryPlaces studio_entry;
+    StudioMcpSetup studio_mcp;
     std::function<void(const std::filesystem::path&)> refresh_app_cache;
     std::optional<std::filesystem::path> updater;
     std::optional<instance::InstanceDir> running;
@@ -143,6 +145,7 @@ class Backend : public QObject {
     Q_PROPERTY(nightcap::ui::AppIconController* studioIcon READ studioIcon CONSTANT)
     Q_PROPERTY(nightcap::ui::LinksController* links READ links CONSTANT)
     Q_PROPERTY(nightcap::ui::StudioMenuController* studioMenu READ studioMenu CONSTANT)
+    Q_PROPERTY(nightcap::ui::StudioMcpController* studioMcp READ studioMcp CONSTANT)
     Q_PROPERTY(nightcap::ui::LaunchOptionsController* launchOptions READ launchOptions CONSTANT)
     Q_PROPERTY(nightcap::ui::ThemeController* theme READ theme CONSTANT)
     Q_PROPERTY(nightcap::ui::BackgroundController* background READ background CONSTANT)
@@ -184,6 +187,7 @@ public:
     AppIconController* studioIcon() const { return studio_icon_; }
     LinksController* links() const { return links_; }
     StudioMenuController* studioMenu() const { return studio_menu_; }
+    StudioMcpController* studioMcp() const { return studio_mcp_; }
     LaunchOptionsController* launchOptions() const { return launch_options_; }
     ThemeController* theme() const { return theme_; }
     BackgroundController* background() const { return background_; }
@@ -270,6 +274,7 @@ private:
     AppIconController* studio_icon_;
     LinksController* links_;
     StudioMenuController* studio_menu_;
+    StudioMcpController* studio_mcp_;
     LaunchOptionsController* launch_options_;
     ThemeController* theme_;
     BackgroundController* background_;

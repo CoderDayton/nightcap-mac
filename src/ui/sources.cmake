@@ -100,6 +100,8 @@ set(NIGHTCAP_UI_SETTINGS_SOURCES
   bridge/updater_job.h
   bridge/studio_controller.cc
   bridge/studio_controller.h
+  bridge/studio_mcp_controller.cc
+  bridge/studio_mcp_controller.h
   bridge/studio_menu_controller.cc
   bridge/studio_menu_controller.h
   bridge/updates_controller.cc
@@ -201,6 +203,7 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/dialogs/SearchHit.qml
   qml/dialogs/SearchSheet.qml
   qml/dialogs/Sheet.qml
+  qml/dialogs/StudioMcpSheet.qml
   qml/dialogs/TextSheet.qml
   qml/dialogs/VariableSheet.qml)
 

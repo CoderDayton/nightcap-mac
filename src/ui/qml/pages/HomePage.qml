@@ -25,6 +25,7 @@ Flickable {
     // First launch: nothing to rejoin until Roblox is in, so the download takes the middle.
     readonly property bool firstRun: home.backend.updates.notInstalled || home.backend.updates.downloading
     signal allServersRequested
+    signal aiToolsRequested
 
     onSideChanged: sideFade.restart()
 
@@ -87,6 +88,14 @@ Flickable {
             color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
         }
 
+        LinkButton {
+            objectName: "aiTools"
+            visible: !home.player && home.studio.installed !== "" && !home.studio.updates.downloading
+            Layout.alignment: Qt.AlignHCenter
+            text: qsTr("Connect AI tools")
+            detail: qsTr("Lets Claude Code, Codex and others work in Studio")
+            onClicked: home.aiToolsRequested()
+        }
         ColumnLayout {
             objectName: "studioInstalling"
             visible: !home.player && home.studio.updates.downloading
