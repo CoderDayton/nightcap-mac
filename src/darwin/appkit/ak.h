@@ -113,6 +113,7 @@ struct State : Obj {
     bool fullscreen = false;
     bool shadow = false;
     bool layer_dirty = false;  // on a view: its layer, if any, is to be displayed
+    bool solid = false;        // on a view: when last drawn, it left nothing under it showing
 };
 
 State& S(Id self);
@@ -177,8 +178,11 @@ struct FocusTarget {
     graphics::Damage* damage;
     // What blended drawing goes over, in place of what is there already.
     std::optional<std::uint32_t> under;
+    std::span<const graphics::Box> over = {};  // In pixels, what solid views will draw over before this shows.
 };
 std::optional<FocusTarget> focus_target();
+// The focused view drew `box`, in pixels.
+void note_drawn(const graphics::Box& box, bool solid);
 
 // Another process's picture for a view. It is painted as its window goes on screen, over all that drew there: Qt
 // repaints its own background under a view it didn't make.

@@ -225,6 +225,32 @@ TEST_F(DarwinAppKit, AWidgetLeavesNothingWhereItNoLongerIs) {
     EXPECT_EQ(pixel(105), kBlack);
 }
 
+TEST_F(DarwinAppKit, AStudioWidgetShowsAgainOnceWhatCoveredItTurnsClearOrGoes) {
+    constexpr std::uint32_t kRed = 0xffff0000u, kBlue = 0xff0000ffu;
+    const auto pixel = [this] {
+        call("_probe_pump");
+        EXPECT_EQ(call("_probe_focus_content"), 1);
+        const std::optional<ak::FocusTarget> target = ak::focus_target();
+        const std::uint32_t found = target ? target->pixels[280 * target->width + 15] : 0;
+        call("_probe_widget_flush_end");
+        return found;
+    };
+    use_host_displays(true);
+    call("_probe_painter_add");
+    ASSERT_EQ(pixel(), kRed);
+    call("_probe_cover_add");
+    ASSERT_EQ(pixel(), kBlue);
+    call("_probe_cover_draw");
+    EXPECT_EQ(pixel(), kBlue);
+    call("_probe_cover_draw_clear");
+    EXPECT_EQ(pixel(), kRed);
+    call("_probe_cover_draw");
+    EXPECT_EQ(pixel(), kBlue);
+    call("_probe_cover_hide");
+    EXPECT_EQ(pixel(), kRed);
+    use_host_displays(false);
+}
+
 TEST_F(DarwinAppKit, ContentViewFillsTheContentRect) {
     EXPECT_EQ(call("_probe_content_width"), 400);
     EXPECT_EQ(call("_probe_content_height"), 300);

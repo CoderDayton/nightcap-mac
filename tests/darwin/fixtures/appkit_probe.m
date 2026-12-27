@@ -2326,6 +2326,41 @@ int probe_painter_add(void) {
     [g_painter setNeedsDisplay:YES];
     return 0;
 }
+// Covers the painter: blue, or clear.
+@interface Cover : NSView
+@end
+static id g_cover;
+static int g_cover_clear;
+@implementation Cover
+- (void)drawRect:(NSRect)rect {
+    static unsigned int blue[16], clear[16];
+    for (int i = 0; i < 16; ++i) blue[i] = 0xff0000ffu;
+    [image_of(g_cover_clear ? clear : blue, (NSSize){4, 4}) drawInRect:[self bounds]
+                                                              fromRect:(NSRect) { {0, 0}, {4, 4} }
+                                                             operation:2
+                                                              fraction:1.0
+                                                        respectFlipped:YES
+                                                                 hints:nil];
+}
+@end
+int probe_cover_add(void) {
+    g_cover_clear = 0;
+    g_cover = [[Cover alloc] initWithFrame:(NSRect){{5, 5}, {30, 30}}];
+    [[g_window contentView] addSubview:g_cover];
+    [g_cover setNeedsDisplay:YES];
+    return 0;
+}
+static int draw_cover(int clear) {
+    g_cover_clear = clear;
+    [g_cover setNeedsDisplay:YES];
+    return 0;
+}
+int probe_cover_draw(void) { return draw_cover(0); }
+int probe_cover_draw_clear(void) { return draw_cover(1); }
+int probe_cover_hide(void) {
+    [g_cover setHidden:YES];
+    return 0;
+}
 int probe_window_clear(void) {
     [g_window setOpaque:NO];
     return [g_window isOpaque];

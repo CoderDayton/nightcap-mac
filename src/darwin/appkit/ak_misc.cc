@@ -220,6 +220,30 @@ Id image_named(Class cls, Sel, Id) { return keep(image_init_size(fresh(cls), nul
 Id image_with_handler(Class cls, Sel, Size size, signed char, const void*) {
     return keep(image_init_size(fresh(cls), nullptr, size));
 }
+// `box` without what `over` covers.
+std::vector<graphics::Box> left_showing(const graphics::Box& box, std::span<const graphics::Box> over) {
+    constexpr std::size_t kMost = 64;
+    std::vector<graphics::Box> parts{box}, next;
+    for (const graphics::Box& o : over) {
+        if (parts.empty() || parts.size() > kMost) break;
+        next.clear();
+        for (const graphics::Box& p : parts) {
+            const graphics::Box in{
+                std::max(p.x0, o.x0), std::max(p.y0, o.y0), std::min(p.x1, o.x1), std::min(p.y1, o.y1)};
+            if (in.empty()) {
+                next.push_back(p);
+                continue;
+            }
+            for (const graphics::Box& rest :
+                 {graphics::Box{p.x0, p.y0, p.x1, in.y0}, graphics::Box{p.x0, in.y0, in.x0, in.y1},
+                  graphics::Box{in.x1, in.y0, p.x1, in.y1}, graphics::Box{p.x0, in.y1, p.x1, p.y1}}) {
+                if (!rest.empty()) next.push_back(rest);
+            }
+        }
+        parts.swap(next);
+    }
+    return parts;
+}
 // Draws into the focused view's window canvas (Qt's backing store flush); with no view focused, nothing.
 // `from` is in the image's space, which counts up from the bottom; a zero rect is the whole image.
 void draw_in_focus(Id self, Rect to, Rect from, std::int64_t operation, double fraction, bool respect_flipped) {
@@ -254,7 +278,12 @@ void draw_in_focus(Id self, Rect to, Rect from, std::int64_t operation, double f
     trace.Arg("width", x1 - x0);
     trace.Arg("height", y1 - y0);
     const auto alpha = static_cast<std::uint32_t>(std::lround(std::clamp(fraction, 0.0, 1.0) * 255));
-    graphics::Box changed{x0, y1, x1, y0};
+    const std::vector<graphics::Box> parts = left_showing({x0, y0, x1, y1}, t.over);
+    std::int64_t copied = 0;
+    for (const graphics::Box& part : parts) copied += std::int64_t{part.x1 - part.x0} * (part.y1 - part.y0);
+    trace.Arg("pixels", copied);
+    std::uint32_t common_bits = 0xffffffffu;  // Of all the pixels drawn: solid if their alpha is still 255.
+    graphics::Box changed;
     const auto row_changed = [&](int y) {
         changed.y0 = std::min(changed.y0, y);
         changed.y1 = std::max(changed.y1, y + 1);
@@ -266,21 +295,29 @@ void draw_in_focus(Id self, Rect to, Rect from, std::int64_t operation, double f
         whole(skip_y) && skip_x >= 0 && skip_y >= 0 && skip_x + (x1 - x0) <= double(source->width) &&
         skip_y + (y1 - y0) <= double(source->height)) {
         trace.Arg("direct", 1);
-        const auto across = static_cast<std::size_t>(x1 - x0);
-        for (int y = y0; y < y1; ++y) {
-            const std::uint32_t* in =
-                source->argb + (static_cast<std::size_t>(skip_y) + static_cast<std::size_t>(y - y0)) * source->stride +
-                static_cast<std::size_t>(skip_x);
-            std::uint32_t* out = t.pixels + static_cast<std::size_t>(y) * static_cast<std::size_t>(t.width) + x0;
-            std::uint32_t differs = 0;
-            for (std::size_t x = 0; x < across; ++x) {
-                const std::uint32_t p = in[x] | source->opaque;
-                differs |= p ^ out[x];
-                out[x] = p;
+        for (const graphics::Box& part : parts) {
+            const auto across = static_cast<std::size_t>(part.x1 - part.x0);
+            changed = {part.x0, part.y1, part.x1, part.y0};
+            for (int y = part.y0; y < part.y1; ++y) {
+                const std::uint32_t* in =
+                    source->argb +
+                    (static_cast<std::size_t>(skip_y) + static_cast<std::size_t>(y - y0)) * source->stride +
+                    static_cast<std::size_t>(skip_x) + static_cast<std::size_t>(part.x0 - x0);
+                std::uint32_t* out =
+                    t.pixels + static_cast<std::size_t>(y) * static_cast<std::size_t>(t.width) + part.x0;
+                std::uint32_t differs = 0, bits = 0xffffffffu;
+                for (std::size_t x = 0; x < across; ++x) {
+                    const std::uint32_t p = in[x] | source->opaque;
+                    differs |= p ^ out[x];
+                    bits &= p;
+                    out[x] = p;
+                }
+                common_bits &= bits;
+                if (differs != 0) row_changed(y);
             }
-            if (differs != 0) row_changed(y);
+            t.damage->Add(changed);
         }
-        t.damage->Add(changed);
+        note_drawn({x0, y0, x1, y1}, common_bits >> 24 == 255);
         return;
     }
     std::vector<std::size_t> columns(static_cast<std::size_t>(x1 - x0));
@@ -289,33 +326,38 @@ void draw_in_focus(Id self, Rect to, Rect from, std::int64_t operation, double f
         columns[static_cast<std::size_t>(x - x0)] =
             static_cast<std::size_t>(std::clamp(sx, 0.0, double(source->width) - 1));
     }
-    for (int y = y0; y < y1; ++y) {
-        double sy = (y + 0.5 - dst_y) * src_h / dst_h;
-        if (mirrored) sy = src_h - sy;
-        const auto row = static_cast<std::size_t>(std::clamp(src_y + sy, 0.0, double(source->height) - 1));
-        const std::uint32_t* in = source->argb + row * source->stride;
-        std::uint32_t* out = t.pixels + static_cast<std::size_t>(y) * static_cast<std::size_t>(t.width);
-        for (int x = x0; x < x1; ++x) {
-            std::uint32_t p = in[columns[static_cast<std::size_t>(x - x0)]] | source->opaque;
-            if (alpha != 255) {
-                const auto scale = [alpha](std::uint32_t c) { return (c * alpha + 127) / 255; };
-                p = scale(p >> 24) << 24 | scale((p >> 16) & 0xff) << 16 | scale((p >> 8) & 0xff) << 8 |
-                    scale(p & 0xff);
+    for (const graphics::Box& part : parts) {
+        changed = {part.x0, part.y1, part.x1, part.y0};
+        for (int y = part.y0; y < part.y1; ++y) {
+            double sy = (y + 0.5 - dst_y) * src_h / dst_h;
+            if (mirrored) sy = src_h - sy;
+            const auto row = static_cast<std::size_t>(std::clamp(src_y + sy, 0.0, double(source->height) - 1));
+            const std::uint32_t* in = source->argb + row * source->stride;
+            std::uint32_t* out = t.pixels + static_cast<std::size_t>(y) * static_cast<std::size_t>(t.width);
+            for (int x = part.x0; x < part.x1; ++x) {
+                std::uint32_t p = in[columns[static_cast<std::size_t>(x - x0)]] | source->opaque;
+                if (alpha != 255) {
+                    const auto scale = [alpha](std::uint32_t c) { return (c * alpha + 127) / 255; };
+                    p = scale(p >> 24) << 24 | scale((p >> 16) & 0xff) << 16 | scale((p >> 8) & 0xff) << 8 |
+                        scale(p & 0xff);
+                }
+                common_bits &= p;
+                const std::uint32_t a = p >> 24, before = out[x];
+                if (operation == kCopy || a == 255) {
+                    out[x] = p;
+                } else if (a != 0 || t.under) {
+                    const std::uint32_t d = t.under.value_or(before), keep = 255 - a;
+                    const auto mix = [&](int shift) {
+                        return (((p >> shift) & 0xff) + (((d >> shift) & 0xff) * keep + 127) / 255) << shift;
+                    };
+                    out[x] = mix(24) | mix(16) | mix(8) | mix(0);
+                }
+                if (out[x] != before) row_changed(y);
             }
-            const std::uint32_t a = p >> 24, before = out[x];
-            if (operation == kCopy || a == 255) {
-                out[x] = p;
-            } else if (a != 0 || t.under) {
-                const std::uint32_t d = t.under.value_or(before), keep = 255 - a;
-                const auto mix = [&](int shift) {
-                    return (((p >> shift) & 0xff) + (((d >> shift) & 0xff) * keep + 127) / 255) << shift;
-                };
-                out[x] = mix(24) | mix(16) | mix(8) | mix(0);
-            }
-            if (out[x] != before) row_changed(y);
         }
+        t.damage->Add(changed);
     }
-    t.damage->Add(changed);
+    if (const bool solid = common_bits >> 24 == 255; solid || operation == kCopy) note_drawn({x0, y0, x1, y1}, solid);
 }
 void image_draw(Id self, Sel, Rect to, Rect from, std::int64_t operation, double fraction) {
     draw_in_focus(self, to, from, operation, fraction, false);

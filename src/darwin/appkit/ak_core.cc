@@ -795,6 +795,51 @@ bool tree_draws(Id view) {
     if (draws_itself(view)) return true;
     return std::ranges::any_of(S(view).subviews, tree_draws);
 }
+// One drawing of a whole window, its views from the bottom up.
+struct Pass {
+    struct Drawn {
+        Id view;
+        graphics::Box place;  // In pixels.
+        std::size_t over;     // Where the solid views above it start in `solid`.
+        bool expected_solid, solid;
+    };
+    std::vector<Drawn> views;
+    std::vector<graphics::Box> solid;
+
+    Drawn* find(Id view) {
+        const auto at = std::ranges::find(views, view, &Drawn::view);
+        return at != views.end() ? &*at : nullptr;
+    }
+    bool as_expected() const {
+        return std::ranges::none_of(views, [](const Drawn& v) { return v.expected_solid && !v.solid; });
+    }
+};
+Pass* g_pass = nullptr;
+// Puts the outer pass back even if a view's drawing throws.
+struct PassScope {
+    Pass* const outer;
+    explicit PassScope(Pass& pass) : outer(std::exchange(g_pass, &pass)) {}
+    ~PassScope() { g_pass = outer; }
+    PassScope(const PassScope&) = delete;
+    PassScope& operator=(const PassScope&) = delete;
+};
+
+void plan_pass(Id view, const Canvas& c, bool skip_covered, Pass& pass) {
+    if (view == nullptr || view_hidden(view)) return;
+    if (Rect place; draws_itself(view) && view_place(view, place)) {
+        const auto pixel = [&](double points, int most) {
+            return static_cast<int>(std::clamp(std::round(points * c.scale), 0.0, double(most)));
+        };
+        const graphics::Box box{
+            pixel(place.origin.x, c.width), pixel(place.origin.y, c.height),
+            pixel(place.origin.x + place.size.width, c.width), pixel(place.origin.y + place.size.height, c.height)};
+        const bool solid = skip_covered && S(view).solid && !box.empty();
+        if (solid) pass.solid.push_back(box);
+        pass.views.push_back({view, box, pass.solid.size(), solid, false});
+    }
+    for (Id sub : S(view).subviews) plan_pass(sub, c, skip_covered, pass);
+}
+
 // True if any view drew.
 bool draw_tree(Id view) {
     if (view == nullptr || view_hidden(view)) return false;
@@ -806,6 +851,9 @@ bool draw_tree(Id view) {
             trace.Arg("y", static_cast<std::int64_t>(place.origin.y));
             trace.Arg("width", static_cast<std::int64_t>(place.size.width));
             trace.Arg("height", static_cast<std::int64_t>(place.size.height));
+        }
+        if (Pass::Drawn* const drawn = g_pass != nullptr ? g_pass->find(view) : nullptr) {
+            drawn->solid = S(view).solid = false;
         }
         push_focus(view);
         msg<void>(view, "drawRect:", S(view).bounds);
@@ -1125,6 +1173,29 @@ void note_keyboard_layout() {
     for (const Overlaid& o : g_overlays) o.overlay->keyboard_layout_changed();
 }
 
+void draw_background(Id window, Canvas& canvas) {
+    std::ranges::fill(canvas.pixels, background(window, canvas));
+    canvas.damage_all();
+}
+
+// Studio stacks many views of nearly the window's size, so what solid views cover isn't drawn. If one of them turns
+// out not to be solid this time, all is drawn again.
+bool draw_views(Id window) {
+    if (!host_displays()) return draw_tree(S(window).content_view);
+    bool drew = false;
+    for (const bool skip_covered : {true, false}) {
+        const auto canvas = g_canvases.find(window);
+        if (canvas == g_canvases.end()) return drew;
+        if (!skip_covered) draw_background(window, canvas->second);
+        Pass pass;
+        plan_pass(S(window).content_view, canvas->second, skip_covered, pass);
+        const PassScope scope(pass);
+        drew = draw_tree(S(window).content_view) || drew;
+        if (pass.as_expected()) break;
+    }
+    return drew;
+}
+
 void display_dirty_windows() {
     if (!g_overlays.empty()) follow_overlays();
     if (g_views_changed.load(std::memory_order_relaxed)) {
@@ -1150,16 +1221,22 @@ void display_dirty_windows() {
         perf::TraceScope trace(perf::ActiveProfileTrace(), "draw window", "window");
         trace.Arg("window", S(window).backend_id);
         if (std::exchange(canvas->stale, false)) {
-            std::ranges::fill(canvas->pixels, background(window, *canvas));
-            canvas->damage_all();
+            draw_background(window, *canvas);
         }
-        if (draw_tree(S(window).content_view) || stale) present_canvas(window);
+        if (draw_views(window) || stale) present_canvas(window);
     }
     std::vector<Id> waiting;
     for (const auto& [window, canvas] : g_canvases) {
         if (canvas.waiting) waiting.push_back(window);
     }
     std::ranges::for_each(waiting, present_canvas);
+}
+
+void note_drawn(const graphics::Box& box, bool solid) {
+    Pass::Drawn* const drawn = g_pass != nullptr && !g_focus.empty() ? g_pass->find(g_focus.back().view) : nullptr;
+    if (drawn == nullptr || (solid && !box.contains(drawn->place))) return;
+    drawn->solid = solid;
+    S(drawn->view).solid = solid;
 }
 
 std::optional<FocusTarget> focus_target() {
@@ -1171,6 +1248,9 @@ std::optional<FocusTarget> focus_target() {
     Canvas& c = canvas->second;
     FocusTarget target{c.pixels.data(), c.width, c.height, c.scale, place, is_flipped(f.view), &c.damage, {}};
     if (host_displays() && f.view == S(f.window).content_view) target.under = background(f.window, c);
+    if (const Pass::Drawn* const drawn = g_pass != nullptr ? g_pass->find(f.view) : nullptr) {
+        target.over = std::span(g_pass->solid).subspan(drawn->over);
+    }
     return target;
 }
 Id main_window() { return g_main_window; }
