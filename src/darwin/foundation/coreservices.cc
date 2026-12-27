@@ -14,6 +14,7 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -193,13 +194,25 @@ char16_t key_character(std::uint16_t key, std::uint32_t modifiers) {
     default: break;
     }
     if (key >= kTableSize) return host_displays() ? far_key_character(key) : u'\0';
-    char c = (modifiers & kShiftState) != 0 ? kShifted[key] : kBase[key];
-    const bool letter = kBase[key] >= 'a' && kBase[key] <= 'z';
-    if (letter && (modifiers & kAlphaLockState) != 0)
-        c = static_cast<char>(std::toupper(static_cast<unsigned char>(kBase[key])));
-    if (letter && (modifiers & kControlState) != 0) c = static_cast<char>(kBase[key] & 0x1f);
-    return static_cast<char16_t>(static_cast<unsigned char>(c));
+    const auto typed = [&](bool shift) {
+        const std::optional<char16_t> own = host_displays() ? layout_character(key, shift) : std::nullopt;
+        return own.value_or(us_character(key, shift));
+    };
+    const char16_t base = typed(false);
+    const bool letter = base >= u'a' && base <= u'z';
+    if (letter && (modifiers & kControlState) != 0) return base & 0x1f;
+    if (letter && (modifiers & kAlphaLockState) != 0) return static_cast<char16_t>(base - u'a' + u'A');
+    return (modifiers & kShiftState) != 0 ? typed(true) : base;
 }
+
+}  // namespace
+
+char16_t us_character(std::uint16_t key, bool shift) {
+    if (key >= kTableSize) return 0;
+    return static_cast<unsigned char>(shift ? kShifted[key] : kBase[key]);
+}
+
+namespace {
 
 // The layout must be the blob Carbon hands out. Option is not applied, so
 // option keys type their base character.

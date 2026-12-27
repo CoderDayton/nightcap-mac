@@ -45,6 +45,7 @@ typedef struct {
 - (NSPoint)locationInWindow;
 - (id)trackingArea;
 - (unsigned short)keyCode;
+- (id)characters;
 - (double)scrollingDeltaY;
 - (double)deltaX;
 - (BOOL)hasPreciseScrollingDeltas;
@@ -140,6 +141,8 @@ typedef struct {
 
 extern id NSApp;
 
+static int g_key_character;
+static int first_character(id text);
 static int g_down, g_key, g_scroll, g_resize, g_moved_dx, g_precise_scrolls, g_entered, g_exited, g_tracking_updates,
     g_pastes;
 static id g_tracking;
@@ -163,6 +166,7 @@ static int g_view_moves, g_tracker_moves;
 }
 - (void)keyDown:(id)event {
     g_key += [event keyCode];
+    g_key_character = first_character([event characters]);
 }
 - (void)paste:(id)sender {
     g_pastes++;
@@ -252,6 +256,7 @@ int probe_mouse_downs(void) { return g_down; }
 int probe_mouse_x(void) { return (int)g_x; }
 int probe_mouse_y(void) { return (int)g_y; }
 int probe_key_total(void) { return g_key; }
+int probe_key_character(void) { return g_key_character; }
 int probe_scroll_total(void) { return g_scroll; }
 int probe_pastes(void) { return g_pastes; }
 int probe_precise_scrolls(void) { return g_precise_scrolls; }
@@ -1244,6 +1249,7 @@ typedef struct {
 @end
 
 int probe_editor_length(void) { return (int)[[g_editor string] length]; }
+static int first_character(id text) { return [text length] != 0 ? [text characterAtIndex:0] : 0; }
 int probe_editor_char(int index) { return [[g_editor string] characterAtIndex:(NSUInteger)index]; }
 int probe_editor_marked_length(void) { return [g_editor hasMarkedText] ? (int)[g_editor markedRange].length : -1; }
 int probe_editor_marked_location(void) { return [g_editor hasMarkedText] ? (int)[g_editor markedRange].location : -1; }

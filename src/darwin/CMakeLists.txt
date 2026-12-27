@@ -123,6 +123,7 @@ add_library(nightcap_darwin STATIC
   foundation/fnd_missing.cc
   appkit/appkit.cc
   appkit/carbon.cc
+  appkit/keyboard.cc
   appkit/keyboard.h
   appkit/ak_app.cc
   appkit/ak_core.cc

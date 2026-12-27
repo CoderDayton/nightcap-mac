@@ -24,11 +24,13 @@
 #include <vector>
 
 #include "darwin/appkit/ak.h"
+#include "darwin/appkit/keyboard.h"
 #include "darwin/objc/objc_runtime.h"
 #include "nightcap/darwin/appkit.h"
 #include "nightcap/darwin/carbon.h"
 #include "nightcap/darwin/coregraphics.h"
 #include "nightcap/darwin/foundation.h"
+#include "nightcap/platform/mac_keys.h"
 #include "probe_image.h"
 #include "test_backends.h"
 
@@ -313,6 +315,31 @@ TEST_F(DarwinAppKit, KeyDownGoesToTheFirstResponderWithAMacKeyCode) {
     key.key = 36;
     deliver(key);
     EXPECT_EQ(call("_probe_key_total"), 36);
+}
+
+// Qt's text boxes know Ctrl+C by the character on the key press.
+TEST_F(DarwinAppKit, ShortcutsHaveTheirLatinLetterOnACyrillicLayoutInStudio) {
+    appkit::RawEvent down;
+    down.kind = appkit::EventKind::kMouseDown;
+    down.x = down.y = 10;
+    deliver(down);
+    backend()->typed = {{8, {0x441, 0x421}}};
+    const auto press = [&](std::uint32_t modifiers) {
+        appkit::RawEvent key;
+        key.kind = appkit::EventKind::kKeyDown;
+        key.key = 8;
+        key.text = "с";
+        key.modifiers = modifiers;
+        deliver(key);
+        return call("_probe_key_character");
+    };
+    use_host_displays(true);
+    forget_keyboard_layout();
+    EXPECT_EQ(press(platform::kMacFlagCommand), 'c');
+    EXPECT_EQ(press(0), 0x441);
+    use_host_displays(false);
+    EXPECT_EQ(press(platform::kMacFlagCommand), 0x441) << "the Player's keys stay as they were";
+    forget_keyboard_layout();
 }
 
 TEST_F(DarwinAppKit, TypingIntoATextViewInsertsTextAndTellsTheDelegate) {

@@ -20,12 +20,14 @@
 
 #include "ak.h"
 #include "ak_qt.h"
+#include "keyboard.h"
 #include "graphics/cg.h"
 #include "libsystem/images.h"
 #include "nightcap/darwin/coregraphics.h"
 #include "nightcap/darwin/dispatch.h"
 #include "nightcap/perf/trace.h"
 #include "nightcap/graphics/pacing.h"
+#include "nightcap/platform/mac_keys.h"
 
 namespace nightcap::darwin::ak {
 
@@ -549,7 +551,14 @@ void convert_raw(const appkit::RawEvent& raw, Id app) {
                                             .count()) /
                         1e6);
     if (!raw.text.empty() || !raw.unmodified_text.empty()) {
-        set_object_prop(event, "characters", string_utf8(raw.text));
+        std::string characters = raw.text;
+        if (host_displays() && (raw.modifiers & platform::kMacFlagCommand) != 0 && !layout_is_latin()) {
+            // Qt's text boxes know Ctrl+C by its letter.
+            const bool shift = (raw.modifiers & platform::kMacFlagShift) != 0;
+            const char16_t c = us_character(static_cast<std::uint16_t>(raw.key), shift);
+            if (c >= u' ') characters = platform::KeyText(c);
+        }
+        set_object_prop(event, "characters", string_utf8(characters));
         set_object_prop(event, "charactersIgnoringModifiers",
                         string_utf8(raw.unmodified_text.empty() ? raw.text : raw.unmodified_text));
     }

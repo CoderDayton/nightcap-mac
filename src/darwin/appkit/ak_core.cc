@@ -17,6 +17,7 @@
 #include "graphics/metal.h"
 #include "ak.h"
 #include "ak_qt.h"
+#include "keyboard.h"
 #include "nightcap/darwin/coregraphics.h"
 #include "nightcap/darwin/dispatch.h"
 #include "nightcap/graphics/present_mode_policy.h"
@@ -1110,6 +1111,7 @@ void note_pointer_view(Id view) {
 }
 
 void note_keyboard_layout() {
+    forget_keyboard_layout();
     for (const Overlaid& o : g_overlays) o.overlay->keyboard_layout_changed();
 }
 

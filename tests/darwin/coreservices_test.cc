@@ -6,9 +6,12 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <string>
 
+#include "darwin/appkit/keyboard.h"
 #include "darwin/foundation/fnd.h"
+#include "nightcap/darwin/appkit.h"
 #include "nightcap/darwin/carbon.h"
 #include "nightcap/darwin/coregraphics.h"
 #include "nightcap/darwin/coreservices.h"
@@ -106,6 +109,43 @@ TEST_F(DarwinCoreServices, StudiosLayoutHasNavigationFunctionAndKeypadKeys) {
     EXPECT_EQ(translate(89), '7');
     EXPECT_EQ(translate(92), '9');
     use_host_displays(false);
+}
+
+// Qt reads a shortcut from the plain character of the key pressed.
+TEST_F(DarwinCoreServices, StudiosShortcutsFollowTheDesktopsLayout) {
+    auto keyboard = std::make_unique<appkit::HeadlessBackend>();
+    auto& typed = keyboard->typed;
+    std::unique_ptr<appkit::Backend> previous = set_appkit_backend(std::move(keyboard));
+    const auto plain = probe<int (*)(int)>(linker_, "_probe_translate_key");
+    const auto shifted = probe<int (*)(int)>(linker_, "_probe_translate_shifted_key");
+    constexpr int kA = 0, kZ = 6, kY = 16, k1 = 18, k6 = 22, kReturn = 36;
+    use_host_displays(true);
+
+    typed = {{0, {'q', 'Q'}}, {6, {'w', 'W'}}, {12, {'a', 'A'}}, {13, {'z', 'Z'}}, {18, {'&', '1'}}, {22, {'-', '6'}}};
+    forget_keyboard_layout();
+    EXPECT_EQ(plain(kA), 'q');
+    EXPECT_EQ(shifted(kA), 'Q');
+    EXPECT_EQ(plain(k1), '1') << "AZERTY's digits need Shift";
+    EXPECT_EQ(plain(k6), '-') << "but its minus is a shortcut's";
+    EXPECT_EQ(plain(kReturn), '\r');
+
+    typed = {{0, {'a', 'A'}}, {6, {'y', 'Y'}}, {16, {'z', 'Z'}}};
+    EXPECT_EQ(plain(kZ), 'w') << "read once for each layout";
+    forget_keyboard_layout();
+    EXPECT_EQ(plain(kZ), 'y');
+    EXPECT_EQ(plain(kY), 'z');
+
+    typed = {{0, {0x444, 0x424}}, {6, {0x44f, 0x42f}}};
+    forget_keyboard_layout();
+    EXPECT_EQ(plain(kA), 'a') << "Cyrillic keeps the US letters";
+    EXPECT_EQ(plain(kZ), 'z');
+
+    typed = {{0, {'q', 'Q'}}, {6, {'w', 'W'}}, {12, {'a', 'A'}}, {13, {'z', 'Z'}}};
+    forget_keyboard_layout();
+    use_host_displays(false);
+    EXPECT_EQ(plain(kA), 'a') << "the Player's keys stay as they were";
+    set_appkit_backend(std::move(previous));
+    forget_keyboard_layout();
 }
 
 TEST_F(DarwinCoreServices, KeyTranslateChecksItsArguments) {
