@@ -6,8 +6,8 @@ This file lists Nightcap Mac's releases.
 
 ### Game
 
-- **High-DPI rendering on Wayland.** The 3D world stays sharp at fractional and integer desktop scales.
-  Menus and text follow the desktop scale.
+- **Sharper High-DPI on Wayland:** with High-DPI rendering turned on in Settings, the 3D world stays sharp at
+  fractional and integer desktop scales. Menus and text follow the desktop scale.
 - **Sharp moving characters in a crowd:** with many characters on screen, SGSR 2, FSR 3.1 and TAA followed only the few
   nearest the camera, so zooming out could blur even your own. Yours now comes first, then the largest near you or the
   camera, up to 200 pieces or as many as your PC has time for.

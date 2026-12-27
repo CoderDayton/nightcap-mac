@@ -142,6 +142,13 @@ TEST_F(DarwinAppKit, BackingSizeBeforeAttachmentAndAfterResize) {
     resize(4.0F / 3, 560, 562, 747, 749);
     resize(2, 1280, 732, 2560, 1464);
     resize(1, 1707, 999, 1707, 999);
+    // A new scale at the same size, as after a move to another screen.
+    host.scale = 1.5;
+    appkit::RawEvent change;
+    change.kind = appkit::EventKind::kWindowScale;
+    deliver(change);
+    EXPECT_EQ(pixels(0), 2561);
+    EXPECT_EQ(pixels(1), 1499);
     set_appkit_backend(std::move(previous));
 }
 

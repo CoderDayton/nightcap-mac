@@ -34,6 +34,7 @@ TEST(LaunchFlagsTest, KeepsTheUsersOwnValues) {
 // Only flags on the client's own allowlist: nothing past it is ever forced.
 TEST(LaunchFlagsTest, AddsOnlyFlagsTheClientAppliesOnItsOwn) {
     const nlohmann::json flags = With(nlohmann::json::object(), true);
+    EXPECT_EQ(flags.size(), 2u);
     EXPECT_FALSE(flags.contains("FStringDebugAppUpdateStatus"));
     EXPECT_FALSE(flags.contains("DFStringDebugAppUpdateStatus"));
     EXPECT_FALSE(flags.contains("DFIntBatchThumbnailMaxReqests"));

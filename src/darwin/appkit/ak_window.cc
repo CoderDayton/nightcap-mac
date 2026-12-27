@@ -337,6 +337,9 @@ private:
                 r.kind = EventKind::kWindowFullscreen;
             } else if (resized->change == platform::WindowChange::kLeaveFullscreen) {
                 r.kind = EventKind::kWindowWindowed;
+            } else if (resized->change == platform::WindowChange::kPixelSizeChanged ||
+                       resized->change == platform::WindowChange::kDisplayScaleChanged) {
+                r.kind = EventKind::kWindowScale;
             } else {
                 return;
             }

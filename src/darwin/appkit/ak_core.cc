@@ -899,6 +899,15 @@ void refit_open_windows(int shorter) {
     }
 }
 
+namespace {
+
+void tell_backing_changed(Id view) {
+    if (responds(view, "viewDidChangeBackingProperties")) msg<void>(view, "viewDidChangeBackingProperties");
+    for (Id sub : std::vector<Id>(S(view).subviews)) tell_backing_changed(sub);
+}
+
+}  // namespace
+
 void window_deliver(Id window, const appkit::RawEvent& event) {
     using appkit::EventKind;
     State& s = S(window);
@@ -911,6 +920,15 @@ void window_deliver(Id window, const appkit::RawEvent& event) {
         layout_content(window);
         post("NSWindowDidResizeNotification", window);
         tell_delegate(window, "windowDidResize:", nullptr);
+        break;
+    }
+    case EventKind::kWindowScale: {
+        const double scale = appkit_backend().window_scale(s.backend_id);
+        layout_content(window);
+        if (std::exchange(s.told_scale, scale) == scale) break;
+        post("NSWindowDidChangeBackingPropertiesNotification", window);
+        tell_delegate(window, "windowDidChangeBackingProperties:", nullptr);
+        if (s.content_view != nullptr) tell_backing_changed(s.content_view);
         break;
     }
     case EventKind::kWindowMoved:

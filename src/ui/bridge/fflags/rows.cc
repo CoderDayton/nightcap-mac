@@ -53,7 +53,10 @@ QVariantList CatalogRecord(const CatalogFlag& flag, const FlagRow* row, bool cha
         for (std::size_t index = 0; index < flag.levels.size(); ++index) {
             levels.append(Option(static_cast<int>(index), ToQString(flag.levels[index].label)));
         }
-        levels.append(Option(kNotSent, FFlagsController::tr("Roblox default")));
+        // Nightcap sends these itself when they are unset, so unset is its choice, not Roblox's.
+        const bool ours = flag.name() == "FIntDebugForceMSAASamples" || flag.name() == "DFFlagDisableDPIScale";
+        levels.append(
+            Option(kNotSent, ours ? FFlagsController::tr("Nightcap default") : FFlagsController::tr("Roblox default")));
     }
     const bool on = row != nullptr && row->on;
     int level = kNotSent;

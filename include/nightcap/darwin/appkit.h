@@ -44,6 +44,7 @@ enum class EventKind : std::uint8_t {
     kWindowRestored,
     kWindowFullscreen,
     kWindowWindowed,
+    kWindowScale,
     kQuit,
     kWake,
     kTextEditing,
