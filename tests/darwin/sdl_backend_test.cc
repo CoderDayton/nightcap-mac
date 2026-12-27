@@ -218,7 +218,16 @@ TEST_F(SdlBackendTest, StudioGetsCtrlAsCommand) {
     PushKey(SDL_SCANCODE_LCTRL, SDL_KMOD_LCTRL);
     const RawEvent ctrl = Only(EventKind::kFlagsChanged);
     EXPECT_EQ(ctrl.key, 55U);
-    EXPECT_EQ(ctrl.modifiers, platform::kMacFlagCommand);
+    EXPECT_EQ(platform::WithoutKeySides(ctrl.modifiers), platform::kMacFlagCommand);
+}
+
+TEST_F(SdlBackendTest, OnlyStudioTellsRightCtrlFromLeftAndItsShortcutsStay) {
+    PushKey(SDL_SCANCODE_RCTRL, SDL_KMOD_RCTRL);
+    EXPECT_EQ(Only(EventKind::kFlagsChanged).modifiers, platform::kMacFlagControl);
+    use_host_displays(true);
+    PushKey(SDL_SCANCODE_RCTRL, SDL_KMOD_RCTRL);
+    EXPECT_EQ(Only(EventKind::kFlagsChanged).modifiers, 0x42100U);
+    EXPECT_EQ(Press(SDL_SCANCODE_C, SDL_KMOD_RCTRL).modifiers, platform::kMacFlagCommand);
 }
 
 TEST_F(SdlBackendTest, OnlyStudioHearsOfANewKeyboardLayout) {

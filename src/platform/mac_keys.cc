@@ -10,6 +10,9 @@
 namespace nightcap::platform {
 namespace {
 
+// IOKit's NX_NONCOALSESCEDMASK, NX_DEVICERSHIFTKEYMASK and NX_DEVICERCTLKEYMASK.
+constexpr std::uint32_t kKeyEvent = 0x100, kRightShift = 0x4, kRightControl = 0x2000;
+
 constexpr std::uint8_t kLetters[26] = {0,  11, 8,  2,  14, 3, 5,  4,  34, 38, 40, 37, 46,
                                        45, 31, 35, 12, 15, 1, 17, 32, 9,  13, 7,  16, 6};
 constexpr std::uint8_t kDigits[10] = {18, 19, 20, 21, 23, 22, 26, 28, 25, 29};
@@ -148,6 +151,27 @@ std::uint32_t LinuxShortcutKeymod(std::uint32_t sdl_keymod) {
     if ((sdl_keymod & SDL_KMOD_LGUI) != 0) mod |= SDL_KMOD_LCTRL;
     if ((sdl_keymod & SDL_KMOD_RGUI) != 0) mod |= SDL_KMOD_RCTRL;
     return mod;
+}
+
+std::uint32_t StudioModifierKeyFlags(std::uint32_t sdl_keymod) {
+    std::uint32_t mod = LinuxShortcutKeymod(sdl_keymod);
+    std::uint32_t sides = kKeyEvent;
+    if ((sdl_keymod & SDL_KMOD_RCTRL) != 0) {
+        mod = (mod & ~static_cast<std::uint32_t>(SDL_KMOD_RGUI)) | SDL_KMOD_RCTRL;
+        sides |= kRightControl;
+    }
+    if ((sdl_keymod & SDL_KMOD_RSHIFT) != 0) sides |= kRightShift;
+    if ((sdl_keymod & (SDL_KMOD_RALT | SDL_KMOD_MODE)) != 0) sides |= kMacFlagRightOption;
+    return MacModifierFlags(mod) | sides;
+}
+
+std::uint32_t WithoutKeySides(std::uint32_t mac_flags) {
+    if ((mac_flags & kKeyEvent) == 0) return mac_flags;
+    std::uint32_t flags = mac_flags & ~(kKeyEvent | kRightShift | kRightControl);
+    if ((mac_flags & kRightControl) != 0) flags = (flags & ~kMacFlagControl) | kMacFlagCommand;
+    // Alone it is AltGr.
+    if ((flags & kMacFlagOption) != 0) flags &= ~kMacFlagRightOption;
+    return flags;
 }
 
 std::uint32_t LinuxShortcutScancode(std::uint32_t sdl_scancode, std::uint32_t sdl_keymod) {

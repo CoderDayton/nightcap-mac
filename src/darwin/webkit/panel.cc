@@ -120,6 +120,10 @@ const char* cursor_named(std::uint32_t shape) {
     }
 }
 
+std::uint32_t event_flags(Id event) {
+    return platform::WithoutKeySides(static_cast<std::uint32_t>(ak::number_prop(event, "modifierFlags")));
+}
+
 // The event flag a modifier key sets while it is held. Caps Lock has none: its flag is the lock.
 std::uint32_t held_flag(std::uint32_t mac_key) {
     switch (mac_key) {
@@ -208,7 +212,7 @@ void Panel::focus(bool focused) {
 }
 
 void Panel::follow_modifiers(Id event) {
-    const auto flags = static_cast<std::uint32_t>(ak::number_prop(event, "modifierFlags"));
+    const std::uint32_t flags = event_flags(event);
     const bool alt_gr = (flags & platform::kMacFlagRightOption) != 0;
     held_ = ((flags & platform::kMacFlagShift) != 0 ? webview::kPanelShift : 0) |
             ((flags & platform::kMacFlagCommand) != 0 ? webview::kPanelControl : 0) |
@@ -259,7 +263,7 @@ void Panel::modifier_key(Id event) {
     const auto key = webview::linux_key(mac_key);
     if (!key) return;
     const std::uint32_t flag = compose_keys_.contains(mac_key) ? 0 : held_flag(mac_key);
-    const bool held = flag == 0 || (static_cast<std::uint32_t>(ak::number_prop(event, "modifierFlags")) & flag) != 0;
+    const bool held = flag == 0 || (event_flags(event) & flag) != 0;
     const bool down = held && modifier_keys_.insert(*key).second;
     // Held since before the page had the keys, so the page never saw it go down.
     if (!down && modifier_keys_.erase(*key) == 0) return;

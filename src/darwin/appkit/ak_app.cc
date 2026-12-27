@@ -444,7 +444,7 @@ const char* pointer_trace_name(appkit::EventKind kind) {
 void convert_raw(const appkit::RawEvent& raw, Id app) {
     using appkit::EventKind;
     if (raw.kind >= EventKind::kMouseDown && raw.kind <= EventKind::kFlagsChanged)
-        g_modifier_flags.store(raw.modifiers, std::memory_order_relaxed);
+        g_modifier_flags.store(platform::WithoutKeySides(raw.modifiers), std::memory_order_relaxed);
     if (input_trace() && raw.kind != EventKind::kMouseMoved && raw.kind != EventKind::kMouseDragged) {
         std::fprintf(stderr,
                      "[nightcap] input raw kind=%d button=%d key=%u mods=%#x relative=%d at=%.0f,%.0f window=%d\n",

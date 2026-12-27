@@ -36,6 +36,11 @@ bool PastesIntoTextBox(std::uint32_t sdl_scancode, std::uint32_t sdl_keymod, boo
 
 // Ctrl and Super trade places, so Ctrl+C arrives as Command+C; with Num Lock off the keypad moves the caret.
 std::uint32_t LinuxShortcutKeymod(std::uint32_t sdl_keymod);
+// The flags of a modifier key's own event in Studio, which knows a right-hand key by the exact value a Mac sends.
+// Right Ctrl is the Mac's Control here, though it is Command in every other event.
+std::uint32_t StudioModifierKeyFlags(std::uint32_t sdl_keymod);
+// The same keys as every other event has them; other flags stay as they are.
+std::uint32_t WithoutKeySides(std::uint32_t mac_flags);
 std::uint32_t LinuxShortcutScancode(std::uint32_t sdl_scancode, std::uint32_t sdl_keymod);
 // The character AppKit gives a key KeyText has none for (Return, Backspace, arrows, F-keys, the keypad); 0 for others.
 std::uint32_t MacKeyCharacter(std::uint32_t sdl_scancode, std::uint32_t sdl_keymod);

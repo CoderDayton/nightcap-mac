@@ -248,6 +248,27 @@ TEST_F(DarwinWebPanel, AModifierHeldSinceBeforeThePageHadTheKeysIsNotPressedByIt
     EXPECT_EQ(shift(false), 0);
 }
 
+TEST_F(DarwinWebPanel, APageGetsRightCtrlAndRightAltAsCtrlAndAlt) {
+    using enum appkit::EventKind;
+    open_page();
+    mouse(kMouseDown, 60, 175);
+    mouse(kMouseUp, 60, 175);
+    exchange();
+    const auto held = [&](std::uint32_t mac_key, std::uint32_t flags) {
+        appkit::RawEvent event;
+        event.kind = kFlagsChanged, event.key = mac_key, event.modifiers = flags;
+        inject(event);
+        const auto events = exchange();
+        EXPECT_NE(find(events, keyboard_, 3), nullptr);
+        const auto* modifiers = find(events, keyboard_, 4);
+        return modifiers != nullptr ? words(*modifiers).at(1) : ~0u;
+    };
+    EXPECT_EQ(held(54, 0x42100), webview::kPanelControl);
+    EXPECT_EQ(held(54, 0x100), 0U);
+    EXPECT_EQ(held(61, 0x80140), webview::kPanelAlt);
+    EXPECT_EQ(held(61, 0x100), 0U);
+}
+
 TEST_F(DarwinWebPanel, AnOpenPageFollowsTheKeyboardLayout) {
     using enum appkit::EventKind;
     auto& backend = static_cast<appkit::HeadlessBackend&>(appkit_backend());

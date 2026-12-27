@@ -52,6 +52,23 @@ TEST(MacKeysTest, MapsModifiersToEventFlags) {
     EXPECT_FALSE(IsModifierScancode(SDL_SCANCODE_CAPSLOCK));
 }
 
+TEST(MacKeysTest, StudioKnowsARightHandModifierByItsExactFlags) {
+    EXPECT_EQ(StudioModifierKeyFlags(SDL_KMOD_RSHIFT), 0x20104U);
+    EXPECT_EQ(StudioModifierKeyFlags(SDL_KMOD_RCTRL), 0x42100U);
+    EXPECT_EQ(StudioModifierKeyFlags(SDL_KMOD_RALT), 0x80140U);
+    EXPECT_EQ(StudioModifierKeyFlags(SDL_KMOD_LCTRL), 0x100100U);
+    EXPECT_EQ(StudioModifierKeyFlags(SDL_KMOD_NONE), 0x100U);
+}
+
+TEST(MacKeysTest, AModifiersOwnFlagsTurnBackIntoThoseOfOtherEvents) {
+    EXPECT_EQ(WithoutKeySides(StudioModifierKeyFlags(SDL_KMOD_RSHIFT)), kMacFlagShift);
+    EXPECT_EQ(WithoutKeySides(StudioModifierKeyFlags(SDL_KMOD_RCTRL)), kMacFlagCommand);
+    EXPECT_EQ(WithoutKeySides(StudioModifierKeyFlags(SDL_KMOD_RALT)), kMacFlagOption);
+    EXPECT_EQ(WithoutKeySides(StudioModifierKeyFlags(SDL_KMOD_MODE)), kMacFlagRightOption);
+    EXPECT_EQ(WithoutKeySides(kMacFlagOption | kMacFlagRightOption), kMacFlagOption | kMacFlagRightOption);
+    EXPECT_EQ(WithoutKeySides(kMacFlagControl), kMacFlagControl);
+}
+
 TEST(MacKeysTest, EncodesPrintableKeysAsUtf8) {
     EXPECT_EQ(KeyText('a'), "a");
     EXPECT_EQ(KeyText(0xE9), "\xC3\xA9");

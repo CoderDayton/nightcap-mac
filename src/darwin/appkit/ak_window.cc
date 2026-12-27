@@ -719,6 +719,7 @@ private:
             r.repeat = key->repeat;
             if (IsModifierScancode(scancode)) {
                 r.kind = EventKind::kFlagsChanged;
+                if (host_displays()) r.modifiers = platform::StudioModifierKeyFlags(key->modifiers);
             } else {
                 r.kind = key->pressed ? EventKind::kKeyDown : EventKind::kKeyUp;
                 const bool typing = key->pressed && !host_displays() && window::host::ImeLive();
