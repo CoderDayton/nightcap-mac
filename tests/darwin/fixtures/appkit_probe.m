@@ -42,6 +42,7 @@ typedef struct {
 @end
 
 @interface NSEvent : NSObject
++ (double)doubleClickInterval;
 - (NSPoint)locationInWindow;
 - (id)trackingArea;
 - (unsigned short)keyCode;
@@ -2085,6 +2086,7 @@ int probe_cursor_left_right(void) {
     [[NSCursor _windowResizeEastWestCursor] set];
     return 0;
 }
+int probe_double_click_ms(void) { return (int)([NSEvent doubleClickInterval] * 1000 + 0.5); }
 int probe_cursor_open_hand(void) {
     [[NSCursor openHandCursor] set];
     return 0;

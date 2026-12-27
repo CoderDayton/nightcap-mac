@@ -69,4 +69,23 @@ CursorTheme ReadDesktopCursorTheme() {
     return theme;
 }
 
+std::optional<int> ReadDesktopDoubleClickTime() {
+    std::optional<int> ms;
+    // KDE lists its own key only when it differs from KDE's default, which is the shared key's too.
+    if (GVariant* const kde = read_setting("org.kde.kdeglobals.KDE", "DoubleClickInterval")) {
+        if (g_variant_is_of_type(kde, G_VARIANT_TYPE_STRING)) {
+            ms = DoubleClickTimeFromText(g_variant_get_string(kde, nullptr));
+        }
+        g_variant_unref(kde);
+    }
+    if (ms) return ms;
+    if (GVariant* const shared = read_setting("org.gnome.desktop.peripherals.mouse", "double-click")) {
+        if (g_variant_is_of_type(shared, G_VARIANT_TYPE_INT32) && g_variant_get_int32(shared) > 0) {
+            ms = g_variant_get_int32(shared);
+        }
+        g_variant_unref(shared);
+    }
+    return ms;
+}
+
 }

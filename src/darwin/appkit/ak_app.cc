@@ -858,8 +858,20 @@ void app_update_windows(Id, Sel) {}
 float event_rotation(Id self, Sel) { return static_cast<float>(number_prop(self, "rotation")); }
 float event_tangential_pressure(Id self, Sel) { return static_cast<float>(number_prop(self, "tangentialPressure")); }
 std::uint64_t event_pressed_buttons(Class, Sel) { return g_pressed_buttons; }
-// macOS's default.
-double event_double_click_interval(Class, Sel) { return 0.5; }
+std::atomic<std::optional<int> (*)()> g_read_double_click{nullptr};
+std::atomic<int> g_double_click_ms{0};
+// Studio's panels ask, from any thread; Qt keeps its own 400 ms.
+double event_double_click_interval(Class, Sel) {
+    constexpr int kMacDefaultMs = 500;
+    if (!host_displays()) return kMacDefaultMs / 1000.0;
+    int ms = g_double_click_ms.load(std::memory_order_relaxed);
+    if (ms == 0) {
+        const auto read = g_read_double_click.load();
+        ms = read != nullptr ? read().value_or(kMacDefaultMs) : kMacDefaultMs;
+        g_double_click_ms.store(ms, std::memory_order_relaxed);
+    }
+    return ms / 1000.0;
+}
 // Global monitors watch other processes' events, which never reach this one; the token only has to be removable.
 Id event_add_global_monitor(Class, Sel, std::uint64_t, const void*) { return make_instance(&objc::g_nsobject_class); }
 Id event_touches(Id, Sel, std::uint64_t, Id) { return cmsg(objc::class_named("NSSet"), "set"); }
@@ -1307,3 +1319,10 @@ void define_app() {
 }
 
 }  // namespace nightcap::darwin::ak
+
+namespace nightcap::darwin::appkit {
+void read_double_click_time_with(std::optional<int> (*read)()) {
+    ak::g_read_double_click.store(read);
+    ak::g_double_click_ms.store(0, std::memory_order_relaxed);
+}
+}  // namespace nightcap::darwin::appkit

@@ -1083,6 +1083,21 @@ TEST_F(DarwinAppKit, ResizeCursorsReachTheBackendAsResizeCursors) {
     EXPECT_EQ(backend()->cursor_shape(), 6);
 }
 
+TEST_F(DarwinAppKit, OnlyStudioFollowsTheDesktopsDoubleClickTime) {
+    static int asked = 0;
+    appkit::read_double_click_time_with([]() -> std::optional<int> { return ++asked, 650; });
+    EXPECT_EQ(call("_probe_double_click_ms"), 500);
+    EXPECT_EQ(asked, 0);
+    use_host_displays(true);
+    EXPECT_EQ(call("_probe_double_click_ms"), 650);
+    EXPECT_EQ(call("_probe_double_click_ms"), 650);
+    EXPECT_EQ(asked, 1);
+    appkit::read_double_click_time_with([]() -> std::optional<int> { return std::nullopt; });
+    EXPECT_EQ(call("_probe_double_click_ms"), 500);
+    appkit::read_double_click_time_with(nullptr);
+    use_host_displays(false);
+}
+
 TEST_F(DarwinAppKit, OnlyStudioTellsTheHandCursorsFromTheMoveArrow) {
     use_host_displays(true);
     call("_probe_cursor_open_hand");
