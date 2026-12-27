@@ -263,11 +263,13 @@ struct WaylandSubsurfaces::Impl {
             w.marshal(parent, 4, nullptr, w.version(parent), 0, nullptr);
         }
         // The window's own size, in this commit: else the frame takes the surface tree's bounds, which still
-        // hold a child's old buffer until it next presents.
+        // hold a child's old buffer until it next presents. Where the app draws its title bar, libdecor made the
+        // xdg_surface, not SDL, and sends a size that includes the bar.
         int logical_width = 0, logical_height = 0;
         auto* xdg = static_cast<Proxy*>(SDL_GetPointerProperty(SDL_GetWindowProperties(window),
                                                                SDL_PROP_WINDOW_WAYLAND_XDG_SURFACE_POINTER, nullptr));
-        if (xdg != nullptr && SDL_GetWindowSize(window, &logical_width, &logical_height) &&
+        if (xdg != nullptr && w.user_data(xdg) == w.user_data(parent) &&
+            SDL_GetWindowSize(window, &logical_width, &logical_height) &&
             (logical_width != geometry_width || logical_height != geometry_height)) {
             w.marshal(xdg, 3, nullptr, w.version(xdg), 0, 0, 0, logical_width, logical_height);
             geometry_width = logical_width;

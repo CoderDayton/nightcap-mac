@@ -48,6 +48,7 @@ struct Wayland {
     int (*dispatch_queue_pending)(Proxy*, Queue*);
     int (*flush)(Proxy*);
     std::uint32_t (*version)(Proxy*);
+    void* (*user_data)(Proxy*);
     void (*destroy_proxy)(Proxy*);
     const Interface* registry;
     const Interface* compositor;

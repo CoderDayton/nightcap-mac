@@ -33,6 +33,7 @@ const Wayland* Load() {
             load(library, "wl_display_roundtrip_queue", w.roundtrip_queue) &&
             load(library, "wl_display_dispatch_queue_pending", w.dispatch_queue_pending) &&
             load(library, "wl_display_flush", w.flush) && load(library, "wl_proxy_get_version", w.version) &&
+            load(library, "wl_proxy_get_user_data", w.user_data) &&
             load(library, "wl_proxy_destroy", w.destroy_proxy) && load(library, "wl_registry_interface", w.registry) &&
             load(library, "wl_compositor_interface", w.compositor) &&
             load(library, "wl_subcompositor_interface", w.subcompositor) &&
