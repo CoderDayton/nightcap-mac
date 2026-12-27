@@ -20,6 +20,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -1563,6 +1564,28 @@ std::string version_output(const std::string& program) {
     return done ? out : std::string();
 }
 
+// Starts this process again where a proxy on this computer is set but wasn't in the environment it started with.
+// Local proxy tools read that one, and some kill and relaunch a game without it.
+void restart_with_local_proxy(const nightcap::runtime::ProcessEnvironment& environment,
+                              const nightcap::runtime::Paths& paths, char** argv) {
+    if (g_launch_wrapped || game_running(paths)) return;
+    const nightcap::config::LoadResult config = nightcap::config::Load(environment, paths.config_file());
+    if (!config || config.settings.network.use_system_proxy) return;
+    std::vector<std::string> started;
+    std::ifstream file("/proc/self/environ", std::ios::binary);
+    for (std::string entry; std::getline(file, entry, '\0');) started.push_back(std::move(entry));
+    if (started.empty() ||
+        !nightcap::network::add_local_proxy(nightcap::config::EffectiveProxy(config.settings), started)) {
+        return;
+    }
+    const std::string self = self_program();
+    std::vector<char*> envp = c_strings(started);
+    std::fflush(nullptr);
+    // Not replace_process: an AppImage stays mounted through a descriptor that one closes.
+    ::execve(self.c_str(), argv, envp.data());
+    std::fprintf(stderr, "[nightcap] cannot start again with the proxy: %s\n", std::strerror(errno));
+}
+
 // Starts the game again through launch.wrapper and with launch.environment. Returns this process's exit status when it
 // did; nullopt starts the game here.
 std::optional<int> run_launch_options(const nightcap::runtime::ProcessEnvironment& environment,
@@ -1703,6 +1726,11 @@ int main(int argc, char** argv, char** envp) {
     if (argc >= 2 && std::string_view(argv[1]) == nightcap::diagnostics::kSessionLogWriterFlag) {
         return nightcap::diagnostics::RunSessionLogWriter(argc, argv);
     }
+    // A restart hands on the environment, where a proxy added at the last start may since be off.
+    if (std::getenv(nightcap::network::kProxyAddedVariable) != nullptr) {
+        unsetenv("HTTPS_PROXY");
+        unsetenv(nightcap::network::kProxyAddedVariable);
+    }
     take_launch_handoff(argc, argv);
     g_this_launch = nightcap::instance::this_launch(argc, argv);
     const std::string watch_variable(nightcap::diagnostics::kSupportWatchVariable);
@@ -1769,6 +1797,8 @@ int main(int argc, char** argv, char** envp) {
                            std::filesystem::path(argv[command.executable_index]).filename() == "RobloxStudio");
     // launch.* is the game's; Studio keeps none of it.
     if (!command.child && !studio) {
+        // Before the join link is cleared from argv and before Roblox loads.
+        restart_with_local_proxy(environment, paths, argv);
         if (const std::optional<int> status = run_launch_options(environment, paths, argc, argv)) return *status;
     }
     if (studio && !command.child && command.mode == nightcap::runtime::CommandMode::kRun) {
