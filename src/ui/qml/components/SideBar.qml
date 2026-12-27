@@ -396,7 +396,7 @@ Rectangle {
                             objectName: entry.pageId === "graphics" ? "aiToolsNav" : ""
                             visible: bar.side === "studio" && entry.pageId === "graphics"
                             Layout.fillWidth: true
-                            text: qsTr("AI tools")
+                            text: qsTr("MCP")
                             glyph: "plug"
                             current: bar.view === "aitools"
                             compact: bar.compact

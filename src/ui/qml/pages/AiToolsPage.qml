@@ -46,7 +46,7 @@ Flickable {
             Layout.fillWidth: true
             Layout.bottomMargin: Style.unit * 2
             glyph: "plug"
-            title: qsTr("AI tools")
+            title: qsTr("MCP")
             subtitle: qsTr("Let them read and edit the place you have open in Studio")
         }
         Card {

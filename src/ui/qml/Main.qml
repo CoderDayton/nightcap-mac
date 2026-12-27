@@ -223,7 +223,7 @@ QQC2.ApplicationWindow {
     title: qsTr("%1 — Nightcap").arg(window.view === "home" ? qsTr("Home")
         : window.view === "servers" ? qsTr("Servers")
         : window.view === "experiences" ? qsTr("Experiences")
-        : window.view === "aitools" ? qsTr("AI tools")
+        : window.view === "aitools" ? qsTr("MCP")
         : window.backend.pages.value(window.page, "title"))
     width: Style.px(1040)
     height: Style.px(760)
