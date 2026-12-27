@@ -160,9 +160,10 @@ int accept_any(int, X509_STORE_CTX*) { return 1; }
 
 bool is_ip_literal(const std::string& name) {
     ASN1_OCTET_STRING* ip = a2i_IPADDRESS(name.c_str());
+    const bool parsed = ip != nullptr;
     ASN1_OCTET_STRING_free(ip);
     ERR_clear_error();
-    return ip != nullptr;
+    return parsed;
 }
 
 // Verifying on our own stands in for SecureTransport's built-in check when the

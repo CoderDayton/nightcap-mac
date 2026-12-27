@@ -83,8 +83,8 @@
 #include "nightcap/runtime/launch_options.h"
 #include "nightcap/runtime/macho_program.h"
 #include "cookie_storage.h"
-#ifdef NIGHTCAP_HAS_VR
 #include "studio_mcp.h"
+#ifdef NIGHTCAP_HAS_VR
 #include "vr_flags.h"
 #endif
 #include "nightcap/runtime/roblox_theme.h"
