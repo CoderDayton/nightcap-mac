@@ -1044,6 +1044,7 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
         settings = {};
         settings.network = config.settings.network;
         settings.auth = config.settings.auth;
+        settings.studio = config.settings.studio;
         settings.window.high_dpi = true;
     }
 
