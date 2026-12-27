@@ -74,12 +74,23 @@ T.ComboBox {
         opacity: Style.muted
     }
 
-    background: Rectangle {
-        radius: Style.radiusSmall
-        color: Qt.alpha(Kirigami.Theme.textColor, combo.hovered ? Style.hover : Style.fill)
-        border.width: combo.visualFocus ? 2 : 1
-        border.color: combo.visualFocus ? Kirigami.Theme.highlightColor
-            : Qt.alpha(Kirigami.Theme.textColor, Style.hairline)
+    background: Item {
+        DropShadow {
+            visible: combo.enabled
+            pressed: combo.down
+            radius: Style.radiusSmall
+        }
+        Rectangle {
+            readonly property color surface: Qt.tint(Kirigami.Theme.backgroundColor,
+                Qt.alpha(Kirigami.Theme.textColor, Style.fill))
+
+            anchors.fill: parent
+            radius: Style.radiusSmall
+            color: Qt.alpha(Qt.tint(surface, Qt.alpha(Kirigami.Theme.textColor, combo.hovered ? Style.tint : 0.1)),
+                Style.face)
+            border.width: combo.visualFocus ? 2 : 0
+            border.color: Kirigami.Theme.highlightColor
+        }
     }
 
     delegate: QQC2.ItemDelegate {

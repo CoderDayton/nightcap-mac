@@ -17,7 +17,7 @@ Rectangle {
 
     implicitWidth: row.implicitWidth + Style.unit * 4
     implicitHeight: Style.px(22)
-    radius: 11
+    radius: Style.radiusSmall
     color: Qt.alpha(chip.ink, chip.tone === "plain" ? 0.08 : 0.14)
     Accessible.role: Accessible.StaticText
     Accessible.name: chip.text

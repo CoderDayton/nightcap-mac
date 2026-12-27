@@ -163,7 +163,7 @@ Rectangle {
     }
 
     implicitHeight: Style.px(68)
-    color: Qt.alpha(Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.textColor, 0.045)), dock.fill)
+    color: Qt.alpha(Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.textColor, 0.015)), dock.fill)
     Accessible.role: Accessible.ToolBar
     Accessible.name: qsTr("Play")
 
@@ -395,7 +395,7 @@ Rectangle {
             visible: dock.player
             Layout.preferredWidth: dock.restartable ? -1 : Style.px(dock.narrow ? 96 : 150)
             primary: true
-            glyph: dock.restartable ? "reset" : "play"
+            glyph: dock.restartable ? "reset" : ""
             text: dock.restartable ? qsTr("Restart") : dock.joining ? qsTr("Join game") : qsTr("Play")
             tip: dock.restartable ? qsTr("Closes the game and starts it again with the new settings")
                 : dock.joining ? qsTr("Joins now with the Roblox you have") : ""

@@ -187,7 +187,8 @@ TEST_F(ServicesBridgeTest, ThePagesFollowTheLayoutAndEveryRowHoldsItsSettings) {
     EXPECT_EQ(studio->value(1, QStringLiteral("cardId")).toString(), QStringLiteral("performance"));
     EXPECT_EQ(studio->value(1, QStringLiteral("heading")).toString(), QStringLiteral("Performance"));
     auto* frames = studio->value(0, QStringLiteral("rows")).value<RecordList*>();
-    EXPECT_EQ(frames->value(0, QStringLiteral("keys")).toStringList(),
+    EXPECT_EQ(frames->value(0, QStringLiteral("keys")).toStringList(), QStringList{QStringLiteral("graphics.vsync")});
+    EXPECT_EQ(frames->value(2, QStringLiteral("keys")).toStringList(),
               QStringList{QStringLiteral("studio.frame_rate_limit")});
     int rows_seen = 0;
     for (int page = 0; page < pages->count(); ++page) {

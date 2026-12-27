@@ -20,7 +20,8 @@ T.Button {
     readonly property color ink: !button.live ? Qt.alpha(Kirigami.Theme.textColor, Style.muted)
         : button.primary ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
     readonly property color accent: Kirigami.Theme.highlightColor
-    readonly property bool raised: button.primary && button.live
+    // 0 at rest, 1 hovered, 2 pressed.
+    readonly property int stage: !button.live ? 0 : button.down ? 2 : button.hovered ? 1 : 0
 
     HoverHandler {
         objectName: "pointer"
@@ -70,72 +71,31 @@ T.Button {
         }
     }
 
+    // A flat solid face over a soft shadow: the accent for Play, a plain surface for the rest.
     background: Item {
-        // A soft shadow under Play: two offset layers, as the software renderer has no blur.
-        Rectangle {
-            visible: button.raised
-            anchors.fill: parent
-            anchors.topMargin: 3
-            anchors.bottomMargin: button.down ? -1 : -3
-            radius: Style.radius + 1
-            color: Qt.alpha("black", 0.18)
-        }
-        Rectangle {
-            visible: button.raised
-            anchors.fill: parent
-            anchors.topMargin: 1
-            anchors.bottomMargin: button.down ? 0 : -1
-            radius: Style.radius
-            color: Qt.alpha("black", 0.28)
+        DropShadow {
+            visible: button.live
+            pressed: button.down
         }
 
         Rectangle {
-            id: face
+            readonly property color surface: Qt.tint(Kirigami.Theme.backgroundColor,
+                Qt.alpha(Kirigami.Theme.textColor, Style.fill))
 
             anchors.fill: parent
             radius: Style.radius
-            // Play: lit from above, brighter on hover and darker while pressed. The rest: a quiet surface.
-            gradient: button.raised ? lit : null
             color: !button.live ? Qt.alpha(Kirigami.Theme.textColor, Style.hover)
-                : Qt.alpha(Kirigami.Theme.textColor, button.down ? 0.14 : button.hovered ? 0.1 : 0.05)
-            border.width: button.visualFocus ? 2 : button.raised ? 0 : 1
-            border.color: button.visualFocus && button.primary ? Kirigami.Theme.highlightedTextColor
-                : button.visualFocus || (button.live && button.hovered) ? button.accent
-                : Qt.alpha(Kirigami.Theme.textColor, button.live ? 0.2 : Style.hairline)
-
-            Gradient {
-                id: lit
-
-                GradientStop {
-                    position: 0
-                    color: Qt.alpha(button.down ? button.accent : Qt.lighter(button.accent, button.hovered ? 1.32 : 1.2), 0.95)
-                }
-                GradientStop {
-                    position: 1
-                    color: Qt.alpha(button.down ? Qt.darker(button.accent, 1.12)
-                        : Qt.lighter(button.accent, button.hovered ? 1.08 : 1), 0.95)
-                }
-            }
+                : button.primary ? Qt.alpha([button.accent, Qt.lighter(button.accent, 1.12),
+                    Qt.darker(button.accent, 1.14)][button.stage], Style.face)
+                : Qt.alpha(Qt.tint(surface, Qt.alpha(Kirigami.Theme.textColor, [0.1, 0.16, 0.06][button.stage])),
+                    Style.face)
+            border.width: button.visualFocus ? 2 : 0
+            border.color: button.primary ? Kirigami.Theme.highlightedTextColor : button.accent
 
             Behavior on color {
                 ColorAnimation {
                     duration: Style.fast
                 }
-            }
-            Behavior on border.color {
-                ColorAnimation {
-                    duration: Style.fast
-                }
-            }
-
-            // Light catching the top edge.
-            Rectangle {
-                visible: button.raised && !button.down
-                x: Style.radius
-                y: 1
-                width: parent.width - Style.radius * 2
-                height: 1
-                color: Qt.alpha("white", 0.22)
             }
         }
     }
