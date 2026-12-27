@@ -175,7 +175,7 @@ Backend::Backend(BackendOptions options, QObject* parent)
       app_icon_(new AppIconController(options_.icon_theme_root, options_.data_root / "app-icon", kAppId,
                                       QStringLiteral(":/qt/qml/Nightcap/app_icons/midnight.svg"), this)),
       studio_icon_(new AppIconController(options_.icon_theme_root, options_.data_root / "studio-app-icon", kStudioId,
-                                         QStringLiteral(":/qt/qml/Nightcap/studio_logo.svg"), this)),
+                                         QStringLiteral(":/qt/qml/Nightcap/app_icons/midnight.svg"), this)),
       links_(new LinksController(options_.links, this)),
       studio_menu_(new StudioMenuController(options_.studio_entry, options_.refresh_app_cache, this)),
       studio_mcp_(new StudioMcpController(options_.studio_mcp, this)),
@@ -207,7 +207,10 @@ Backend::Backend(BackendOptions options, QObject* parent)
     connect(desktop_, &Desktop::failed, this, &Backend::say);
     DesktopBlur::OnAvailabilityChange(this, [this] { RecheckBlur(); });
     connect(app_icon_, &AppIconController::applied, this, &Backend::say);
-    connect(studio_icon_, &AppIconController::applied, this, &Backend::say);
+    // Studio wears the Player's icon, now and at every later choice; the Player's choice is the one announced.
+    const auto follow = [this] { studio_icon_->choose(app_icon_->current()); };
+    follow();
+    connect(app_icon_, &AppIconController::changed, this, follow);
     // The game can take a while to answer (it may update the client first):
     // look every 2 s until it shows up, so Play can't start a second copy.
     auto* watch = new QTimer(this);

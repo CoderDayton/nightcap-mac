@@ -85,9 +85,6 @@ endforeach()
 set_source_files_properties(qml/Style.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 set(_logo "${PROJECT_SOURCE_DIR}/packaging/io.github.CoderDayton.nightcap-mac.svg")
 set_source_files_properties("${_logo}" PROPERTIES QT_RESOURCE_ALIAS "logo.svg")
-# Studio's tile: the logo in blue, for Studio in the app switch.
-set(_studio_logo "${PROJECT_SOURCE_DIR}/packaging/io.github.CoderDayton.nightcap-mac-studio.svg")
-set_source_files_properties("${_studio_logo}" PROPERTIES QT_RESOURCE_ALIAS "studio_logo.svg")
 # The App icon choices. The default is the installed icon, under its own name.
 set(_app_icons)
 file(GLOB _app_icon_files CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/packaging/app-icons/*.svg")
@@ -110,7 +107,7 @@ qt_add_qml_module(nightcap_ui STATIC
   IMPORTS QtQuick QtQuick.Controls QtQuick.Layouts org.kde.kirigami
   SOURCES ${NIGHTCAP_UI_SOURCES}
   QML_FILES ${NIGHTCAP_UI_QML}
-  RESOURCES ${NIGHTCAP_UI_ICONS} "${_logo}" "${_studio_logo}" ${_app_icons})
+  RESOURCES ${NIGHTCAP_UI_ICONS} "${_logo}" ${_app_icons})
 add_library(Nightcap::Ui ALIAS nightcap_ui)
 # The Scene backgrounds are shaders, compiled here; without Qt ShaderTools that background has nothing to show.
 find_package(Qt6 6.8 QUIET COMPONENTS ShaderTools)

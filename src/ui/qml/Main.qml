@@ -482,7 +482,7 @@ QQC2.ApplicationWindow {
                 fill: window.panelFill
                 topLeftRadius: window.cornerRadius
                 pages: window.backend.pages
-                iconSource: (window.side === "studio" ? window.backend.studioIcon : window.backend.appIcon).source
+                iconSource: window.backend.appIcon.source
                 version: window.backend.nightcapUpdates.version
                 view: window.view
                 current: window.page

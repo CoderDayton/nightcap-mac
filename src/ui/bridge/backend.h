@@ -148,7 +148,6 @@ class Backend : public QObject {
     Q_PROPERTY(nightcap::ui::PresencePreview* presence READ presence CONSTANT)
     Q_PROPERTY(nightcap::ui::AppInfo* app READ app CONSTANT)
     Q_PROPERTY(nightcap::ui::AppIconController* appIcon READ appIcon CONSTANT)
-    Q_PROPERTY(nightcap::ui::AppIconController* studioIcon READ studioIcon CONSTANT)
     Q_PROPERTY(nightcap::ui::LinksController* links READ links CONSTANT)
     Q_PROPERTY(nightcap::ui::StudioMenuController* studioMenu READ studioMenu CONSTANT)
     Q_PROPERTY(nightcap::ui::StudioMcpController* studioMcp READ studioMcp CONSTANT)
@@ -191,7 +190,6 @@ public:
     PresencePreview* presence() const { return presence_; }
     AppInfo* app() const { return app_; }
     AppIconController* appIcon() const { return app_icon_; }
-    AppIconController* studioIcon() const { return studio_icon_; }
     LinksController* links() const { return links_; }
     StudioMenuController* studioMenu() const { return studio_menu_; }
     StudioMcpController* studioMcp() const { return studio_mcp_; }

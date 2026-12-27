@@ -10,14 +10,13 @@ import org.kde.kirigami as Kirigami
 SettingsCard {
     id: card
 
-    // Each side sets its own desktop entry's icon.
-    readonly property AppIconController icons: card.backend.side === "studio" ? card.backend.studioIcon
-        : card.backend.appIcon
+    // One choice for both apps.
+    readonly property AppIconController icons: card.backend.appIcon
     readonly property StudioMenuController menu: card.backend.studioMenu
 
     Component.onCompleted: card.menu.refresh()
 
-    subtitle: card.backend.side === "studio" ? qsTr("What your app menu and taskbar show for Nightcap Studio")
+    subtitle: card.backend.side === "studio" ? qsTr("Shared by Nightcap and Nightcap Studio, in your app menu and taskbar")
         : card.owner.description
 
     lead: [

@@ -491,8 +491,7 @@ Rectangle {
 
                             Image {
                                 anchors.fill: parent
-                                source: (app.modelData.id === "studio" ? dock.backend.studioIcon
-                                    : dock.backend.appIcon).source
+                                source: dock.backend.appIcon.source
                                 sourceSize: Qt.size(Style.px(38), Style.px(38))
                                 fillMode: Image.PreserveAspectFit
                                 smooth: true
