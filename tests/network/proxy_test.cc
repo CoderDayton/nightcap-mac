@@ -74,6 +74,32 @@ std::vector<Proxy> valid_corpus() {
     return corpus;
 }
 
+TEST(LocalProxyTest, AddsAProxyOnThisComputerOnce) {
+    const Proxy proxy{ProxyScheme::kHttp, "localhost", 58443, "", ""};
+    std::vector<std::string> environment = {"HOME=/home/a", "HTTPS_PROXY=http://127.0.0.1:1"};
+    EXPECT_TRUE(add_local_proxy(proxy, environment));
+    const std::vector<std::string> added = {
+        "HOME=/home/a", "HTTPS_PROXY=http://127.0.0.1:58443", "NIGHTCAP_PROXY_ADDED=1"};
+    EXPECT_EQ(environment, added);
+    EXPECT_FALSE(add_local_proxy(proxy, environment));
+    EXPECT_EQ(environment, added);
+}
+
+TEST(LocalProxyTest, KeepsAProxyTheStartAlreadyHad) {
+    std::vector<std::string> environment = {"https_proxy=http://127.0.0.1:58443"};
+    EXPECT_FALSE(add_local_proxy(Proxy{ProxyScheme::kHttp, "127.0.0.1", 58443, "", ""}, environment));
+    EXPECT_EQ(environment.size(), 1U);
+}
+
+TEST(LocalProxyTest, LeavesOtherProxiesAlone) {
+    std::vector<std::string> environment;
+    EXPECT_FALSE(add_local_proxy(std::nullopt, environment));
+    EXPECT_FALSE(add_local_proxy(Proxy{ProxyScheme::kHttp, "proxy.example", 3128, "", ""}, environment));
+    EXPECT_FALSE(add_local_proxy(Proxy{ProxyScheme::kSocks5h, "127.0.0.1", 1080, "", ""}, environment));
+    EXPECT_FALSE(add_local_proxy(Proxy{ProxyScheme::kHttp, "127.0.0.1", 8080, "me", "pw"}, environment));
+    EXPECT_TRUE(environment.empty());
+}
+
 TEST(ProxySchemeTest, Names) {
     EXPECT_EQ(scheme_name(ProxyScheme::kHttp), "http");
     EXPECT_EQ(scheme_name(ProxyScheme::kSocks5h), "socks5h");

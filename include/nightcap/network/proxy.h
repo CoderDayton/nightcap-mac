@@ -8,6 +8,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "nightcap/base/result.h"
 #include "nightcap/runtime/env.h"
@@ -45,5 +46,10 @@ std::string percent_encode(std::string_view bytes);
 std::optional<std::string> percent_decode(std::string_view text);
 std::optional<Proxy> parse_proxy_uri(std::string_view uri, std::string* why);
 Result<std::optional<Proxy>> select_system_proxy(std::span<const std::string> candidates);
+
+// Marks an HTTPS_PROXY that Nightcap added, so the next start can drop it.
+inline constexpr const char* kProxyAddedVariable = "NIGHTCAP_PROXY_ADDED";
+// Adds a plain HTTP proxy on this computer to a process's `environment`. True when it wasn't there.
+bool add_local_proxy(const std::optional<Proxy>& proxy, std::vector<std::string>& environment);
 
 }

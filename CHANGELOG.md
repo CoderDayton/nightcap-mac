@@ -21,6 +21,8 @@ This file lists Nightcap Mac's releases.
   RTX 4090. You'll notice it most when your graphics card is what holds your frame rate back.
 - **No more crash report when you quit:** Roblox's own crash reporter crashed each time you closed the game, which some
   desktops show as a crashed program. It now closes normally.
+- **Local proxy tools:** with a proxy on your own computer set in Settings, the game now starts with `HTTPS_PROXY`
+  already set, so tools that check how it was started see it.
 
 ## 0.2.7 - 2026-12-24
 
