@@ -350,8 +350,16 @@ public:
         if (w != nullptr && SDL_SetWindowOpacity(w, static_cast<float>(opacity))) mtl::expose_window(window);
     }
     double window_scale(int window) override {
-        SDL_Window* w = find(window);
-        return w != nullptr ? static_cast<double>(SDL_GetWindowPixelDensity(w)) : 1.0;
+        // Studio reads the buffer's own density.
+        if (host_displays()) {
+            SDL_Window* const own = find(window);
+            return own != nullptr ? static_cast<double>(SDL_GetWindowPixelDensity(own)) : 1.0;
+        }
+        const auto id = window == 0 ? window::host::GameWindowId() : id_of(window);
+        SDL_Window* w = window::host::SdlWindowOf(id);
+        // SDL derives pixel density from the rounded width, so only use it to detect a 1:1 buffer.
+        if (w == nullptr || SDL_GetWindowPixelDensity(w) == 1.0F) return 1.0;
+        return SDL_GetWindowDisplayScale(w);
     }
 
     // Mac global space starts at the main display's top-left, SDL's at the desktop's: the main display goes first,
@@ -732,6 +740,9 @@ private:
                 return;
             } else if (host_displays()) {
                 r.kind = EventKind::kWindowScreen;
+            } else if (resized->change == platform::WindowChange::kPixelSizeChanged ||
+                       resized->change == platform::WindowChange::kDisplayScaleChanged) {
+                r.kind = EventKind::kWindowScale;
             } else {
                 return;
             }

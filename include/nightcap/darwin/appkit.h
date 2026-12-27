@@ -50,6 +50,7 @@ enum class EventKind : std::uint8_t {
     kWindowRestored,
     kWindowFullscreen,
     kWindowWindowed,
+    kWindowScale,
     kQuit,
     kWake,
     kTextEditing,
@@ -163,6 +164,7 @@ public:
     virtual void set_title_bar(int, std::optional<std::uint32_t>) {}
     virtual void set_shadow(int, bool) {}
     virtual void set_opacity(int, double) {}
+    // Window 0 selects the game window.
     virtual double window_scale(int window) = 0;
     virtual std::vector<Display> displays() = 0;
     virtual std::size_t window_display(int) { return 0; }

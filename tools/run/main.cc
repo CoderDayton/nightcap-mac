@@ -1364,12 +1364,13 @@ double primary_screen_hz() {
 // The client reads its FFlags and assets from its bundle; Nightcap's are laid
 // over them there, so the installed client stays as the updater left it.
 bool prepare_client_files(const nightcap::runtime::Environment& environment, const nightcap::runtime::Paths& paths,
-                          const Session& session, const std::filesystem::path& bundle, [[maybe_unused]] bool headless) {
+                          const Session& session, const std::filesystem::path& bundle, bool headless) {
     const nightcap::config::Settings& settings = session.settings;
     const std::filesystem::path fflags = paths.config_root() / "fflags.json";
     const nightcap::config::ClientSettingsJson built = nightcap::config::BuildClientSettings(fflags);
     std::string error = built.error;
-    std::string json = nightcap::run::AddLaunchFlags(built.json);
+    const bool high_dpi = settings.window.high_dpi && !headless && !session.vr;
+    std::string json = nightcap::run::AddLaunchFlags(built.json, high_dpi);
 #ifdef NIGHTCAP_HAS_VR
     if (session.vr) {
         json = nightcap::run::AddVrFlags(json, settings.vr.spatial_toolbar);

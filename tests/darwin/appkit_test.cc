@@ -257,6 +257,45 @@ TEST_F(DarwinAppKit, ContentViewFillsTheContentRect) {
     EXPECT_EQ(call("_probe_view_has_window"), 1);
 }
 
+TEST_F(DarwinAppKit, BackingSizeBeforeAttachmentAndAfterResize) {
+    struct Display : appkit::HeadlessBackend {
+        double scale = 1;
+        double window_scale(int window) override { return window == 0 ? 2 : scale; }
+    };
+    const auto pixels = probe<int (*)(int)>(linker_, "_probe_content_backing");
+    ASSERT_NE(pixels, nullptr);
+    auto display = std::make_unique<Display>();
+    Display& host = *display;
+    auto previous = set_appkit_backend(std::move(display));
+    EXPECT_EQ(call("_probe_detached_backing_width"), 800);
+    const auto resize = [&](double scale, int width, int height, int pixel_width, int pixel_height) {
+        host.scale = scale;
+        appkit::RawEvent event;
+        event.kind = appkit::EventKind::kWindowResized;
+        event.dx = width;
+        event.dy = height;
+        deliver(event);
+        EXPECT_EQ(pixels(0), pixel_width);
+        EXPECT_EQ(pixels(1), pixel_height);
+        EXPECT_EQ(call("_probe_frame_height"), height + 28);
+    };
+    resize(1.5, 1707, 999, 2561, 1499);
+    resize(1.5, 1280, 720, 1920, 1080);
+    resize(1.25, 1705, 999, 2131, 1249);
+    resize(1.75, 514, 518, 900, 907);
+    resize(4.0F / 3, 560, 562, 747, 749);
+    resize(2, 1280, 732, 2560, 1464);
+    resize(1, 1707, 999, 1707, 999);
+    // A new scale at the same size, as after a move to another screen.
+    host.scale = 1.5;
+    appkit::RawEvent change;
+    change.kind = appkit::EventKind::kWindowScale;
+    deliver(change);
+    EXPECT_EQ(pixels(0), 2561);
+    EXPECT_EQ(pixels(1), 1499);
+    set_appkit_backend(std::move(previous));
+}
+
 TEST_F(DarwinAppKit, MakeKeyAndOrderFrontMakesTheWindowKey) { EXPECT_EQ(call("_probe_is_key"), 1); }
 
 TEST_F(DarwinAppKit, TheAppResignsWhenItsLastWindowLosesFocusAndReturnsWithIt) {
