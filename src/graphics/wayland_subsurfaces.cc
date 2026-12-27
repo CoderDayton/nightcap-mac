@@ -99,13 +99,19 @@ void Extend(const Fill& from, Fill& to) {
 
 }  // namespace
 
+PicturePart PartToFill(SurfacePixels picture, int width, int height) {
+    const double across = picture.width, down = picture.height;
+    const double shape = static_cast<double>(width) / height;
+    const double used_across = std::min(across, down * shape), used_down = std::min(down, across / shape);
+    return {(across - used_across) / 2, (down - used_down) / 2, used_across, used_down};
+}
+
 struct WaylandSubsurfaces::Child {
     Proxy* surface = nullptr;
     Proxy* subsurface = nullptr;
     Proxy* viewport = nullptr;
     int x = 0, y = 0, width = 0, height = 0;
     SurfacePixels presented;
-    bool cropped = false;
     // Out of sight: a single pixel below the window's own surface.
     bool under = false;
     // Hidden or shown since its surface was last committed.
@@ -170,33 +176,22 @@ struct WaylandSubsurfaces::Impl {
         w.marshal(child.viewport, 2, nullptr, 1, 0, hidden ? 1 : child.width, hidden ? 1 : child.height);
     }
 
-    // Cuts what the child shows now to its new size, as its next present may be a while off. The cut is for this
-    // commit only: one that reaches past the next buffer is a protocol error.
-    void Crop(Child& child) const {
-        constexpr std::chrono::milliseconds kCropWait{5};
-        child.cropped = true;
-        int points = 0, pixels = 0;
-        if (!SDL_GetWindowSize(window, &points, nullptr) || !SDL_GetWindowSizeInPixels(window, &pixels, nullptr) ||
-            points <= 0 || pixels <= 0) {
-            return;
-        }
-        const SurfaceCommits::Hold hold = WindowSurfaceCommits().ForCommit(kCropWait);
-        const auto [across, down] = child.presented;
-        if (!hold.held() || across <= 0 || down <= 0) return;
-        const double scale = static_cast<double>(pixels) / points;
-        const auto natural = [&](int size) { return std::max(static_cast<int>(size / scale), 1); };
-        const int width = std::min(child.width, natural(across)), height = std::min(child.height, natural(down));
-        const auto fixed = [&](int size, int most) {
-            return static_cast<int>(std::min(size * scale, 1.0 * most) * 256);
-        };
-        w.marshal(child.viewport, 1, nullptr, 1, 0, 0, 0, fixed(width, across), fixed(height, down));
-        w.marshal(child.viewport, 2, nullptr, 1, 0, width, height);
+    // Fits what the child shows now to its new size, as its next present may be a while off; Studio asks for this
+    // (`NSViewLayerContentsPlacementScaleProportionallyToFill`). The part is for this commit only: one that reaches
+    // past the next buffer is a protocol error.
+    void FillWithLast(const Child& child) const {
+        constexpr std::chrono::milliseconds kWait{5};
+        const SurfaceCommits::Hold hold = WindowSurfaceCommits().ForCommit(kWait);
+        const SurfacePixels shown = child.presented;
+        if (!hold.held() || shown.width <= 0 || shown.height <= 0) return;
+        const PicturePart part = PartToFill(shown, child.width, child.height);
+        const auto fixed = [](double pixels) { return static_cast<int>(pixels * 256); };
+        w.marshal(child.viewport, 1, nullptr, 1, 0, fixed(part.x), fixed(part.y), std::max(fixed(part.width), 1),
+                  std::max(fixed(part.height), 1));
         w.marshal(child.surface, 6, nullptr, w.version(child.surface), 0);
         constexpr int kUnset = -256;
         w.marshal(child.viewport, 1, nullptr, 1, 0, kUnset, kUnset, kUnset, kUnset);
-        w.marshal(child.viewport, 2, nullptr, 1, 0, child.width, child.height);
         w.flush(display);
-        child.cropped = width < natural(across) || height < natural(down);
     }
 
     void DropFill(const Fill& fill) const {
@@ -403,7 +398,6 @@ void WaylandSubsurfaces::Place(Child& child, int x, int y, int width, int height
         impl_->moved = true;
     }
     const bool resized = child.width != width || child.height != height;
-    const bool smaller = width < child.width || height < child.height;
     child.x = x;
     child.y = y;
     child.width = width;
@@ -411,7 +405,7 @@ void WaylandSubsurfaces::Place(Child& child, int x, int y, int width, int height
     if (child.viewport == nullptr || !resized) return;
     // Applied by the child's next present, which scales its buffer to this size.
     w.marshal(child.viewport, 2, nullptr, 1, 0, width, height);
-    if (smaller || child.cropped) impl_->Crop(child);
+    impl_->FillWithLast(child);
 }
 
 std::vector<const WaylandSubsurfaces::Child*> WaylandSubsurfaces::Over() const {

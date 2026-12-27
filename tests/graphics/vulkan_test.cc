@@ -26,6 +26,7 @@
 #include "nightcap/graphics/vulkan_swapchain.h"
 #include "nightcap/graphics/dead_keys.h"
 #include "nightcap/graphics/window_looks.h"
+#include "nightcap/graphics/wayland_subsurfaces.h"
 
 namespace nightcap::graphics {
 namespace {
@@ -36,6 +37,16 @@ DeviceCandidate Candidate(const char* name, VkPhysicalDeviceType type, bool usab
     candidate.type = type;
     candidate.usable = usable;
     return candidate;
+}
+
+TEST(WaylandSubsurfaces, FillsAViewWithTheMiddleOfItsLastPicture) {
+    using Part = PicturePart;
+    EXPECT_EQ(PartToFill({800, 400}, 800, 400), (Part{0, 0, 800, 400}));
+    // Points on a scaled screen: only the shape counts.
+    EXPECT_EQ(PartToFill({1200, 600}, 800, 400), (Part{0, 0, 1200, 600}));
+    EXPECT_EQ(PartToFill({800, 400}, 600, 400), (Part{100, 0, 600, 400}));
+    EXPECT_EQ(PartToFill({800, 400}, 1600, 400), (Part{0, 100, 800, 200}));
+    EXPECT_EQ(PartToFill({800, 400}, 800, 200), (Part{0, 100, 800, 200}));
 }
 
 TEST(WindowLooks, ATitleBarsTextReadsOnItsColor) {

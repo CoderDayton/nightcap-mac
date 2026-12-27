@@ -16,6 +16,13 @@ struct SDL_Window;
 
 namespace nightcap::graphics {
 
+struct PicturePart {
+    double x, y, width, height;
+    friend bool operator==(const PicturePart&, const PicturePart&) = default;
+};
+// The middle of a picture that fills a `width` by `height` view when scaled evenly.
+PicturePart PartToFill(SurfacePixels picture, int width, int height);
+
 // Surfaces placed inside an SDL window on Wayland, one for each view that presents on its own. Pointer input passes
 // through them to the window. While a window has them, its own surface shows a plain fill so they stay mapped.
 // Not thread-safe: callers serialise.
@@ -33,14 +40,15 @@ public:
 
     void* display() const;
     static void* surface(const Child& child);
-    // For whoever presents on `surface` to fill in; without it a smaller size shows from the next present.
+    // For whoever presents on `surface` to fill in; without it a new size shows from the next present.
     static SurfacePixels* presented(Child& child);
 
     // Placed with `Place` before its first present. Null if the compositor refused.
     Child* Add();
     // Only after the Vulkan surface made on it is gone.
     void Remove(Child* child);
-    // In points from the window's top-left. The position shows from the next `Refresh`.
+    // In points from the window's top-left. The position shows from the next `Refresh`. At a new size the last picture
+    // fills the child, scaled evenly, until its next present.
     void Place(Child& child, int x, int y, int width, int height);
     // The children shown over the window's own surface, bottom first.
     std::vector<const Child*> Over() const;
