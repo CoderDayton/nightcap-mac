@@ -4,6 +4,11 @@ This file lists Nightcap Mac's releases.
 
 ## 0.2.8 - unreleased
 
+### Settings
+
+- **Grass distance:** the grass Fast Flag now takes a number instead of only turning grass off. 0 still turns it off.
+- **Integer Fast Flags** stop at 2147483647, the largest number Roblox's integer flags can hold.
+
 ### Game
 
 - **Sharper High-DPI on Wayland:** with High-DPI rendering turned on in Settings, the 3D world stays sharp at

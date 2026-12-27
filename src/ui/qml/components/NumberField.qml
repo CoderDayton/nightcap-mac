@@ -44,7 +44,9 @@ RowLayout {
         inputMethodHints: Qt.ImhFormattedNumbersOnly
         Accessible.role: Accessible.SpinBox
         onCommitted: text => {
-            const parsed = text === number.zeroLabel ? 0 : Number.parseInt(text)
+            // Held to 32 bits: anything longer turns into nonsense on its way to C++.
+            const parsed = text === number.zeroLabel
+                ? 0 : Math.max(-2147483648, Math.min(2147483647, Number.parseInt(text)))
             if (Number.isNaN(parsed) || parsed === number.value)
                 field.revert()
             else

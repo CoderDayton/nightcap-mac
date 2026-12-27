@@ -16,7 +16,7 @@ namespace nightcap::config {
 inline constexpr std::size_t kMaximumFflagsBytes = 1024U * 1024U;
 
 struct FflagsFault {
-    enum class Kind { kTooLarge, kSyntax, kNotAnObject, kEmptyName, kRepeated, kBadValue };
+    enum class Kind { kTooLarge, kSyntax, kNotAnObject, kEmptyName, kRepeated, kBadValue, kOutOfRange };
     Kind kind = Kind::kSyntax;
     std::size_t line = 0;
     std::size_t column = 0;

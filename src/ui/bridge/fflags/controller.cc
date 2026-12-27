@@ -160,6 +160,7 @@ bool FFlagsController::Done(const settings::PresetResult& result) {
         case settings::PresetError::kBadValue:
             error_ = tr("Roblox reads true, false, a whole number or text in quotes.");
             break;
+        case settings::PresetError::kOutOfRange: error_ = tr("Integer flags go from -2147483648 to 2147483647."); break;
         case settings::PresetError::kNoSuchPreset:
         case settings::PresetError::kNoSuchFlag: error_ = tr("That is no longer in the list."); break;
         }
