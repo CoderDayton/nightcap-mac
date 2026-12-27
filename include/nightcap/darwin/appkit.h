@@ -146,6 +146,8 @@ public:
     virtual void set_frame(int window, int x, int y, int width, int height) = 0;
     virtual void get_frame(int window, int& x, int& y, int& width, int& height) = 0;
     virtual void set_size_limits(int, const SizeLimits&) {}
+    // Makes a window a modal dialog of `owner`, which stays below it; 0 for none.
+    virtual void set_owner(int, int) {}
     virtual void show(int window, bool visible) = 0;
     virtual void raise(int window) = 0;
     virtual void minimize(int window) = 0;
@@ -248,6 +250,7 @@ public:
     void set_shadow(int, bool) override;
     void set_opacity(int, double) override;
     void set_size_limits(int, const SizeLimits&) override;
+    void set_owner(int, int) override;
     std::vector<Display> screens{Display{0, 0, 1920, 1080, 1, 60, "Headless"}};
     std::size_t windows_on = 0;  // which of the screens
     double window_scale(int) override { return screens[windows_on].scale; }
@@ -319,6 +322,7 @@ public:
         bool shadow = false;
         double opacity = 1;
         SizeLimits limits{};
+        int owner = 0;
     };
     Looks looks(int window) const;
 

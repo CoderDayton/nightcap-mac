@@ -885,6 +885,7 @@ void* app_begin_modal(Id self, Sel, Id window) {
     auto* session = new ModalSession{window, std::nullopt};
     g_modal_sessions.push_back(session);
     set_object_prop(self, "modalWindow", window);
+    open_dialog_over(window);
     msg<void>(window, "makeKeyAndOrderFront:", nullptr);
     return session;
 }

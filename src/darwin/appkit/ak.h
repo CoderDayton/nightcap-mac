@@ -91,6 +91,8 @@ struct State : Obj {
     Id parent_window = nullptr;
     // On a window shown as a popup: the window it is attached to. Not retained; cleared when that window closes.
     Id popup_of = nullptr;
+    // On an open dialog: the window it stays above. Not retained; cleared when either is hidden.
+    Id dialog_of = nullptr;
     // On a layer: the view it was set on. Not retained; the view clears it.
     Id layer_host = nullptr;
     std::vector<Id> subviews;
@@ -214,6 +216,8 @@ bool any_window_visible();
 void note_window_closed();
 // Whether a dialog or sheet keeps the user from `window`.
 bool blocked_by_modal(Id window);
+// Ties a dialog about to show to `owner`, or with none to the window in use. Studio only.
+void open_dialog_over(Id dialog, Id owner = nullptr);
 void open_in_app(std::string link, std::string_view origin);
 bool open_in_browser(const std::string& url);
 // Asked when a window is ordered in or out; true when another process shows its content, so its

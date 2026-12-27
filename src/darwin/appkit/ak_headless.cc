@@ -73,6 +73,10 @@ void HeadlessBackend::set_size_limits(int window, const SizeLimits& limits) {
     const std::lock_guard guard(impl_->lock);
     if (auto it = impl_->windows.find(window); it != impl_->windows.end()) it->second.looks.limits = limits;
 }
+void HeadlessBackend::set_owner(int window, int owner) {
+    const std::lock_guard guard(impl_->lock);
+    if (auto it = impl_->windows.find(window); it != impl_->windows.end()) it->second.looks.owner = owner;
+}
 HeadlessBackend::Looks HeadlessBackend::looks(int window) const {
     const std::lock_guard guard(impl_->lock);
     const auto it = impl_->windows.find(window);

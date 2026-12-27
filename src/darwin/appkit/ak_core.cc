@@ -1519,6 +1519,20 @@ Id popup_owner(Id self) {
     return nullptr;
 }
 
+void tie_dialog(Id dialog, Id owner) {
+    if (std::exchange(S(dialog).dialog_of, owner) == owner) return;
+    appkit_backend().set_owner(S(dialog).backend_id, owner != nullptr ? S(owner).backend_id : 0);
+}
+// Hiding or closing a backend window does the same to the dialogs tied to it, which Qt would never hear of. They
+// move to the window below it.
+void untie_dialogs(Id window) {
+    const Id below = is_open(S(window).dialog_of) ? S(window).dialog_of : nullptr;
+    tie_dialog(window, nullptr);
+    for (Id other : all_windows()) {
+        if (S(other).dialog_of == window) tie_dialog(other, below);
+    }
+}
+
 // Closing a backend window closes its popups with it.
 void release_popups(Id owner) {
     for (Id window : std::vector<Id>(all_windows())) {
@@ -1624,6 +1638,7 @@ void window_order_out(Id self, Sel, Id) {
     State& s = S(self);
     s.visible = false;
     std::erase(g_open_popups, self);
+    untie_dialogs(self);
     shown_elsewhere(self, false);
     appkit_backend().show(s.backend_id, false);
     if (s.key && s.popup_of != nullptr && is_open(popup_root(self))) move_key_to(popup_root(self));
@@ -1665,6 +1680,7 @@ void window_begin_sheet(Id self, Sel, Id sheet, const void* handler) {
     }
     sheets()[sheet] = entry;
     set_object_prop(self, "attachedSheet", sheet);
+    open_dialog_over(sheet, self);
     msg<void>(sheet, "makeKeyAndOrderFront:", nullptr);
 }
 
@@ -1706,6 +1722,20 @@ void window_end_sheet(Id, Sel, Id sheet, std::int64_t code) {
 void window_end_sheet_stop(Id self, Sel, Id sheet) { window_end_sheet(self, nullptr, sheet, kSheetStop); }
 
 }  // namespace
+
+void open_dialog_over(Id dialog, Id owner) {
+    if (!host_displays() || !std::ranges::contains(all_windows(), dialog) || S(dialog).popup_of != nullptr) return;
+    for (Id window : {owner, g_key_window, g_main_window}) {
+        if (!is_open(window)) continue;
+        window = popup_root(window);
+        // A window can't stay above one that stays above it.
+        Id above = window;
+        while (above != nullptr && above != dialog) above = S(above).dialog_of;
+        if (above == dialog || !is_open(window)) continue;
+        tie_dialog(dialog, window);
+        return;
+    }
+}
 
 void set_hosted_window_handler(HostedWindowHandler handler) { g_hosted_window.store(handler); }
 

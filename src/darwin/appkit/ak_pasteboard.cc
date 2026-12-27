@@ -21,6 +21,7 @@
 #include "nightcap/darwin/carbon.h"
 #include "nightcap/darwin/dispatch.h"
 #include "registry.h"
+#include "standard_icons.h"
 
 namespace nightcap::darwin {
 
@@ -424,6 +425,7 @@ loader::HostLibrary make_applicationservices() {
     define(library, "_PasteboardResolvePromises", &pasteboard_resolve_promises);
     define(library, "_HIShapeGetBounds", &hi_shape_get_bounds);
     register_printing(library);
+    define_icon_drawing(library);
     return library;
 }
 

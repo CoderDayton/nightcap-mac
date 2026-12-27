@@ -133,6 +133,8 @@ add_library(nightcap_darwin STATIC
   appkit/ak_drag.cc
   appkit/ak_misc.cc
   appkit/ak_pasteboard.cc
+  appkit/standard_icons.cc
+  appkit/standard_icons.h
   appkit/ak_print.cc
   appkit/ak_qt.cc
   appkit/ak_qt.h

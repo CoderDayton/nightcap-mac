@@ -7,10 +7,13 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <set>
 #include <string>
+#include <vector>
 
 #include "darwin/appkit/keyboard.h"
 #include "darwin/foundation/fnd.h"
+#include "darwin/graphics/cg.h"
 #include "nightcap/darwin/appkit.h"
 #include "nightcap/darwin/carbon.h"
 #include "nightcap/darwin/coregraphics.h"
@@ -292,6 +295,44 @@ TEST_F(DarwinCoreServices, LaunchServicesAndIconsFindNothing) {
     void* icon = &error;
     EXPECT_EQ(icon_ref(0, 0, 0x6672c7f2, &icon), -2581);
     EXPECT_EQ(icon, nullptr);
+}
+
+TEST_F(DarwinCoreServices, StudiosMessageBoxIconsAreDrawn) {
+    const loader::HostLibrary services = make_coreservices();
+    const loader::HostLibrary application = make_applicationservices();
+    const loader::HostLibrary graphics = make_coregraphics();
+    const auto icon_ref =
+        host<std::int32_t (*)(std::int16_t, std::uint32_t, std::uint32_t, void**)>(services, "_GetIconRef");
+    const auto plot =
+        host<std::int32_t (*)(void*, const double*, std::int16_t, std::int16_t, const void*, std::uint32_t, void*)>(
+            application, "_PlotIconRefInContext");
+    const auto new_context =
+        host<void* (*)(void*, std::size_t, std::size_t, std::size_t, std::size_t, void*, std::uint32_t)>(
+            graphics, "_CGBitmapContextCreate");
+    constexpr std::int16_t kOnSystemDisk = -32768;
+    constexpr std::uint32_t kSystem = 0x6d616373, kFolder = 0x666c6472;
+    constexpr int kSide = 32;
+    constexpr std::uint32_t kPremultipliedBgra = 2 | 2u << 12;
+    const double rect[4] = {0, 0, kSide, kSide};
+    std::set<std::vector<std::uint32_t>> pictures;
+    void* icon = nullptr;
+    use_host_displays(true);
+    for (const std::uint32_t code : {0x6e6f7465u, 0x63617574u, 0x73746f70u, 0x71756573u}) {
+        ASSERT_EQ(icon_ref(kOnSystemDisk, kSystem, code, &icon), 0);
+        std::vector<std::uint32_t> pixels(kSide * kSide);
+        void* context =
+            new_context(pixels.data(), kSide, kSide, 8, kSide * 4, cg::device_rgb_space(), kPremultipliedBgra);
+        ASSERT_NE(context, nullptr);
+        EXPECT_EQ(plot(context, rect, 0, 0, nullptr, 0, icon), 0);
+        EXPECT_EQ(pixels[0], 0u) << "the corners stay clear";
+        EXPECT_EQ(pixels[kSide * 8 + kSide / 2] >> 24, 0xffu);
+        pictures.insert(pixels);
+    }
+    EXPECT_EQ(pictures.size(), 4u);
+    EXPECT_EQ(icon_ref(kOnSystemDisk, kSystem, kFolder, &icon), -2581) << "Qt has a picture for the others";
+    EXPECT_EQ(plot(nullptr, rect, 0, 0, nullptr, 0, nullptr), -2581);
+    use_host_displays(false);
+    EXPECT_EQ(icon_ref(kOnSystemDisk, kSystem, 0x63617574, &icon), -2581) << "the Player's icons stay as they were";
 }
 
 TEST_F(DarwinCoreServices, UniformTypesGiveTheirExtensionAndCodes) {

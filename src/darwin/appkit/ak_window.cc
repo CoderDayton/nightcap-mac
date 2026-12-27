@@ -136,6 +136,8 @@ public:
 
     bool init(const std::filesystem::path& window_state, const std::filesystem::path& looks) {
         looks_ = looks;
+        // A click that also brings a window into focus counts, as Qt has it on a Mac.
+        if (host_displays()) SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
         if (!window_state.empty()) {
             if (const Result<void> configured = window::host::PersistPlacement(window_state); !configured) {
                 std::fprintf(stderr, "[nightcap] %s\n", configured.error().message.c_str());
@@ -246,6 +248,14 @@ public:
         SDL_SetWindowMinimumSize(w, 0, 0);
         SDL_SetWindowMaximumSize(w, limits.max_width, limits.max_height);
         SDL_SetWindowMinimumSize(w, limits.min_width, limits.min_height);
+    }
+    void set_owner(int window, int owner) override {
+        SDL_Window* w = find(window);
+        if (w == nullptr) return;
+        // SDL refuses to move a modal window to another parent.
+        SDL_SetWindowModal(w, false);
+        if (!SDL_SetWindowParent(w, find(owner)) || (owner != 0 && !SDL_SetWindowModal(w, true)))
+            std::fprintf(stderr, "[nightcap] a dialog has no owner: %s\n", SDL_GetError());
     }
     void show(int window, bool visible) override {
         perf::TraceScope trace(perf::ActiveProfileTrace(), visible ? "show window" : "hide window", "window");
@@ -670,6 +680,8 @@ private:
             r.kind = minimized->minimized ? EventKind::kWindowMinimized : EventKind::kWindowRestored;
         } else if (const auto* focus = std::get_if<platform::WindowFocusEvent>(&event.payload)) {
             r.kind = focus->focused ? EventKind::kWindowFocus : EventKind::kWindowBlur;
+            // A title bar the app draws, and the clickable edges around it, change with the window's next commit.
+            if (host_displays()) mtl::expose_window(r.window);
         } else if (const auto* crossing = std::get_if<platform::PointerCrossingEvent>(&event.payload)) {
             r.kind = crossing->entered ? EventKind::kMouseEntered : EventKind::kMouseExited;
         } else if (const auto* motion = std::get_if<platform::MouseMotionEvent>(&event.payload)) {

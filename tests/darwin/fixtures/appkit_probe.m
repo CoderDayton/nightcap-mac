@@ -1701,12 +1701,15 @@ static void stop_modal(void* unused) {
 
 // Qt's dialogs run either a session they pump themselves or a blocking modal loop.
 static void* dialog_sessions[2];
+static id dialog_windows[2];
 int probe_open_dialog(int which) {
     id window = [[NSWindow alloc] initWithContentRect:(NSRect){{0, 0}, {50, 50}} styleMask:3 backing:2 defer:NO];
+    dialog_windows[which] = window;
     dialog_sessions[which] = [NSApp beginModalSessionForWindow:window];
     return (int)[window windowNumber];
 }
 void probe_end_dialog(int which) { [NSApp endModalSession:dialog_sessions[which]]; }
+void probe_hide_dialog(int which) { [dialog_windows[which] orderOut:nil]; }
 int probe_full_screen_style(void) {
     id window = [[NSWindow alloc] initWithContentRect:(NSRect){{0, 0}, {50, 50}} styleMask:3 backing:2 defer:NO];
     [window toggleFullScreen:nil];
@@ -1784,6 +1787,19 @@ int probe_dialog_waits(void) {
 - (id)attachedSheet;
 @end
 
+// Opens a sheet on a window of its own, or closes it. Returns the sheet's number.
+int probe_open_sheet(int open) {
+    static id parent, sheet;
+    if (!open) {
+        [parent endSheet:sheet];
+        return 0;
+    }
+    parent = [[NSWindow alloc] initWithContentRect:(NSRect){{0, 0}, {50, 50}} styleMask:1 backing:2 defer:NO];
+    sheet = [[NSWindow alloc] initWithContentRect:(NSRect){{0, 0}, {20, 20}} styleMask:1 backing:2 defer:NO];
+    [parent orderFront:nil];
+    [parent beginSheet:sheet completionHandler:nil];
+    return (int)[sheet windowNumber];
+}
 int probe_sheet(void) {
     __block NSInteger answer = 0;
     id parent = [[NSWindow alloc] initWithContentRect:(NSRect){{0, 0}, {50, 50}} styleMask:1 backing:2 defer:NO];

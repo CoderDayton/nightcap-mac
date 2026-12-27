@@ -812,6 +812,49 @@ TEST_F(DarwinAppKitPopups, MenusCloseWithTheFocusOrWhenTheWindowSystemAsks) {
     EXPECT_EQ(call("_probe_popup_closes"), 3);
     EXPECT_TRUE(backend()->opened(again));
 }
+TEST_F(DarwinAppKitPopups, ADialogStaysAboveTheWindowInUse) {
+    const auto open_dialog = probe<int (*)(int)>(linker_, "_probe_open_dialog");
+    const auto end_dialog = probe<void (*)(int)>(linker_, "_probe_end_dialog");
+    const int first = open_dialog(0);
+    const int second = open_dialog(1);
+    EXPECT_EQ(backend()->looks(first).owner, window_);
+    EXPECT_EQ(backend()->looks(second).owner, first);
+    send(second, appkit::EventKind::kWindowClose);
+    end_dialog(1);
+    EXPECT_EQ(backend()->looks(first).owner, window_);
+    end_dialog(0);
+    // The window system would close the dialog with it.
+    send(window_, appkit::EventKind::kWindowClose);
+    EXPECT_FALSE(backend()->opened(window_));
+    EXPECT_TRUE(backend()->shown(first));
+    EXPECT_EQ(backend()->looks(first).owner, 0);
+}
+TEST_F(DarwinAppKitPopups, ADialogOutlivingTheOneBelowStaysAboveTheWindow) {
+    const auto open_dialog = probe<int (*)(int)>(linker_, "_probe_open_dialog");
+    const auto end_dialog = probe<void (*)(int)>(linker_, "_probe_end_dialog");
+    const int first = open_dialog(0);
+    const int second = open_dialog(1);
+    ASSERT_EQ(backend()->looks(second).owner, first);
+    probe<void (*)(int)>(linker_, "_probe_hide_dialog")(0);
+    EXPECT_EQ(backend()->looks(first).owner, 0);
+    EXPECT_EQ(backend()->looks(second).owner, window_);
+    send(second, appkit::EventKind::kWindowClose);
+    end_dialog(1);
+    end_dialog(0);
+}
+TEST_F(DarwinAppKitPopups, ASheetStaysAboveItsWindow) {
+    const auto open_sheet = probe<int (*)(int)>(linker_, "_probe_open_sheet");
+    const int sheet = open_sheet(1);
+    EXPECT_NE(backend()->looks(sheet).owner, 0);
+    EXPECT_NE(backend()->looks(sheet).owner, window_);
+    open_sheet(0);
+    EXPECT_EQ(backend()->looks(sheet).owner, 0);
+}
+TEST_F(DarwinAppKit, ThePlayersDialogsHaveNoOwner) {
+    const int dialog = probe<int (*)(int)>(linker_, "_probe_open_dialog")(0);
+    EXPECT_EQ(backend()->looks(dialog).owner, 0);
+    probe<void (*)(int)>(linker_, "_probe_end_dialog")(0);
+}
 TEST_F(DarwinAppKitPopups, AWindowADialogBlocksIgnoresItsCloseButton) {
     const auto open_dialog = probe<int (*)(int)>(linker_, "_probe_open_dialog");
     const auto end_dialog = probe<void (*)(int)>(linker_, "_probe_end_dialog");

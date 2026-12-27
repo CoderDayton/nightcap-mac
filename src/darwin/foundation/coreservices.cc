@@ -21,6 +21,7 @@
 
 #include "fnd.h"
 #include "appkit/keyboard.h"
+#include "appkit/standard_icons.h"
 #include "nightcap/darwin/coregraphics.h"
 #include "registry.h"
 #include "uti.h"
@@ -229,7 +230,6 @@ std::int32_t uc_key_translate(const void* layout, std::uint16_t key, std::uint16
     return 0;
 }
 
-constexpr std::int32_t kNoSuchIcon = -2581;
 constexpr std::int64_t kApplicationNotFound = -10814;
 constexpr std::uint32_t kCollateCaseInsensitive = 1u << 3;
 constexpr std::uint32_t kCollateDigitsAsNumber = 1u << 17;
@@ -364,10 +364,6 @@ Id ls_copy_application_urls(Id, Id* error) {
     not_found(error);
     return nullptr;
 }
-std::int32_t get_icon_ref(std::int16_t, std::uint32_t, std::uint32_t, void** icon) {
-    if (icon != nullptr) *icon = nullptr;
-    return kNoSuchIcon;
-}
 
 // A four-character code from its string, big-endian like OSType.
 std::uint32_t ut_get_ostype_from_string(Id string) {
@@ -446,7 +442,7 @@ loader::HostLibrary make_coreservices() {
     define(library, "_UCCompareCollationKeys", &uc_compare_collation_keys);
     define(library, "_LSCopyDefaultApplicationURLForURL", &ls_copy_default_application);
     define(library, "_LSCopyApplicationURLsForBundleIdentifier", &ls_copy_application_urls);
-    define(library, "_GetIconRef", &get_icon_ref);
+    define_icon_lookup(library);
     register_fsevents(library);
     return library;
 }
