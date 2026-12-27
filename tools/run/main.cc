@@ -1766,7 +1766,8 @@ int main(int argc, char** argv, char** envp) {
     nightcap::darwin::AudioDevices audio;
     if (session) audio = {session->settings.audio.output_device, session->settings.audio.input_device};
     nightcap::darwin::start_audio(audio);
-    nightcap::loader::Linker linker(options);
+    // Never destroyed: exit handlers and threads of the client still run its code after main returns.
+    nightcap::loader::Linker& linker = *new nightcap::loader::Linker(options);
     linker.add_host_library(nightcap::darwin::make_libsystem());
     linker.add_host_library(nightcap::darwin::make_libobjc());
     linker.add_host_library(nightcap::darwin::make_foundation());
