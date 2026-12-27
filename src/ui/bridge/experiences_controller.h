@@ -33,7 +33,7 @@ class ExperiencesController : public QObject {
     Q_OBJECT
     QML_ELEMENT
     QML_UNCREATABLE("Provided by the application")
-    // The chosen owner's experiences: name, detail, badge, stats, note, thumbnail, thumbnailLoading, openable.
+    // The picked experiences: name, detail, badge, stats, note, thumbnail, thumbnailLoading, openable.
     Q_PROPERTY(nightcap::ui::RecordList* games READ games CONSTANT)
     Q_PROPERTY(nightcap::ui::RecordList* files READ files CONSTANT)
     // The last three things Studio opened, published or on disk, with `published` besides.
@@ -43,7 +43,7 @@ class ExperiencesController : public QObject {
     Q_PROPERTY(QString owner READ owner NOTIFY changed)
     Q_PROPERTY(bool loading READ loading NOTIFY changed)
     Q_PROPERTY(bool signedOut READ signedOut NOTIFY changed)
-    // True once the chosen owner's list has arrived.
+    // True once a list has arrived.
     Q_PROPERTY(bool listed READ listed NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
 
@@ -71,12 +71,13 @@ public:
     QString owner() const { return QString::number(owner_); }
     bool loading() const { return reading_ || listing_; }
     bool signedOut() const { return signed_out_; }
-    bool listed() const { return lists_.contains(owner_); }
+    bool listed() const { return experiences_.has_value(); }
     QString error() const { return error_; }
     // Replaces the network, for tests and screenshots.
     void set_fetch(ReadSignedIn read, session::FetchText fetch);
 
     Q_INVOKABLE void refresh();
+    // Narrows what is listed: -1 for everything, 0 for the user's own, or a group.
     Q_INVOKABLE void choose(const QString& owner);
     // A row's `key`: a universe, or a place file's path.
     Q_INVOKABLE void open(const QString& key);
@@ -90,7 +91,7 @@ private:
     struct Listing;
     void List();
     // Everything one listing asks, wherever the answers come from.
-    static Listing Gather(std::int64_t owner, const std::vector<std::int64_t>& opened, const ReadSignedIn& read,
+    static Listing Gather(const std::vector<std::int64_t>& opened, const ReadSignedIn& read,
                           const session::FetchText& fetch, const std::filesystem::path& pictures,
                           const std::atomic<bool>& cancel);
     void Take(Listing& listing);
@@ -114,9 +115,10 @@ private:
     std::vector<session::StudioGame> recent_games_;
     std::vector<session::Experience> opened_;
     std::vector<session::StudioGroup> groups_;
-    // Experiences by group, the user's own under 0.
-    std::map<std::int64_t, std::vector<session::Experience>> lists_;
-    std::int64_t owner_ = 0;
+    // The user's and every group's together; nothing until a list has arrived.
+    std::optional<std::vector<session::Experience>> experiences_;
+    static constexpr std::int64_t kAll = -1;
+    std::int64_t owner_ = kAll;
     std::map<std::int64_t, std::int64_t> pictured_;
     std::set<std::int64_t> fetching_;
     std::set<std::int64_t> tried_;

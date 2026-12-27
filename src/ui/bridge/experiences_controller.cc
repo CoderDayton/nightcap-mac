@@ -36,8 +36,9 @@ struct ExperiencesController::Files {
 };
 
 struct ExperiencesController::Listing {
-    std::int64_t owner = 0;
     bool signed_out = false;
+    // An owner's list is missing.
+    bool partial = false;
     std::string error;
     std::optional<std::vector<session::StudioGroup>> groups;
     std::optional<std::vector<session::Experience>> experiences;
@@ -136,11 +137,11 @@ ExperiencesController::ExperiencesController(Places places, StudioController* st
                            this)) {}
 
 QVariantList ExperiencesController::owners() const {
-    if (!lists_.contains(0)) return {};
+    if (!experiences_) return {};
     const auto option = [](const QString& label, std::int64_t id) {
         return QVariantMap{{QStringLiteral("label"), label}, {QStringLiteral("value"), QString::number(id)}};
     };
-    QVariantList owners{option(tr("My experiences"), 0)};
+    QVariantList owners{option(tr("All experiences"), kAll), option(tr("My experiences"), 0)};
     for (const session::StudioGroup& group : groups_) owners.push_back(option(ToQString(group.name), group.id));
     return owners;
 }
@@ -203,22 +204,19 @@ void ExperiencesController::choose(const QString& owner) {
     const std::int64_t wanted = owner.toLongLong();
     if (wanted == owner_) return;
     owner_ = wanted;
-    error_.clear();
     Show();
-    List();
+    emit changed();
 }
 
 std::filesystem::path ExperiencesController::KeptFile() const {
     return places_.thumbnails.empty() ? places_.thumbnails : places_.thumbnails / "experiences.json";
 }
 
-ExperiencesController::Listing ExperiencesController::Gather(std::int64_t owner,
-                                                             const std::vector<std::int64_t>& opened,
+ExperiencesController::Listing ExperiencesController::Gather(const std::vector<std::int64_t>& opened,
                                                              const ReadSignedIn& read, const session::FetchText& fetch,
                                                              const std::filesystem::path& pictures,
                                                              const std::atomic<bool>& cancel) {
     Listing listing;
-    listing.owner = owner;
     // Returns false, with the reason noted, when there is nothing to parse.
     const auto get = [&](const std::string& url, std::string& body) {
         Result<std::optional<std::string>> got = read(url, cancel);
@@ -235,12 +233,30 @@ ExperiencesController::Listing ExperiencesController::Gather(std::int64_t owner,
     std::string body;
     if (!get(std::string(session::kStudioGroupsUrl), body)) return listing;
     listing.groups = session::ParseStudioGroups(body);
-    if (!get(session::StudioExperiencesUrl(owner), body)) return listing;
-    listing.experiences = session::ParseStudioExperiences(body);
-    if (!listing.experiences) {
-        listing.error = "Roblox sent something else";
-        return listing;
+    std::vector<std::int64_t> owners{0};
+    if (listing.groups) {
+        for (const session::StudioGroup& group : *listing.groups) owners.push_back(group.id);
     }
+    // One that fails costs only its own list.
+    for (const std::int64_t owner : owners) {
+        if (cancel || listing.signed_out) return listing;
+        std::optional<std::vector<session::Experience>> list;
+        if (get(session::StudioExperiencesUrl(owner), body)) {
+            list = session::ParseStudioExperiences(body);
+            if (!list) listing.error = "Roblox sent something else";
+        }
+        if (!list) {
+            listing.partial = true;
+            continue;
+        }
+        if (!listing.experiences) listing.experiences.emplace();
+        for (session::Experience& experience : *list) {
+            experience.group = owner;
+            listing.experiences->push_back(std::move(experience));
+        }
+    }
+    if (listing.signed_out || !listing.experiences) return listing;
+    std::ranges::stable_sort(*listing.experiences, std::ranges::greater{}, &session::Experience::updated);
     if (!opened.empty() && get(session::StudioUniversesUrl(opened), body))
         listing.opened = session::ParseStudioExperiences(body);
 
@@ -285,11 +301,11 @@ void ExperiencesController::List() {
     // The same address for the same three, whichever Studio opened last.
     std::ranges::sort(opened);
     // What Roblox said last time goes on screen while it is asked again: the worker runs these in order.
-    if (!lists_.contains(owner_) && !KeptFile().empty()) {
+    if (!experiences_ && !KeptFile().empty()) {
         worker_.Run(
             this,
-            [owner = owner_, opened, file = KeptFile(), dir = places_.thumbnails](std::stop_token) {
-                const session::ListingAnswers kept = session::ReadListingAnswers(file, owner);
+            [opened, file = KeptFile(), dir = places_.thumbnails](std::stop_token) {
+                const session::ListingAnswers kept = session::ReadListingAnswers(file);
                 const auto answer = [&kept](const std::string& url, const std::atomic<bool>&) -> Result<std::string> {
                     const auto found = kept.find(url);
                     if (found == kept.end()) return fail("not kept");
@@ -302,7 +318,7 @@ void ExperiencesController::List() {
                     return std::optional<std::string>(std::move(*body));
                 };
                 const std::atomic<bool> cancel{false};
-                return Gather(owner, opened, read, answer, dir, cancel);
+                return Gather(opened, read, answer, dir, cancel);
             },
             [this](Listing listing) {
                 Take(listing);
@@ -313,8 +329,7 @@ void ExperiencesController::List() {
     }
     worker_.Run(
         this,
-        [owner = owner_, opened, read = read_, fetch = fetch_, file = KeptFile(),
-         dir = places_.thumbnails](std::stop_token stop) {
+        [opened, read = read_, fetch = fetch_, file = KeptFile(), dir = places_.thumbnails](std::stop_token stop) {
             std::atomic<bool> cancel{false};
             const std::stop_callback on_stop(stop, [&cancel] { cancel = true; });
             session::ListingAnswers answers;
@@ -328,14 +343,14 @@ void ExperiencesController::List() {
                 if (got) answers[url] = *got;
                 return got;
             };
-            Listing listing = Gather(owner, opened, read_and_note, fetch_and_note, dir, cancel);
+            Listing listing = Gather(opened, read_and_note, fetch_and_note, dir, cancel);
             if (file.empty()) return listing;
             std::error_code ignored;
             if (listing.signed_out) {
                 std::filesystem::remove(file, ignored);
-            } else if (listing.experiences && !cancel) {
+            } else if (listing.experiences && !listing.partial && !cancel) {
                 // Kept for next time only; a failed write costs an empty page at launch.
-                (void)session::KeepListingAnswers(file, owner, answers);
+                (void)session::KeepListingAnswers(file, answers);
             }
             return listing;
         },
@@ -344,7 +359,8 @@ void ExperiencesController::List() {
 
 void ExperiencesController::Take(Listing& listing) {
     if (listing.groups) groups_ = std::move(*listing.groups);
-    if (listing.experiences) lists_[listing.owner] = std::move(*listing.experiences);
+    // A list short of an owner's replaces nothing that is already there.
+    if (listing.experiences && (!listing.partial || !experiences_)) experiences_ = std::move(*listing.experiences);
     if (listing.opened) opened_ = std::move(*listing.opened);
     pictured_.merge(listing.pictured);
 }
@@ -355,30 +371,23 @@ void ExperiencesController::Apply(Listing listing) {
     error_ = ToQString(listing.error);
     if (listing.signed_out) {
         groups_.clear();
-        lists_.clear();
+        experiences_.reset();
         opened_.clear();
-        owner_ = 0;
+        owner_ = kAll;
     } else {
         Take(listing);
     }
-    const bool gone =
-        owner_ != 0 && listing.groups && !std::ranges::contains(groups_, owner_, &session::StudioGroup::id);
-    if (gone) owner_ = 0;
+    // A group the user has left can't stay picked.
+    if (owner_ > 0 && !std::ranges::contains(groups_, owner_, &session::StudioGroup::id)) owner_ = kAll;
     FetchPictures();
     Show();
-    // A pick made during the request still needs its own list.
-    if (!listing.signed_out && owner_ != listing.owner) {
-        List();
-    } else {
-        emit changed();
-    }
+    emit changed();
 }
 
 void ExperiencesController::FetchPictures() {
     if (places_.thumbnails.empty()) return;
     std::vector<session::Experience> shown = opened_;
-    if (const auto list = lists_.find(owner_); list != lists_.end())
-        shown.insert(shown.end(), list->second.begin(), list->second.end());
+    if (experiences_) shown.insert(shown.end(), experiences_->begin(), experiences_->end());
     for (const session::Experience& experience : shown) {
         if (!CdnImage(experience.picture_url) || tried_.contains(experience.universe) ||
             !fetching_.insert(experience.universe).second)
@@ -409,14 +418,10 @@ const session::Experience* ExperiencesController::Find(std::int64_t universe) co
         const auto found = std::ranges::find(list, universe, &session::Experience::universe);
         return found == list.end() ? nullptr : &*found;
     };
-    if (const auto list = lists_.find(owner_); list != lists_.end()) {
-        if (const session::Experience* found = in(list->second)) return found;
+    if (experiences_) {
+        if (const session::Experience* found = in(*experiences_)) return found;
     }
-    if (const session::Experience* found = in(opened_)) return found;
-    for (const auto& [owner, list] : lists_) {
-        if (const session::Experience* found = in(list)) return found;
-    }
-    return nullptr;
+    return in(opened_);
 }
 
 QString ExperiencesController::Picture(std::int64_t universe) const {
@@ -430,8 +435,9 @@ QString ExperiencesController::Picture(std::int64_t universe) const {
 void ExperiencesController::Show() {
     const std::int64_t now = QDateTime::currentSecsSinceEpoch();
     QList<QVariantList> games;
-    if (const auto list = lists_.find(owner_); list != lists_.end()) {
-        for (const session::Experience& experience : list->second) {
+    if (experiences_) {
+        for (const session::Experience& experience : *experiences_) {
+            if (owner_ != kAll && experience.group != owner_) continue;
             const QDateTime updated = Time(experience.updated);
             const QString ago = updated.isValid() ? ServersController::Ago(updated.toSecsSinceEpoch(), now) : QString();
             QStringList stats;

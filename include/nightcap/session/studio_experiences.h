@@ -44,6 +44,8 @@ struct Experience {
     std::string description;
     std::string created;
     std::optional<ExperienceStats> stats;
+    // The owning group, or 0 for the user; set by whoever asked for the list.
+    std::int64_t group = 0;
 };
 
 inline constexpr std::string_view kStudioGroupsUrl = "https://develop.roblox.com/v1/user/groups/canmanage";
@@ -62,10 +64,10 @@ void LookUpPictures(std::vector<Experience>& experiences, const FetchText& fetch
 // Fills in the public experiences' numbers, asked the same way.
 void LookUpStats(std::vector<Experience>& experiences, const FetchText& fetch, const std::atomic<bool>& cancel);
 
-// What Roblox answered for one list, by address: kept, so there is something to show before it is asked again.
+// What Roblox answered for the lists, by address: kept, so there is something to show before it is asked again.
 using ListingAnswers = std::map<std::string, std::string, std::less<>>;
-// `owner` is a group, or 0 for the user. Empty when nothing is kept.
-ListingAnswers ReadListingAnswers(const std::filesystem::path& file, std::int64_t owner);
-Result<void> KeepListingAnswers(const std::filesystem::path& file, std::int64_t owner, const ListingAnswers& answers);
+// Empty when nothing is kept.
+ListingAnswers ReadListingAnswers(const std::filesystem::path& file);
+Result<void> KeepListingAnswers(const std::filesystem::path& file, const ListingAnswers& answers);
 
 }

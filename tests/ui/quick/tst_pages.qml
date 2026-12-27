@@ -875,7 +875,7 @@ TestCase {
         verify(findChild(window.contentItem, "experiencesNav").visible)
         const published = findChild(page, "publishedGrid")
         const files = findChild(page, "fileGrid")
-        tryCompare(published.records, "count", 2)
+        tryCompare(published.records, "count", 3)
         tryCompare(files.records, "count", 1)
         compare(harness.unnamed(window.contentItem).join(", "), "")
 
@@ -910,7 +910,8 @@ TestCase {
         harness.settle()
 
         const owner = findChild(page, "experienceOwner")
-        compare(owner.options.length, 2)
+        compare(owner.options.length, 3)
+        compare(owner.current, "-1")
         owner.picked("7")
         tryCompare(published.records, "count", 1)
         compare(findChild(published, "experienceName").text, "Group Arena")
@@ -924,7 +925,7 @@ TestCase {
         mouseClick(file)
         tryVerify(() => harness.launched().endsWith("Obby prototype.rbxl"), 5000, harness.launched())
 
-        owner.picked("0")
+        owner.picked("-1")
         harness.closeStudio()
         harness.removeStudio()
         harness.recordLaunches(false)
