@@ -1422,9 +1422,14 @@ void layout_content(Id self) {
 }
 
 Id window_init(Id self, Sel cmd, Rect content, std::uint64_t mask, std::uint64_t backing, signed char defer);
-// Windows open on the host's screen; the requested one isn't used.
+Rect screen_frame(Id self, Sel);
+// The rectangle counts from the screen's bottom left corner. The Player knows one screen.
 Id window_init_screen(Id self, Sel cmd, Rect content, std::uint64_t mask, std::uint64_t backing, signed char defer,
-                      Id) {
+                      Id screen) {
+    if (host_displays() && screen != nullptr) {
+        const Point corner = screen_frame(screen, nullptr).origin;
+        content.origin.x += corner.x, content.origin.y += corner.y;
+    }
     return window_init(self, cmd, content, mask, backing, defer);
 }
 Id window_init(Id self, Sel, Rect content, std::uint64_t mask, std::uint64_t, signed char) {

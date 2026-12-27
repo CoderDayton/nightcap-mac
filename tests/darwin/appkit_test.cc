@@ -957,6 +957,26 @@ TEST_F(DarwinAppKitPopups, AWindowFollowsTheScreenAndScaleItIsOn) {
     desktop.windows_on = 0;
     desktop.screens = before;
 }
+TEST_F(DarwinAppKitPopups, AWindowOpensOnTheScreenItWasMadeFor) {
+    appkit::HeadlessBackend& desktop = *backend();
+    const std::vector<appkit::Display> before = desktop.screens;
+    desktop.screens = {{0, 0, 1920, 1080, 1, 60, "main"}, {200, -1000, 1280, 1000, 1, 60, "above"}};
+    ak::screen_displays(true);
+    const auto open = probe<int (*)(int)>(linker_, "_probe_open_on_screen");
+    ASSERT_NE(open, nullptr);
+    const auto place = [&](int screen) {
+        int x = 0, y = 0, width = 0, height = 0;
+        desktop.get_frame(open(screen), x, y, width, height);
+        return std::pair{x, y};
+    };
+    EXPECT_EQ(place(0), (std::pair{100, 730}));
+    EXPECT_EQ(place(1), (std::pair{300, -350}));
+    EXPECT_EQ(place(-1), (std::pair{100, 730})) << "no screen: the main one's corner";
+    use_host_displays(false);
+    EXPECT_EQ(place(1), (std::pair{100, 730})) << "the Player knows one screen";
+    desktop.screens = before;
+    ak::screen_displays(true);
+}
 TEST_F(DarwinAppKitPopups, AWindowsSizeLimitsReachTheWindowSystem) {
     const auto open = probe<int (*)(int)>(linker_, "_probe_open_limited_window");
     EXPECT_EQ(backend()->looks(open(1)).limits, (appkit::SizeLimits{80, 60, 80, 60}));

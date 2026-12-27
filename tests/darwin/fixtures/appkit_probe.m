@@ -2665,6 +2665,16 @@ int probe_screen_notes(void) {
     return notes;
 }
 int probe_window_screen_width(void) { return (int)[[g_screen_window screen] frame].size.width; }
+// As Qt makes its windows: the rectangle counts from the screen's corner.
+int probe_open_on_screen(int index) {
+    id screen = index < 0 ? nil : [[NSScreen screens] objectAtIndex:(NSUInteger)index];
+    id window = [[NSWindow alloc] initWithContentRect:(NSRect){{100, 200}, {300, 150}}
+                                            styleMask:0
+                                              backing:2
+                                                defer:NO
+                                               screen:screen];
+    return (int)[window windowNumber];
+}
 // As Qt does for a dialog of one size, then for one with only a smallest size.
 int probe_open_limited_window(int fixed) {
     id window = [[NSWindow alloc] initWithContentRect:(NSRect){{0, 0}, {80, 60}} styleMask:15 backing:2 defer:NO];
