@@ -7,12 +7,21 @@
 
 #include <algorithm>
 
+#include "nightcap/runtime/text_file.h"
+
 namespace nightcap::session {
 namespace {
 
 using json = nlohmann::json;
 
 constexpr std::size_t kBatch = 50;
+
+// The kept file: {"<owner>": {"<address>": "<answer>"}}. Empty when missing or damaged.
+json Kept(const std::filesystem::path& file) {
+    const runtime::TextRead read = runtime::ReadTextFile(file, true);
+    json kept = json::parse(read.text, nullptr, false);
+    return kept.is_object() ? kept : json::object();
+}
 
 // The `data` list of a Roblox answer.
 std::optional<json> Data(std::string_view body) {
@@ -49,6 +58,28 @@ void AskInBatches(const std::vector<std::int64_t>& universes, const std::string&
     }
 }
 
+}
+
+ListingAnswers ReadListingAnswers(const std::filesystem::path& file, std::int64_t owner) {
+    ListingAnswers answers;
+    const json kept = Kept(file);
+    const auto found = kept.find(std::to_string(owner));
+    if (found == kept.end() || !found->is_object()) return answers;
+    for (const auto& [address, body] : found->items()) {
+        if (body.is_string()) answers.emplace(address, body.get<std::string>());
+    }
+    return answers;
+}
+
+Result<void> KeepListingAnswers(const std::filesystem::path& file, std::int64_t owner, const ListingAnswers& answers) {
+    if (const Result<void> folder =
+            runtime::EnsurePrivateDirectory(file.parent_path(), runtime::ExistingDirectory::kKeepMode);
+        !folder)
+        return folder;
+    json kept = Kept(file);
+    kept[std::to_string(owner)] = answers;
+    // A name Roblox sends in broken UTF-8 is replaced, not thrown over.
+    return runtime::AtomicWritePrivate(file, kept.dump(-1, ' ', false, json::error_handler_t::replace));
 }
 
 std::string StudioUniversesUrl(const std::vector<std::int64_t>& universes) {

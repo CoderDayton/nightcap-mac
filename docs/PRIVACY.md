@@ -55,8 +55,10 @@ What Nightcap stores and what it connects to.
   visit, favorite and vote counts of public experiences. All of it goes through
   your configured proxy, when either page is shown and when you return to it.
   Pictures are kept in `~/.cache/nightcap/thumbnails/studio` and fetched again
-  after 7 days. Recent places and place files are read from Studio's preferences
-  on this machine.
+  after 7 days. Roblox's last lists and numbers are kept beside them, so the
+  pages have something to show at launch; they are removed once Studio is signed
+  out. Recent places and place files are read from Studio's preferences on this
+  machine.
 - **Server location** in the overlay is off by default. When on, it downloads
   Nightcap's list of measured Roblox servers from GitHub once a day and a
   community list once a week, and finds the server in them, so no address is

@@ -5,11 +5,14 @@
 
 #include <atomic>
 #include <cstdint>
+#include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "nightcap/base/result.h"
 #include "nightcap/session/server_status.h"
 
 namespace nightcap::session {
@@ -58,5 +61,11 @@ std::optional<std::vector<Experience>> ParseStudioExperiences(std::string_view b
 void LookUpPictures(std::vector<Experience>& experiences, const FetchText& fetch, const std::atomic<bool>& cancel);
 // Fills in the public experiences' numbers, asked the same way.
 void LookUpStats(std::vector<Experience>& experiences, const FetchText& fetch, const std::atomic<bool>& cancel);
+
+// What Roblox answered for one list, by address: kept, so there is something to show before it is asked again.
+using ListingAnswers = std::map<std::string, std::string, std::less<>>;
+// `owner` is a group, or 0 for the user. Empty when nothing is kept.
+ListingAnswers ReadListingAnswers(const std::filesystem::path& file, std::int64_t owner);
+Result<void> KeepListingAnswers(const std::filesystem::path& file, std::int64_t owner, const ListingAnswers& answers);
 
 }

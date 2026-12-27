@@ -89,7 +89,14 @@ private:
     struct Files;
     struct Listing;
     void List();
+    // Everything one listing asks, wherever the answers come from.
+    static Listing Gather(std::int64_t owner, const std::vector<std::int64_t>& opened, const ReadSignedIn& read,
+                          const session::FetchText& fetch, const std::filesystem::path& pictures,
+                          const std::atomic<bool>& cancel);
+    void Take(Listing& listing);
     void Apply(Listing listing);
+    // Where Roblox's last answers are kept; empty keeps none.
+    std::filesystem::path KeptFile() const;
     void FetchPictures();
     void Show();
     void ShowRecent(std::int64_t now);

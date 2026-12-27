@@ -208,6 +208,68 @@ void ExperiencesController::choose(const QString& owner) {
     List();
 }
 
+std::filesystem::path ExperiencesController::KeptFile() const {
+    return places_.thumbnails.empty() ? places_.thumbnails : places_.thumbnails / "experiences.json";
+}
+
+ExperiencesController::Listing ExperiencesController::Gather(std::int64_t owner,
+                                                             const std::vector<std::int64_t>& opened,
+                                                             const ReadSignedIn& read, const session::FetchText& fetch,
+                                                             const std::filesystem::path& pictures,
+                                                             const std::atomic<bool>& cancel) {
+    Listing listing;
+    listing.owner = owner;
+    // Returns false, with the reason noted, when there is nothing to parse.
+    const auto get = [&](const std::string& url, std::string& body) {
+        Result<std::optional<std::string>> got = read(url, cancel);
+        if (!got) {
+            listing.error = got.error().message;
+        } else if (!got->has_value()) {
+            listing.signed_out = true;
+        } else {
+            body = std::move(**got);
+            return true;
+        }
+        return false;
+    };
+    std::string body;
+    if (!get(std::string(session::kStudioGroupsUrl), body)) return listing;
+    listing.groups = session::ParseStudioGroups(body);
+    if (!get(session::StudioExperiencesUrl(owner), body)) return listing;
+    listing.experiences = session::ParseStudioExperiences(body);
+    if (!listing.experiences) {
+        listing.error = "Roblox sent something else";
+        return listing;
+    }
+    if (!opened.empty() && get(session::StudioUniversesUrl(opened), body))
+        listing.opened = session::ParseStudioExperiences(body);
+
+    const std::vector<std::vector<session::Experience>*> lists{
+        &*listing.experiences, listing.opened ? &*listing.opened : nullptr};
+    // Pictures are looked up once each, and only for those without a fresh one.
+    std::vector<session::Experience> wanted;
+    for (std::vector<session::Experience>* list : lists) {
+        if (list == nullptr) continue;
+        session::LookUpStats(*list, fetch, cancel);
+        for (const session::Experience& experience : *list) {
+            const auto written = pictures.empty() ? std::nullopt : Written(PictureIn(pictures, experience.universe));
+            if (written) listing.pictured[experience.universe] = *written;
+            if (!pictures.empty() && (!written || !Fresh(*written)) &&
+                !std::ranges::contains(wanted, experience.universe, &session::Experience::universe))
+                wanted.push_back(experience);
+        }
+    }
+    session::LookUpPictures(wanted, fetch, cancel);
+    for (std::vector<session::Experience>* list : lists) {
+        if (list == nullptr) continue;
+        for (session::Experience& experience : *list) {
+            const auto found = std::ranges::find(wanted, experience.universe, &session::Experience::universe);
+            if (found != wanted.end()) experience.picture_url = found->picture_url;
+        }
+    }
+    return listing;
+}
+
 void ExperiencesController::List() {
     if (listing_ || !read_ || !fetch_) {
         emit changed();
@@ -220,64 +282,71 @@ void ExperiencesController::List() {
         if (opened.size() == kRecentRows) break;
         opened.push_back(game.universe);
     }
+    // The same address for the same three, whichever Studio opened last.
+    std::ranges::sort(opened);
+    // What Roblox said last time goes on screen while it is asked again: the worker runs these in order.
+    if (!lists_.contains(owner_) && !KeptFile().empty()) {
+        worker_.Run(
+            this,
+            [owner = owner_, opened, file = KeptFile(), dir = places_.thumbnails](std::stop_token) {
+                const session::ListingAnswers kept = session::ReadListingAnswers(file, owner);
+                const auto answer = [&kept](const std::string& url, const std::atomic<bool>&) -> Result<std::string> {
+                    const auto found = kept.find(url);
+                    if (found == kept.end()) return fail("not kept");
+                    return found->second;
+                };
+                const auto read = [&answer](const std::string& url,
+                                            const std::atomic<bool>& cancel) -> Result<std::optional<std::string>> {
+                    Result<std::string> body = answer(url, cancel);
+                    if (!body) return fail(body.error().message);
+                    return std::optional<std::string>(std::move(*body));
+                };
+                const std::atomic<bool> cancel{false};
+                return Gather(owner, opened, read, answer, dir, cancel);
+            },
+            [this](Listing listing) {
+                Take(listing);
+                Show();
+                emit changed();
+            },
+            OnQuit::kCancel);
+    }
     worker_.Run(
         this,
-        [owner = owner_, opened, read = read_, fetch = fetch_, dir = places_.thumbnails](std::stop_token stop) {
+        [owner = owner_, opened, read = read_, fetch = fetch_, file = KeptFile(),
+         dir = places_.thumbnails](std::stop_token stop) {
             std::atomic<bool> cancel{false};
             const std::stop_callback on_stop(stop, [&cancel] { cancel = true; });
-            Listing listing;
-            listing.owner = owner;
-            // Returns false, with the reason noted, when there is nothing to parse.
-            const auto get = [&](const std::string& url, std::string& body) {
-                Result<std::optional<std::string>> got = read(url, cancel);
-                if (!got) {
-                    listing.error = got.error().message;
-                } else if (!got->has_value()) {
-                    listing.signed_out = true;
-                } else {
-                    body = std::move(**got);
-                    return true;
-                }
-                return false;
+            session::ListingAnswers answers;
+            const auto read_and_note = [&](const std::string& url, const std::atomic<bool>& stopped) {
+                Result<std::optional<std::string>> got = read(url, stopped);
+                if (got && got->has_value()) answers[url] = **got;
+                return got;
             };
-            std::string body;
-            if (!get(std::string(session::kStudioGroupsUrl), body)) return listing;
-            listing.groups = session::ParseStudioGroups(body);
-            if (!get(session::StudioExperiencesUrl(owner), body)) return listing;
-            listing.experiences = session::ParseStudioExperiences(body);
-            if (!listing.experiences) {
-                listing.error = "Roblox sent something else";
-                return listing;
-            }
-            if (!opened.empty() && get(session::StudioUniversesUrl(opened), body))
-                listing.opened = session::ParseStudioExperiences(body);
-
-            const std::vector<std::vector<session::Experience>*> lists{
-                &*listing.experiences, listing.opened ? &*listing.opened : nullptr};
-            // Pictures are looked up once each, and only for those without a fresh one.
-            std::vector<session::Experience> wanted;
-            for (std::vector<session::Experience>* list : lists) {
-                if (list == nullptr) continue;
-                session::LookUpStats(*list, fetch, cancel);
-                for (const session::Experience& experience : *list) {
-                    const auto written = dir.empty() ? std::nullopt : Written(PictureIn(dir, experience.universe));
-                    if (written) listing.pictured[experience.universe] = *written;
-                    if (!dir.empty() && (!written || !Fresh(*written)) &&
-                        !std::ranges::contains(wanted, experience.universe, &session::Experience::universe))
-                        wanted.push_back(experience);
-                }
-            }
-            session::LookUpPictures(wanted, fetch, cancel);
-            for (std::vector<session::Experience>* list : lists) {
-                if (list == nullptr) continue;
-                for (session::Experience& experience : *list) {
-                    const auto found = std::ranges::find(wanted, experience.universe, &session::Experience::universe);
-                    if (found != wanted.end()) experience.picture_url = found->picture_url;
-                }
+            const auto fetch_and_note = [&](const std::string& url, const std::atomic<bool>& stopped) {
+                Result<std::string> got = fetch(url, stopped);
+                if (got) answers[url] = *got;
+                return got;
+            };
+            Listing listing = Gather(owner, opened, read_and_note, fetch_and_note, dir, cancel);
+            if (file.empty()) return listing;
+            std::error_code ignored;
+            if (listing.signed_out) {
+                std::filesystem::remove(file, ignored);
+            } else if (listing.experiences && !cancel) {
+                // Kept for next time only; a failed write costs an empty page at launch.
+                (void)session::KeepListingAnswers(file, owner, answers);
             }
             return listing;
         },
         [this](Listing listing) { Apply(std::move(listing)); }, OnQuit::kCancel);
+}
+
+void ExperiencesController::Take(Listing& listing) {
+    if (listing.groups) groups_ = std::move(*listing.groups);
+    if (listing.experiences) lists_[listing.owner] = std::move(*listing.experiences);
+    if (listing.opened) opened_ = std::move(*listing.opened);
+    pictured_.merge(listing.pictured);
 }
 
 void ExperiencesController::Apply(Listing listing) {
@@ -290,10 +359,7 @@ void ExperiencesController::Apply(Listing listing) {
         opened_.clear();
         owner_ = 0;
     } else {
-        if (listing.groups) groups_ = std::move(*listing.groups);
-        if (listing.experiences) lists_[listing.owner] = std::move(*listing.experiences);
-        if (listing.opened) opened_ = std::move(*listing.opened);
-        pictured_.merge(listing.pictured);
+        Take(listing);
     }
     const bool gone =
         owner_ != 0 && listing.groups && !std::ranges::contains(groups_, owner_, &session::StudioGroup::id);
