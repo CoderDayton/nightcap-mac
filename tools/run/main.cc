@@ -1952,13 +1952,14 @@ int main(int argc, char** argv, char** envp) {
     }
     if (session && !studio)
         nightcap::darwin::set_relaunch_handler(std::filesystem::absolute(executable).string(), keep_relaunch_link);
+    // Studio restarts, and opens test servers and clients, by starting itself as a child, which needs the sign-in too.
+    if (studio) {
+        const std::filesystem::path auth = paths.data_root() / "studio" / "auth";
+        nightcap::run::install_cookie_storage(environment, auth / "roblox.cookies.json", auth / "roblox.cookie", true);
+        if (child) nightcap::darwin::set_exit_observer([](int) { nightcap::run::flush_cookie_storage(); });
+    }
     if (session) {
-        if (studio) {
-            const std::filesystem::path auth = paths.data_root() / "studio" / "auth";
-            nightcap::run::install_cookie_storage(environment, auth / "roblox.cookies.json", auth / "roblox.cookie");
-        } else {
-            nightcap::run::install_cookie_storage(environment, paths);
-        }
+        if (!studio) nightcap::run::install_cookie_storage(environment, paths);
         // The client's AppStorage, as it finds it: Library under its HOME.
         if (const char* home = std::getenv("HOME"); !studio && home != nullptr && home[0] == '/') {
             nightcap::run::restart_on_account_change(
@@ -2090,6 +2091,7 @@ int main(int argc, char** argv, char** envp) {
     std::string path_arg = "executable_path=" + executable.string();
     char* apple[] = {path_arg.data(), nullptr};
     const int status = reinterpret_cast<MainFn>(*entry)(count, args.data(), envp, apple);
+    if (studio) nightcap::run::flush_cookie_storage();
     std::fflush(nullptr);
     exit_report.status = status;
     return status;

@@ -451,6 +451,17 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
   set_tests_properties(nightcap_studio_temporary_directory_is_its_own PROPERTIES
     PASS_REGULAR_EXPRESSION "TMPDIR=[^\n]*/run_studio_tmp/cache/studio/\\.\nNSTemporaryDirectory=[^\n]*/run_studio_tmp/cache/studio/\\.\n"
     ENVIRONMENT "TMPDIR=/tmp;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/run_studio_tmp;NIGHTCAP_CONFIG_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_studio_tmp/config;NIGHTCAP_STATE_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_studio_tmp/state;NIGHTCAP_CACHE_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_studio_tmp/cache")
+  nightcap_macho_fixture(darwin_fixture_studio_restart OBJC
+    SOURCES darwin/fixtures/studio_restart.m
+    LINK "${foundation_tbd}" "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/studio_restart")
+  set(restart_run "${CMAKE_CURRENT_BINARY_DIR}/run_studio_restart")
+  add_test(NAME nightcap_studio_copies_share_the_sign_in COMMAND sh -c
+    "rm -rf -- '${restart_run}' && mkdir -p '${restart_run}' && cp '${fixture_dir}/studio_restart' '${restart_run}/RobloxStudio' && exec '$<TARGET_FILE:nightcap>' --headless '${restart_run}/RobloxStudio'")
+  set_tests_properties(nightcap_studio_copies_share_the_sign_in PROPERTIES
+    PASS_REGULAR_EXPRESSION "first: sign-in=fake copy=missing later=missing\\..*second: sign-in=fake copy=1 later=1\\."
+    ENVIRONMENT "NIGHTCAP_KEYRING=0;HOME=${restart_run};XDG_CONFIG_HOME=${restart_run}/config;XDG_STATE_HOME=${restart_run}/state;XDG_DATA_HOME=${restart_run}/data;XDG_CACHE_HOME=${restart_run}/cache;NIGHTCAP_CONFIG_ROOT=${restart_run}/config/nightcap;NIGHTCAP_STATE_ROOT=${restart_run}/state/nightcap;NIGHTCAP_CACHE_ROOT=${restart_run}/cache/nightcap")
+  add_dependencies(darwin_test darwin_fixture_studio_restart)
   add_library(locale_preload MODULE darwin/locale_preload.cc)
   add_test(NAME nightcap_starts_in_c_locale COMMAND nightcap "${fixture_dir}/hello")
   set_tests_properties(nightcap_starts_in_c_locale PROPERTIES
