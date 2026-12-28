@@ -13,6 +13,7 @@ This file lists Nightcap Mac's releases.
   to load".
 - **Login via Browser in Studio:** your browser can now hand the sign-in back to Studio. If it opens another app, turn on
   Browser sign-in under Settings > System on the launcher's Studio side.
+- **Studio crashing on start:** it now opens when your system sets `QT_QPA_PLATFORM`, which many Wayland setups do.
 - **File windows in Studio:** opening and saving files uses your desktop's file window on every desktop, not only KDE.
 - **Signing out of Studio:** it no longer gets stuck on "Closing down all open places..." or crashes afterwards.
 
