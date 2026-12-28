@@ -488,6 +488,15 @@ int probe_first_responder_freed(void) {
     return g_focusable_freed == 1 && [g_window firstResponder] == g_window &&
            [g_window makeFirstResponder:[g_window contentView]];
 }
+int probe_first_responder_removed(void) {
+    Focusable* view = focused_view(g_window);
+    [[g_window contentView] addSubview:view];
+    int kept = [g_window firstResponder] == view;
+    [view removeFromSuperview];
+    int dropped = [g_window firstResponder] == g_window;
+    [view release];
+    return kept * 10 + dropped;
+}
 int probe_first_responder_outlives_window(void) {
     NSWindow* window = [[NSWindow alloc] initWithContentRect:(NSRect){{0, 0}, {50, 50}} styleMask:0 backing:2 defer:NO];
     [window setContentView:[[NSView alloc] initWithFrame:(NSRect){{0, 0}, {50, 50}}]];

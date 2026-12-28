@@ -292,6 +292,8 @@ Id view_superview(Id self, Sel) { return S(self).superview; }
 Id view_window(Id self, Sel) { return S(self).window; }
 Id view_subviews(Id self, Sel) { return array_from(S(self).subviews); }
 
+void set_first_responder(Id window, Id responder);
+
 void attach_window(Id view, Id window) {
     const bool changed = S(view).window != window;
     if (changed) msg<void>(view, "willChangeValueForKey:", constant_string("window"));
@@ -299,6 +301,11 @@ void attach_window(Id view, Id window) {
     S(view).window = window;
     if (S(view).layer_dirty) mark_dirty(window);
     views_changed();
+    // Qt frees the window behind a view it removes, so a removed view must not be asked for its caret.
+    if (Id held_by = S(view).responder_of; changed && held_by != nullptr && held_by != window && host_displays()) {
+        set_first_responder(held_by, held_by);
+        text_input_focus_changed();
+    }
     if (changed) msg<void>(view, "didChangeValueForKey:", constant_string("window"));
     for (Id sub : S(view).subviews) attach_window(sub, window);
     if (responds(view, "viewDidMoveToWindow")) msg<void>(view, "viewDidMoveToWindow");
@@ -317,6 +324,8 @@ void view_detach(Id self) {
 
 void view_add_subview(Id self, Sel, Id sub) {
     if (sub == nullptr || sub == self) return;
+    Id window = S(self).window;
+    Id responder = window != nullptr && S(sub).window == window ? S(window).first_responder : nullptr;
     if (S(sub).superview != nullptr) {
         objc::retain(sub);
         view_detach(sub);
@@ -325,7 +334,12 @@ void view_add_subview(Id self, Sel, Id sub) {
     }
     S(sub).superview = self;
     S(self).subviews.push_back(sub);
-    if (S(self).window != nullptr) attach_window(sub, S(self).window);
+    if (window != nullptr) attach_window(sub, window);
+    // Moving within its window, as Qt does to raise a view, keeps the focus.
+    if (responder != nullptr && S(window).first_responder != responder) {
+        set_first_responder(window, responder);
+        text_input_focus_changed();
+    }
 }
 
 void view_add_subview_positioned(Id self, Sel, Id sub, std::int64_t position, Id relative) {
