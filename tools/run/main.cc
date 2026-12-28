@@ -142,7 +142,7 @@ const nightcap::loader::Linker* g_linker = nullptr;
 
 std::vector<std::string> g_launch_environment;
 nightcap::instance::LaunchCommand g_this_launch;
-std::weak_ptr<nightcap::instance::Channel> g_channel;
+std::atomic<std::weak_ptr<nightcap::instance::Channel>> g_channel;
 std::vector<std::string> g_unbrokered_links;
 bool g_relaunch_pending = false;
 std::optional<nightcap::desktop::DialogHelper> g_alert_dialogs;
@@ -276,7 +276,7 @@ void write_studio_mcp_launcher(const nightcap::runtime::Environment& environment
 
 std::vector<std::string> take_launch_links() {
     std::vector<std::string> links = std::exchange(g_unbrokered_links, {});
-    if (const std::shared_ptr<nightcap::instance::Channel> channel = g_channel.lock()) {
+    if (const std::shared_ptr<nightcap::instance::Channel> channel = g_channel.load().lock()) {
         for (std::string& queued : channel->take_links()) links.push_back(std::move(queued));
     }
     return links;
@@ -555,6 +555,8 @@ struct Session {
     // The game's alone; Studio runs beside it without one.
     std::optional<nightcap::runtime::RobloxDataLock> data_lock;
     nightcap::diagnostics::SessionLog log;
+    // Let go once the channel has stopped, for a copy of Studio that waits to take over.
+    std::optional<nightcap::instance::InstanceLock> front;
     nightcap::config::Settings settings;
     // What config.yaml itself said at launch, without the environment's overrides.
     nightcap::config::Settings file_settings;
@@ -1085,6 +1087,85 @@ void show_studio_failure(const nightcap::runtime::Environment& environment, bool
     if (!headless) (void)nightcap::desktop::ShowFailureDialog(environment, "Studio could not start.\n\n" + message);
 }
 
+// The number of the lock a Studio hands to the copies it starts.
+constexpr char kStudioLockVariable[] = "NIGHTCAP_STUDIO_LOCK";
+
+// Held by the Studio that answers for the others: the first, then a copy once that one closes.
+std::filesystem::path studio_front_path(const nightcap::instance::InstanceDir& dir) {
+    return dir.path() / "front.lock";
+}
+
+nightcap::instance::ChannelOptions studio_channel_options() {
+    nightcap::instance::ChannelOptions options;
+    options.on_quit = quit_app;
+    options.opens = nightcap::instance::opens_in_studio;
+    // A restart's new Studio waits for this one to close.
+    options.on_raise = [](const std::string& token) {
+        return !g_restarting.load() && nightcap::darwin::bring_app_to_front(std::chrono::seconds(1), token);
+    };
+    return options;
+}
+
+// So Studio counts as open until its last copy closes.
+void share_studio_lock(const nightcap::instance::InstanceLock& lock) {
+    nightcap::darwin::set_spawn_descriptor("RobloxStudio", kStudioLockVariable, lock.descriptor());
+}
+
+// The lock this copy was started with. It stays open until the process ends, and goes on to copies of its own.
+void keep_studio_lock(const nightcap::instance::InstanceDir& dir) {
+    const char* const number = std::getenv(kStudioLockVariable);
+    if (number == nullptr) return;
+    auto lock = nightcap::instance::InstanceLock::adopt(dir.lock_path(), std::atoi(number));
+    unsetenv(kStudioLockVariable);
+    if (!lock) {
+        std::fprintf(stderr, "[nightcap] Studio's lock: %s\n", lock.error().message.c_str());
+        return;
+    }
+    static std::optional<nightcap::instance::InstanceLock> kept;
+    kept.emplace(std::move(*lock));
+    share_studio_lock(*kept);
+}
+
+// Test servers and clients close with the test, so they never answer for Studio.
+bool runs_a_test(std::span<char* const> arguments) {
+    for (std::size_t i = 0; i + 1 < arguments.size(); ++i) {
+        if (std::string_view(arguments[i]) != "-task") continue;
+        const std::string_view task = arguments[i + 1];
+        return task.starts_with("Start") || task == "RunScript";
+    }
+    return false;
+}
+
+// Answers for Studio once the one before this copy has closed: its window to the front, places and sign-ins to open.
+void answer_when_first_closes(const nightcap::instance::InstanceDir& dir) {
+    std::thread([dir] {
+        for (;;) {
+            static std::optional<nightcap::instance::InstanceLock> front;
+            auto taken = nightcap::instance::InstanceLock::acquire(studio_front_path(dir));
+            if (taken && taken->owned()) {
+                front.emplace(std::move(*taken));
+                break;
+            }
+            if (!taken) {
+                std::fprintf(stderr, "[nightcap] %s\n", taken.error().message.c_str());
+                return;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        }
+        auto started = nightcap::instance::Channel::start(dir, studio_channel_options());
+        if (!started) {
+            std::fprintf(stderr, "[nightcap] links opened later will not reach this Studio: %s\n",
+                         started.error().message.c_str());
+            return;
+        }
+        // Until the process ends: Studio's exit runs no destructors of ours in order.
+        static std::shared_ptr<nightcap::instance::Channel> channel;
+        channel = std::move(*started);
+        g_channel = channel;
+        std::fputs("[nightcap] the first Studio closed; this one takes its place\n", stderr);
+    }).detach();
+}
+
 // Config, instance lock, network setup and session log, in that order, so a
 // second launch hands its link over without touching files the running one
 // uses, and leaves no log behind. Returns nothing when the launch must stop.
@@ -1220,17 +1301,17 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
     // A new Studio can't finish an old sign-in, and quits at once if it has the old one's process ID, as in a sandbox.
     const bool opens_link = !link.empty() && !(studio && nightcap::instance::is_studio_sign_in_link(link));
     std::shared_ptr<nightcap::instance::Channel> channel;
+    std::optional<nightcap::instance::InstanceLock> front;
+    if (studio && !canary) {
+        // A Studio that is closing may let go of its own lock just before this one.
+        auto taken = nightcap::instance::InstanceLock::acquire_within(studio_front_path(*dir), std::chrono::seconds(1));
+        if (taken) front = std::move(*taken);
+    }
     if (!canary) {
         nightcap::instance::ChannelOptions channel_options;
+        if (studio) channel_options = studio_channel_options();
         channel_options.on_quit = quit_app;
         channel_options.on_restart = restart_self;
-        if (studio) {
-            channel_options.opens = nightcap::instance::opens_in_studio;
-            // A restart's new Studio waits for this one to close.
-            channel_options.on_raise = [](const std::string& token) {
-                return !g_restarting.load() && nightcap::darwin::bring_app_to_front(std::chrono::seconds(1), token);
-            };
-        }
         auto started = nightcap::instance::Channel::start(*dir, std::move(channel_options),
                                                           opens_link ? std::optional<std::string>(link) : std::nullopt);
         if (started) {
@@ -1265,6 +1346,7 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
     nightcap::diagnostics::SessionLogOptions log_options{self_program()};
     // Studio's are apart, so its sessions never push the Player's out.
     if (studio) log_options.logs_root = paths.state_root() / "studio" / "logs";
+    log_options.outlives_us = studio;
     auto log = nightcap::diagnostics::SessionLog::Start(environment, paths, log_options);
     if (opengl_by_flag) std::fputs("[nightcap] FFlagDebugGraphicsPreferOpenGL is on: drawing with OpenGL\n", stderr);
     if (!*headless) nightcap::run::fall_back_to_opengl(environment);
@@ -1284,14 +1366,8 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
         std::fprintf(stderr, "[nightcap] config: %s%s\n", ignored.reason.c_str(),
                      ignored.retired ? "; the next Settings save removes it" : "");
     }
-    return Session{
-        std::move(*lock),
-        std::move(*data_lock),
-        std::move(log),
-        std::move(settings),
-        std::move(launch.file),
-        std::move(channel),
-        {}};
+    return Session{std::move(*lock),    std::move(*data_lock),  std::move(log),     std::move(front),
+                   std::move(settings), std::move(launch.file), std::move(channel), {}};
 }
 
 void use_roblox_temporary_directory(const nightcap::runtime::Paths& paths, bool studio, bool child) {
@@ -1993,6 +2069,7 @@ int main(int argc, char** argv, char** envp) {
         // A child shares its parent's lock and log, so it needs a live parent.
         const std::optional<nightcap::instance::InstanceDir> parent =
             nightcap::instance::InstanceDir::from_environment();
+        if (studio && parent) keep_studio_lock(*parent);
         const nightcap::Result<bool> held =
             parent ? nightcap::instance::lock_held(parent->lock_path()) : nightcap::Result<bool>(false);
         if (!held || !*held) {
@@ -2002,10 +2079,23 @@ int main(int argc, char** argv, char** envp) {
         // Roblox's crash handler uploads every report and has no switch to stop it; reports stay local.
         if (executable.filename() == "RobloxCrashHandler") nightcap::darwin::set_network_denied(true);
         report_launch_policy(launch_policy);
+        if (studio) {
+            // While this process has one thread.
+            nightcap::darwin::prepare_metal_drivers();
+            // Studio takes none of the saved performance settings.
+            if (!start_performance({}, performance)) return 1;
+            nightcap::darwin::set_opened_link_observer(note_opened_link);
+            if (!runs_a_test({argv + first, static_cast<std::size_t>(argc - first)})) {
+                nightcap::darwin::set_open_file_source(take_studio_places);
+                nightcap::darwin::set_open_url_source(take_studio_sign_ins);
+                answer_when_first_closes(*parent);
+            }
+        }
     } else {
         bool forwarded = false;
         session = start_session(environment, paths, &headless, link, &forwarded, studio, command.place_id > 0);
         if (!session) return forwarded ? 0 : 1;
+        if (studio) share_studio_lock(session->lock);
         // While this process has one thread, and after the session log takes stderr.
         nightcap::darwin::prepare_metal_drivers();
         if (!studio) sync_app_menu(environment, paths, session->settings, headless);
@@ -2166,6 +2256,8 @@ int main(int argc, char** argv, char** envp) {
                 });
         }
         nightcap::darwin::set_exit_observer(on_client_exit);
+    }
+    if (session || studio) {
         if (!headless) g_alert_dialogs = nightcap::desktop::DialogHelper::Find(environment);
         if (g_alert_dialogs) {
             nightcap::darwin::set_alert_handler(ask_alert);
@@ -2174,7 +2266,7 @@ int main(int argc, char** argv, char** envp) {
         }
     }
 #ifdef NIGHTCAP_HAS_DESKTOP_GIO
-    if (session && !headless) {
+    if ((session || studio) && !headless) {
         nightcap::darwin::set_notification_handler(nightcap::desktop::ShowDesktopNotification);
         nightcap::darwin::set_browser_handler(studio ? open_for_studio : nightcap::desktop::OpenInDesktopBrowser);
         if (studio && nightcap::instance::is_studio_sign_in_link(link)) say_sign_in_ended();
@@ -2189,8 +2281,11 @@ int main(int argc, char** argv, char** envp) {
             nightcap::darwin::overlay_file(*launcher, file);
         }
     }
+    const std::filesystem::path studio_flags = paths.state_root() / "studio" / "ClientAppSettings.json";
+    const std::filesystem::path studio_flags_seen = bundle / "Contents/MacOS/ClientSettings/ClientAppSettings.json";
+    // Studio opens another place in a copy of itself, which takes the flags its first process wrote.
+    if (studio && child) nightcap::darwin::overlay_file(studio_flags_seen, studio_flags);
     if (session && studio) {
-        const std::filesystem::path file = paths.state_root() / "studio" / "ClientAppSettings.json";
         const nightcap::runtime::TextRead saved_settings =
             nightcap::runtime::ReadTextFile(std::filesystem::path(nightcap::darwin::home_directory()) /
                                                 "Library/Roblox/GlobalBasicSettings_13_Studio.xml",
@@ -2202,8 +2297,8 @@ int main(int argc, char** argv, char** envp) {
             nightcap::config::ToFrameRate(session->settings.studio.frame_rate_limit), hz);
         const std::string flags = nightcap::run::StudioLaunchFlags(hz, saved_cap, chosen);
         std::string error;
-        if (nightcap::config::WriteClientSettingsFile(file, flags, &error)) {
-            nightcap::darwin::overlay_file(bundle / "Contents/MacOS/ClientSettings/ClientAppSettings.json", file);
+        if (nightcap::config::WriteClientSettingsFile(studio_flags, flags, &error)) {
+            nightcap::darwin::overlay_file(studio_flags_seen, studio_flags);
         } else {
             std::fprintf(stderr, "nightcap: Studio FFlags: %s\n", error.c_str());
         }

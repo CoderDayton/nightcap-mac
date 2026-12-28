@@ -12,6 +12,7 @@
 #include <sys/resource.h>
 #include <unistd.h>
 
+#include <array>
 #include <cstdint>
 #include <new>
 #include <set>
@@ -173,7 +174,7 @@ public:
     HostSpawn& operator=(const HostSpawn&) = delete;
 
     // Returns 0 or a host error number.
-    int build(const Attributes& attr, const FileActions* actions) {
+    int build(const Attributes& attr, const FileActions* actions, int shared) {
         short flags = 0;
         if (attr.flags & abi::DARWIN_POSIX_SPAWN_RESETIDS) flags |= POSIX_SPAWN_RESETIDS;
         if (attr.flags & abi::DARWIN_POSIX_SPAWN_SETPGROUP) flags |= POSIX_SPAWN_SETPGROUP;
@@ -192,6 +193,10 @@ public:
         if (const int error = posix_spawnattr_setflags(&attr_, flags)) return error;
 
         std::set<int> kept;
+        if (shared >= 0) {
+            if (const int error = posix_spawn_file_actions_adddup2(&actions_, shared, shared)) return error;
+            kept.insert(shared);
+        }
         if (actions != nullptr) {
             for (const FileAction& action : actions->list) {
                 int error = 0;
@@ -240,6 +245,23 @@ std::vector<std::string>& runner_command() {
     return command;
 }
 
+struct SharedDescriptor {
+    std::string program;
+    std::string variable;
+    int descriptor = -1;
+};
+
+SharedDescriptor& shared_descriptor() {
+    static SharedDescriptor shared;
+    return shared;
+}
+
+int descriptor_for(const std::string& program) {
+    const SharedDescriptor& shared = shared_descriptor();
+    const bool named = std::string_view(program).substr(program.rfind('/') + 1) == shared.program;
+    return named ? shared.descriptor : -1;
+}
+
 bool is_macho_file(const std::string& path) {
     const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
     if (fd < 0) return false;
@@ -271,7 +293,7 @@ std::string resolve_program(const char* file, bool search) {
 
 // A helper run through the runner belongs to this session: its environment, or
 // ours when it passes none as Crashpad does, plus the instance folder it links by.
-std::vector<char*> helper_environment(char* const envp[], std::string& added) {
+std::vector<char*> helper_environment(char* const envp[], int shared, std::array<std::string, 2>& added) {
     const std::string prefix = std::string(instance::kInstanceDirVariable) + "=";
     std::vector<char*> out;
     bool has = false;
@@ -280,8 +302,12 @@ std::vector<char*> helper_environment(char* const envp[], std::string& added) {
         out.push_back(*entry);
     }
     if (!has && !ipc::link::instance_dir().empty()) {
-        added = prefix + ipc::link::instance_dir();
-        out.push_back(added.data());
+        added[0] = prefix + ipc::link::instance_dir();
+        out.push_back(added[0].data());
+    }
+    if (shared >= 0) {
+        added[1] = shared_descriptor().variable + "=" + std::to_string(shared);
+        out.push_back(added[1].data());
     }
     out.push_back(nullptr);
     return out;
@@ -294,20 +320,24 @@ int spawn(pid_t* pid, const char* path, FileActions* const* actions, Attributes*
     }
     const Attributes settings = attr != nullptr ? **attr : Attributes{};
     if (settings.flags & ~(kSupportedFlags | kIgnoredFlags)) return abi::DARWIN_ENOTSUP;
+    const std::string program = resolve_program(path, search);
+    const bool helper = !runner_command().empty() && is_macho_file(program);
+    const int shared = helper ? descriptor_for(program) : -1;
     HostSpawn host;
-    if (const int error = host.build(settings, actions != nullptr ? *actions : nullptr)) return to_darwin_errno(error);
+    if (const int error = host.build(settings, actions != nullptr ? *actions : nullptr, shared)) {
+        return to_darwin_errno(error);
+    }
     pid_t child = 0;
     int error;
-    const std::string program = resolve_program(path, search);
-    if (!runner_command().empty() && is_macho_file(program)) {
+    if (helper) {
         std::vector<std::string> words = runner_command();
         words.push_back(program);
         std::vector<char*> wrapped;
         for (std::string& word : words) wrapped.push_back(word.data());
         for (std::size_t i = 1; argv != nullptr && argv[i] != nullptr; ++i) wrapped.push_back(argv[i]);
         wrapped.push_back(nullptr);
-        std::string added;
-        std::vector<char*> environment = helper_environment(envp, added);
+        std::array<std::string, 2> added;
+        std::vector<char*> environment = helper_environment(envp, shared, added);
         ipc::link::start_hub();
         error = ::posix_spawn(&child, words.front().c_str(), &host.actions_, &host.attr_, wrapped.data(),
                               environment.data());
@@ -334,6 +364,10 @@ int darwin_posix_spawnp(pid_t* pid, const char* file, FileActions* const* action
 
 void set_spawn_runner(std::vector<std::string> command) { runner_command() = std::move(command); }
 
+void set_spawn_descriptor(std::string program, std::string variable, int descriptor) {
+    shared_descriptor() = {std::move(program), std::move(variable), descriptor};
+}
+
 int spawn_process(const SpawnRequest& request, pid_t* pid) {
     std::string program = resolve_program(request.program.c_str(), request.search_path);
     // Nightcap installs Studio's updates; Studio's own installer would replace files Nightcap manages.
@@ -349,9 +383,10 @@ int spawn_process(const SpawnRequest& request, pid_t* pid) {
     std::vector<char*> envp;
     for (std::string& word : env_copy) envp.push_back(word.data());
     envp.push_back(nullptr);
-    std::string added;
+    std::array<std::string, 2> added;
+    const int shared = helper ? descriptor_for(program) : -1;
     if (helper) {
-        envp = helper_environment(request.environment.empty() ? nullptr : envp.data(), added);
+        envp = helper_environment(request.environment.empty() ? nullptr : envp.data(), shared, added);
         ipc::link::start_hub();
     }
     posix_spawn_file_actions_t actions;
@@ -360,6 +395,7 @@ int spawn_process(const SpawnRequest& request, pid_t* pid) {
     for (int target = 0; target < 3; ++target) {
         if (fds[target] >= 0) posix_spawn_file_actions_adddup2(&actions, fds[target], target);
     }
+    if (shared >= 0) posix_spawn_file_actions_adddup2(&actions, shared, shared);
     if (!request.directory.empty()) posix_spawn_file_actions_addchdir_np(&actions, request.directory.c_str());
     const int error = ::posix_spawn(&*pid, words.front().c_str(), &actions, nullptr, argv.data(),
                                     request.environment.empty() && !helper ? environ : envp.data());

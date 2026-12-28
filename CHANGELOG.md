@@ -6,6 +6,10 @@ This file lists Nightcap Mac's releases.
 
 ### Fixed
 
+- **Studio after it restarts itself:** File, Edit, View and the other menus no longer go missing.
+  - Studio no longer closes by itself soon after.
+  - Message boxes, the color picker and links to the browser work.
+  - Opening Studio again brings its window to the front.
 - **Text in Studio:** letters in a word line up now. Some, like "u" and "d", sat a pixel too low.
 
 ## 0.3.1 - 2026-12-28

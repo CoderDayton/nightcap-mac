@@ -462,6 +462,18 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     PASS_REGULAR_EXPRESSION "first: sign-in=fake copy=missing later=missing\\..*second: sign-in=fake copy=1 later=1\\."
     ENVIRONMENT "NIGHTCAP_KEYRING=0;HOME=${restart_run};XDG_CONFIG_HOME=${restart_run}/config;XDG_STATE_HOME=${restart_run}/state;XDG_DATA_HOME=${restart_run}/data;XDG_CACHE_HOME=${restart_run}/cache;NIGHTCAP_CONFIG_ROOT=${restart_run}/config/nightcap;NIGHTCAP_STATE_ROOT=${restart_run}/state/nightcap;NIGHTCAP_CACHE_ROOT=${restart_run}/cache/nightcap")
   add_dependencies(darwin_test darwin_fixture_studio_restart)
+  nightcap_macho_fixture(darwin_fixture_studio_copy_outlives
+    SOURCES darwin/fixtures/studio_copy_outlives.c
+    LINK "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/studio_copy_outlives")
+  set(copy_run "${CMAKE_CURRENT_BINARY_DIR}/run_studio_copy")
+  set(copy_program "${copy_run}/RobloxStudio.app/Contents/MacOS/RobloxStudio")
+  add_test(NAME nightcap_studio_copies_outlive_the_first COMMAND sh -c
+    "rm -rf -- '${copy_run}' && mkdir -p '${copy_run}/RobloxStudio.app/Contents/MacOS' && cp '${fixture_dir}/studio_copy_outlives' '${copy_program}' && exec '$<TARGET_FILE:nightcap>' --headless '${copy_program}'")
+  set_tests_properties(nightcap_studio_copies_outlive_the_first PROPERTIES
+    PASS_REGULAR_EXPRESSION "first: menus=1\\..*second: menus=1\\..*takes its place.*second: still open\\..*third: menus=1\\."
+    ENVIRONMENT "NIGHTCAP_KEYRING=0;HOME=${copy_run};XDG_CONFIG_HOME=${copy_run}/config;XDG_STATE_HOME=${copy_run}/state;XDG_DATA_HOME=${copy_run}/data;XDG_CACHE_HOME=${copy_run}/cache;NIGHTCAP_CONFIG_ROOT=${copy_run}/config/nightcap;NIGHTCAP_STATE_ROOT=${copy_run}/state/nightcap;NIGHTCAP_CACHE_ROOT=${copy_run}/cache/nightcap")
+  add_dependencies(darwin_test darwin_fixture_studio_copy_outlives)
   nightcap_macho_fixture(darwin_fixture_studio_helper_path
     SOURCES darwin/fixtures/studio_helper_path.c
     LINK "${libsystem_tbd}"
