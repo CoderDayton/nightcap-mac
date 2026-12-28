@@ -371,7 +371,8 @@ Id zone_known_names(Class, Sel) {
     return names;
 }
 
-// ---- NSUserDefaults: one store, shared with CFPreferences, saved where macOS keeps it.
+// ---- NSUserDefaults: one store, shared with CFPreferences. Studio's is saved where macOS keeps it; the Player's lasts
+// for the session.
 
 std::mutex g_defaults_lock;
 std::string g_defaults_file;  // empty: memory only
@@ -381,6 +382,7 @@ bool g_defaults_dirty = false;
 std::chrono::steady_clock::time_point g_defaults_written;
 
 std::string defaults_file() {
+    if (!host_displays()) return {};
     const char* home = home_directory();
     Id bundle = cmsg(objc::class_named("NSBundle"), "mainBundle");
     Id id = bundle != nullptr ? msg(bundle, "bundleIdentifier") : nullptr;
@@ -436,7 +438,7 @@ void merge_saved_defaults() {
 void write_defaults() {
     const std::optional<std::string> bytes = plist_binary(defaults_store());
     if (!bytes) return;
-    const std::string temp = g_defaults_file + (host_displays() ? "." + std::to_string(::getpid()) : "") + ".tmp";
+    const std::string temp = g_defaults_file + "." + std::to_string(::getpid()) + ".tmp";
     const int fd = ::open(temp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
     if (fd < 0) return;
     const bool written = ::write(fd, bytes->data(), bytes->size()) == static_cast<ssize_t>(bytes->size());
@@ -456,7 +458,6 @@ void save_defaults() {
     const std::filesystem::path folder = std::filesystem::path(g_defaults_file).parent_path();
     std::error_code ignored;
     std::filesystem::create_directories(folder, ignored);
-    if (!host_displays()) return write_defaults();
     // Each place Studio opens is another Studio with the same file, so they take turns.
     const int turn = ::open(folder.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (turn >= 0) (void)::flock(turn, LOCK_EX);
