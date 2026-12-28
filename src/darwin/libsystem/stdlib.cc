@@ -82,9 +82,10 @@ std::string g_temporary_directory;
 std::string g_home_directory;
 
 // The desktop sets these for Linux's Qt. Studio's Qt takes a theme name it doesn't know as a plain theme, without the
-// system's file windows.
+// system's file windows. Its scale would come on top of the one the windows already have.
 bool is_desktop_qt_setting(std::string_view name) {
-    return name.starts_with("QT_QPA_") || name == "QT_STYLE_OVERRIDE" || name == "QT_PLUGIN_PATH";
+    return name.starts_with("QT_QPA_") || name == "QT_STYLE_OVERRIDE" || name == "QT_PLUGIN_PATH" ||
+           name == "QT_SCALE_FACTOR" || name == "QT_SCREEN_SCALE_FACTORS";
 }
 
 char* client_getenv(const char* name) {
