@@ -385,7 +385,7 @@ QQC2.ApplicationWindow {
         anchors.leftMargin: sideBar.width
         anchors.bottomMargin: dock.height
         topRightRadius: window.cornerRadius
-        color: Qt.alpha(Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha("white", Style.pageLight)), window.panelFill)
+        color: Qt.alpha(Kirigami.Theme.backgroundColor, window.panelFill)
     }
     ColumnLayout {
         anchors.fill: parent

@@ -212,18 +212,18 @@ QPalette BreezePalette(bool dark) {
 }
 
 QPalette NightcapPalette() {
-    // Near-black with a violet lean; the launcher lifts its bars and cards off this in two steps.
-    const QColor window(0x12, 0x12, 0x1a);
+    // Nightcap 0.x's dark greys, the page a step darker.
+    const QColor window(0x1a, 0x1a, 0x1e);
     const QColor text(0xe6, 0xe6, 0xea);
     QPalette palette = BreezePalette(true);
     palette.setColor(QPalette::Window, window);
     palette.setColor(QPalette::Base, window);
-    palette.setColor(QPalette::AlternateBase, QColor(0x1c, 0x1b, 0x25));
-    palette.setColor(QPalette::Button, QColor(0x26, 0x24, 0x2f));
+    palette.setColor(QPalette::AlternateBase, QColor(0x26, 0x26, 0x2b));
+    palette.setColor(QPalette::Button, QColor(0x2a, 0x2a, 0x30));
     palette.setColor(QPalette::Text, text);
     palette.setColor(QPalette::WindowText, text);
     palette.setColor(QPalette::ButtonText, text);
-    palette.setColor(QPalette::PlaceholderText, QColor(0xa3, 0xa2, 0xad));
+    palette.setColor(QPalette::PlaceholderText, QColor(0xa1, 0xa1, 0xa6));
     SetAccent(palette, kNightcapAccent);
     return palette;
 }

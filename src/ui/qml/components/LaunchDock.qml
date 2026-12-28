@@ -104,7 +104,8 @@ Rectangle {
     }
 
     implicitHeight: Style.px(68)
-    color: Qt.alpha(Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.textColor, Style.chrome)), dock.fill)
+    color: Qt.alpha(Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.textColor, Style.dockChrome)),
+        dock.fill)
     Accessible.role: Accessible.ToolBar
     Accessible.name: qsTr("Play")
 
