@@ -249,7 +249,7 @@ Result<std::shared_ptr<Channel>> Channel::start(const InstanceDir& dir, ChannelO
     if (first_link && !options.opens(*first_link)) {
         return fail("the first link is not one this Nightcap opens");
     }
-    const fs::path path = dir.channel_path();
+    const fs::path path = options.sign_in_key.empty() ? dir.channel_path() : dir.sign_in_path(options.sign_in_key);
     NIGHTCAP_TRY(address, socket_address(path));
 
     struct stat existing{};
@@ -443,8 +443,25 @@ void Channel::serve(int peer, std::vector<char>& buffer) {
     reply(peer, ChannelStatus::kInvalid);
 }
 
+void remove_old_sign_ins(const InstanceDir& dir) {
+    std::error_code error;
+    for (const fs::directory_entry& entry : fs::directory_iterator(dir.sockets(), error)) {
+        if (!entry.path().filename().string().starts_with("in-") || !entry.is_socket(error)) continue;
+        ::unlink(entry.path().c_str());
+    }
+}
+
 Result<void> send_link(const InstanceDir& dir, std::string_view link, std::chrono::milliseconds timeout) {
     if (!is_roblox_launch_link(link) && !is_studio_sign_in_link(link)) return fail("not a Roblox link");
+    if (const std::string key = is_studio_sign_in_link(link) ? studio_sign_in_key(link) : ""; !key.empty()) {
+        const fs::path path = dir.sign_in_path(key);
+        const auto deadline = Clock::now() + std::min<std::chrono::milliseconds>(timeout, kPeerTimeout);
+        auto asker = connect_channel(path, deadline);
+        if (asker && *asker) {
+            const auto answer = exchange((*asker)->get(), path, "open", link, deadline);
+            if (answer && answer->status == ChannelStatus::kAccepted) return {};
+        }
+    }
     return send_open(dir, "link", link, timeout);
 }
 

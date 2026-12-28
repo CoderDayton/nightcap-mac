@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <thread>
@@ -96,6 +97,45 @@ TEST_F(ChannelTest, StudioTakesItsSignInAndThePlayerDoesNot) {
     const auto player = start();
     ASSERT_NE(player, nullptr);
     EXPECT_FALSE(send_link(*dir_, sign_in));
+}
+
+TEST_F(ChannelTest, ASignInsAnswerReachesTheStudioThatAsked) {
+    const auto asking = [&](const std::string& state) {
+        ChannelOptions options;
+        options.opens = is_studio_sign_in_link;
+        options.sign_in_key = studio_sign_in_key("https://authorize.roblox.com/?state=" + state);
+        return start(std::move(options));
+    };
+    ChannelOptions options;
+    options.opens = opens_in_studio;
+    const auto first = start(std::move(options));
+    auto second = asking("two");
+    const auto third = asking("three");
+    ASSERT_TRUE(first && second && third);
+
+    const std::string answer = "roblox-studio-auth:/?code=c&state=two";
+    EXPECT_TRUE(send_link(*dir_, answer));
+    EXPECT_EQ(second->take_links(), std::vector<std::string>{answer});
+    EXPECT_EQ(third->pending_links(), 0u);
+    EXPECT_EQ(first->pending_links(), 0u);
+
+    second.reset();
+    EXPECT_TRUE(send_link(*dir_, answer));
+    EXPECT_EQ(first->take_links(), std::vector<std::string>{answer});
+}
+
+TEST_F(ChannelTest, OldSignInsAreRemovedAndNothingElse) {
+    const auto studio = start();
+    const fs::path old = dir_->sign_in_path("123456789");
+    {
+        const UniqueFd left = bind_socket(old);
+    }
+    std::ofstream(dir_->sockets() / "in-a-file") << "kept";
+    ASSERT_TRUE(fs::exists(old));
+    remove_old_sign_ins(*dir_);
+    EXPECT_FALSE(fs::exists(old));
+    EXPECT_TRUE(fs::exists(dir_->sockets() / "in-a-file"));
+    EXPECT_TRUE(fs::exists(dir_->channel_path()));
 }
 
 TEST_F(ChannelTest, ThePlayersTakesNoPlaceFiles) {

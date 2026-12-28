@@ -253,6 +253,7 @@ SessionLog SessionLog::Start(const runtime::Environment& environment, const runt
     log.original_stdout_ = original_stdout->release();
     log.original_stderr_ = original_stderr->release();
     log.writer_ = writer->pid;
+    log.outlives_us_ = options.outlives_us;
     prune_sessions(sessions, path);
     log.warning_ = update_latest(logs, path);
     return log;
@@ -273,6 +274,7 @@ SessionLog& SessionLog::operator=(SessionLog&& other) noexcept {
     original_stdout_ = std::exchange(other.original_stdout_, -1);
     original_stderr_ = std::exchange(other.original_stderr_, -1);
     writer_ = std::exchange(other.writer_, -1);
+    outlives_us_ = other.outlives_us_;
     return *this;
 }
 
@@ -286,7 +288,9 @@ void SessionLog::Stop() {
     (void)::dup2(original_stdout_, STDOUT_FILENO);
     (void)::dup2(original_stderr_, STDERR_FILENO);
     Release();
-    if (writer_ > 0) (void)Reap(writer_, kWriterGrace);
+    // Killing it would end whoever still writes to it, with SIGPIPE.
+    if (writer_ > 0 && outlives_us_) (void)WaitWithin(writer_, kWriterGrace);
+    if (writer_ > 0 && !outlives_us_) (void)Reap(writer_, kWriterGrace);
     writer_ = -1;
     active_ = false;
 }
