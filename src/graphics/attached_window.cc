@@ -16,6 +16,8 @@
 #include "nightcap/graphics/surface_commits.h"
 #include "nightcap/graphics/wayland_subsurfaces.h"
 #include "wayland_client.h"
+#include "x11_attached_window.h"
+#include "x11_client.h"
 
 namespace nightcap::graphics {
 
@@ -116,9 +118,7 @@ struct Place {
     bool operator==(const Place&) const = default;
 };
 
-}  // namespace
-
-struct AttachedWindow::Impl {
+struct Impl {
     const Wayland& w;
     Proxy* display;
     Proxy* subcompositor;
@@ -207,57 +207,70 @@ struct AttachedWindow::Impl {
     }
 };
 
+class WaylandAttachedWindow final : public AttachedWindow {
+public:
+    explicit WaylandAttachedWindow(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
+    ~WaylandAttachedWindow() override { Hide(); }
+
+    void Show(bool visible) override {
+        Impl& s = *impl_;
+        if (visible == (s.subsurface != nullptr)) return;
+        if (!visible) return Hide();
+        s.Attach(s.in_use || s.SticksOut());
+    }
+    void OwnerInUse(bool in_use) override {
+        impl_->in_use = in_use;
+        Settle();
+    }
+    void Settle() override {
+        Impl& s = *impl_;
+        if (s.subsurface == nullptr) return;
+        const bool on_popup = s.in_use || s.SticksOut();
+        if (on_popup == (s.carrier != nullptr) || SDL_GetMouseState(nullptr, nullptr) != 0) return;
+        s.Attach(on_popup);
+    }
+    void Move(int x, int y) override {
+        Impl& s = *impl_;
+        if (std::exchange(s.place, Place{x, y}) == Place{x, y}) return;
+        if (s.subsurface != nullptr) s.Settle();
+    }
+    int x() const override { return impl_->place.x; }
+    int y() const override { return impl_->place.y; }
+    void Pointer(float& x, float& y) const override { x = impl_->pointer_x, y = impl_->pointer_y; }
+
+private:
+    void Hide() {
+        Impl& s = *impl_;
+        if (s.subsurface == nullptr) return;
+        s.w.Destroy(std::exchange(s.subsurface, nullptr), 0);
+        s.carrier.reset();
+        s.w.flush(s.display);
+    }
+
+    std::unique_ptr<Impl> impl_;
+};
+
+}  // namespace
+
 bool AttachedWindow::Available(SDL_Window* owner) {
     const char* const driver = SDL_GetCurrentVideoDriver();
-    if (owner == nullptr || driver == nullptr || std::string_view(driver) != "wayland") return false;
+    if (owner == nullptr || driver == nullptr) return false;
+    if (x11::Load() != nullptr) return true;
+    if (std::string_view(driver) != "wayland") return false;
     const Wayland* const w = wl::Load();
     Proxy* const display = PropertyOf(owner, SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER);
     return w != nullptr && display != nullptr && SurfaceOf(owner) != nullptr && Subcompositor(*w, display) != nullptr;
 }
 
 std::unique_ptr<AttachedWindow> AttachedWindow::Open(SDL_Window* window, SDL_Window* owner) {
+    if (std::unique_ptr<AttachedWindow> made = OpenX11AttachedWindow(window, owner)) return made;
     if (window == nullptr || !Available(owner) || SurfaceOf(window) == nullptr) return nullptr;
     const Wayland& w = *wl::Load();
     Proxy* const display = PropertyOf(owner, SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER);
     std::unique_ptr<Impl> impl(
         new Impl{w, display, Subcompositor(w, display), window, owner, SurfaceOf(window), SDL_GetWindowID(window)});
     SDL_AddEventWatch(&Impl::Watch, impl.get());
-    return std::make_unique<AttachedWindow>(std::move(impl));
+    return std::make_unique<WaylandAttachedWindow>(std::move(impl));
 }
-
-AttachedWindow::AttachedWindow(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
-AttachedWindow::~AttachedWindow() { Show(false); }
-
-void AttachedWindow::Show(bool visible) {
-    Impl& s = *impl_;
-    if (visible == (s.subsurface != nullptr)) return;
-    if (visible) return s.Attach(s.in_use || s.SticksOut());
-    s.w.Destroy(std::exchange(s.subsurface, nullptr), 0);
-    s.carrier.reset();
-    s.w.flush(s.display);
-}
-
-void AttachedWindow::OwnerInUse(bool in_use) {
-    impl_->in_use = in_use;
-    Settle();
-}
-
-void AttachedWindow::Settle() {
-    Impl& s = *impl_;
-    if (s.subsurface == nullptr) return;
-    const bool on_popup = s.in_use || s.SticksOut();
-    if (on_popup == (s.carrier != nullptr) || SDL_GetMouseState(nullptr, nullptr) != 0) return;
-    s.Attach(on_popup);
-}
-
-void AttachedWindow::Move(int x, int y) {
-    Impl& s = *impl_;
-    if (std::exchange(s.place, Place{x, y}) == Place{x, y}) return;
-    if (s.subsurface != nullptr) s.Settle();
-}
-
-int AttachedWindow::x() const { return impl_->place.x; }
-int AttachedWindow::y() const { return impl_->place.y; }
-void AttachedWindow::Pointer(float& x, float& y) const { x = impl_->pointer_x, y = impl_->pointer_y; }
 
 }  // namespace nightcap::graphics

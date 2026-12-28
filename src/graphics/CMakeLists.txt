@@ -93,13 +93,18 @@ add_library(nightcap_vulkan STATIC
   dead_keys.cc
   overlay_compositor.cc
   present_scaler.cc
+  view_surfaces.cc
   vulkan_device.cc
   vulkan_swapchain.cc
   attached_window.cc
   wayland_client.cc
   wayland_subsurfaces.cc
   window_drag.cc
-  window_looks.cc)
+  window_looks.cc
+  x11_attached_window.cc
+  x11_client.cc
+  x11_subwindows.cc
+  x11_window_drag.cc)
 add_library(Nightcap::Vulkan ALIAS nightcap_vulkan)
 target_link_libraries(nightcap_vulkan
   PUBLIC Nightcap::VulkanPresentMode Nightcap::VulkanGpus Vulkan::Vulkan SDL3::SDL3 nightcap_vma

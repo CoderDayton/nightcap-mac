@@ -13,6 +13,8 @@
 #include <utility>
 
 #include "wayland_client.h"
+#include "x11_client.h"
+#include "x11_window_drag.h"
 
 namespace nightcap::graphics {
 namespace {
@@ -288,6 +290,7 @@ struct Drags {
 };
 
 std::unique_ptr<Drags> g_drags;
+std::unique_ptr<X11WindowDrag> g_x11_drag;
 bool g_unavailable = false;
 
 std::unique_ptr<Drags> Open(SDL_Window* window) {
@@ -322,14 +325,27 @@ std::unique_ptr<Drags> Open(SDL_Window* window) {
 }  // namespace
 
 void WatchForWindowDrags(SDL_Window* any) {
-    if (any == nullptr || g_drags != nullptr || g_unavailable) return;
+    if (any == nullptr || g_drags != nullptr || g_x11_drag != nullptr || g_unavailable) return;
+    if (x11::Load() != nullptr) {
+        g_x11_drag = std::make_unique<X11WindowDrag>();
+        return;
+    }
     g_drags = Open(any);
     g_unavailable = g_drags == nullptr;
 }
 
-bool StartWindowDrag(const DragIcon& icon) { return g_drags != nullptr && g_drags->Start(icon); }
-bool WindowDragStarted() { return g_drags != nullptr && g_drags->source != nullptr; }
-bool WindowDragRuns() { return g_drags != nullptr && g_drags->runs; }
+bool StartWindowDrag(const DragIcon& icon) {
+    if (g_x11_drag != nullptr) return g_x11_drag->Start();
+    return g_drags != nullptr && g_drags->Start(icon);
+}
+bool WindowDragStarted() {
+    if (g_x11_drag != nullptr) return g_x11_drag->runs();
+    return g_drags != nullptr && g_drags->source != nullptr;
+}
+bool WindowDragRuns() {
+    if (g_x11_drag != nullptr) return g_x11_drag->runs();
+    return g_drags != nullptr && g_drags->runs;
+}
 
 void AcceptWindowDrag(bool accept) {
     if (g_drags == nullptr || g_drags->source == nullptr || g_drags->accept == accept) return;
@@ -339,6 +355,7 @@ void AcceptWindowDrag(bool accept) {
 }
 
 std::vector<DragStep> TakeWindowDragSteps() {
+    if (g_x11_drag != nullptr) return g_x11_drag->TakeSteps();
     if (g_drags == nullptr) return {};
     g_drags->w.dispatch_queue_pending(g_drags->display, g_drags->queue);
     std::vector<DragStep> steps = std::exchange(g_drags->steps, {});
@@ -347,6 +364,7 @@ std::vector<DragStep> TakeWindowDragSteps() {
 }
 
 void CancelWindowDrag() {
+    if (g_x11_drag != nullptr) return g_x11_drag->Cancel();
     if (g_drags == nullptr || g_drags->source == nullptr) return;
     const bool ran = g_drags->runs;
     g_drags->Finish();
@@ -356,6 +374,7 @@ void CancelWindowDrag() {
 
 void CloseWindowDrags() {
     g_drags.reset();
+    g_x11_drag.reset();
     g_unavailable = false;
 }
 

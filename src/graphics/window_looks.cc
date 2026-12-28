@@ -20,6 +20,7 @@
 #include <system_error>
 
 #include "wayland_client.h"
+#include "x11_client.h"
 
 namespace nightcap::graphics {
 namespace {
@@ -245,6 +246,30 @@ bool Keep(const std::filesystem::path& file, const std::string& text) {
     return !error;
 }
 
+std::filesystem::path KeepScheme(std::uint32_t rgb, const std::filesystem::path& folder) {
+    std::array<char, 24> name{};
+    std::snprintf(name.data(), name.size(), "title-%06x.colors", static_cast<unsigned>(rgb & 0xffffff));
+    std::filesystem::path file = folder / name.data();
+    return Keep(file, TitleBarScheme(rgb)) ? file : std::filesystem::path{};
+}
+
+// KWin reads the scheme's path from the window. It reads nothing else here: other desktops keep their own title bar.
+void SetX11TitleBar(const x11::Xlib& x, SDL_Window* window, const std::filesystem::path& file) {
+    constexpr x11::Id kString = 31;
+    void* const display = x11::DisplayOf(window);
+    const x11::Id own = x11::WindowOf(window);
+    if (display == nullptr || own == 0) return;
+    const x11::Id scheme = x.atom(display, "_KDE_NET_WM_COLOR_SCHEME", 0);
+    if (file.empty()) {
+        x.delete_property(display, own, scheme);
+    } else {
+        const std::string& path = file.native();
+        x.set_property(display, own, scheme, kString, 8, 0, reinterpret_cast<const unsigned char*>(path.data()),
+                       static_cast<int>(path.size()));
+    }
+    x.flush(display);
+}
+
 }  // namespace
 
 std::string TitleBarScheme(std::uint32_t rgb) {
@@ -268,6 +293,10 @@ std::string TitleBarScheme(std::uint32_t rgb) {
 }
 
 void SetTitleBarColor(SDL_Window* window, std::optional<std::uint32_t> color, const std::filesystem::path& folder) {
+    if (const x11::Xlib* const x = x11::Load(); x != nullptr && window != nullptr) {
+        const std::filesystem::path file = color && folder.is_absolute() ? KeepScheme(*color, folder) : "";
+        return SetX11TitleBar(*x, window, file);
+    }
     if (!color) {
         if (g_looks == nullptr || window == nullptr) return;
         const auto look = g_looks->windows.find(SDL_GetWindowID(window));
@@ -284,10 +313,8 @@ void SetTitleBarColor(SDL_Window* window, std::optional<std::uint32_t> color, co
     Proxy* surface = WindowPointer(window, SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER);
     if (surface == nullptr) return;
 
-    std::array<char, 24> name{};
-    std::snprintf(name.data(), name.size(), "title-%06x.colors", static_cast<unsigned>(rgb & 0xffffff));
-    const std::filesystem::path file = folder / name.data();
-    if (!Keep(file, TitleBarScheme(rgb))) return;
+    const std::filesystem::path file = KeepScheme(rgb, folder);
+    if (file.empty()) return;
 
     const wl::Wayland& w = looks->w;
     if (look.palette == nullptr) look.palette = w.marshal(looks->palettes, 0, &kPalette, 1, 0, nullptr, surface);

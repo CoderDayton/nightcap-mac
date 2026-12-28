@@ -13,7 +13,8 @@ struct SDL_Window;
 
 namespace nightcap::graphics {
 
-// What KWin draws, asked for over its own Wayland protocols; elsewhere these do nothing. Main thread only.
+// What KWin draws, asked for over its own Wayland protocols, and on X11 the title bar's colour as a window property;
+// elsewhere these do nothing. Main thread only.
 
 std::string TitleBarScheme(std::uint32_t rgb);
 // KWin reads the scheme from a file kept in `folder`, one for each colour. No colour is the desktop's own.

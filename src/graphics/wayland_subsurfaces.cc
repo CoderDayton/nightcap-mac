@@ -116,12 +116,11 @@ KeptPicture PartToKeep(SurfacePixels picture, int width, int height, double scal
     return {{0, 0, used_across, used_down}, across, down};
 }
 
-struct WaylandSubsurfaces::Child {
+struct WaylandSubsurfaces::Child : ViewSurfaces::Child {
     Proxy* surface = nullptr;
     Proxy* subsurface = nullptr;
     Proxy* viewport = nullptr;
     int x = 0, y = 0, width = 0, height = 0;
-    SurfacePixels presented;
     // Out of sight: a single pixel below the window's own surface.
     bool under = false;
     // Hidden or shown since its surface was last committed.
@@ -368,11 +367,15 @@ std::unique_ptr<WaylandSubsurfaces> WaylandSubsurfaces::Open(SDL_Window* window,
     return std::make_unique<WaylandSubsurfaces>(std::move(impl));
 }
 
-void* WaylandSubsurfaces::display() const { return impl_->display; }
-void* WaylandSubsurfaces::surface(const Child& child) { return child.surface; }
-SurfacePixels* WaylandSubsurfaces::presented(Child& child) { return &child.presented; }
+VulkanSwapchain::SurfaceTarget WaylandSubsurfaces::Target(ViewSurfaces::Child& child) const {
+    VulkanSwapchain::SurfaceTarget target;
+    target.display = impl_->display;
+    target.wayland_surface = static_cast<Child&>(child).surface;
+    target.presented = &child.presented;
+    return target;
+}
 
-WaylandSubsurfaces::Child* WaylandSubsurfaces::Add() {
+ViewSurfaces::Child* WaylandSubsurfaces::Add() {
     Impl& s = *impl_;
     const Wayland& w = s.w;
     auto* child = new Child;
@@ -399,15 +402,16 @@ WaylandSubsurfaces::Child* WaylandSubsurfaces::Add() {
     return child;
 }
 
-void WaylandSubsurfaces::Remove(Child* child) {
+void WaylandSubsurfaces::Remove(ViewSurfaces::Child* child) {
     if (child == nullptr) return;
     Impl& s = *impl_;
     std::erase(s.children, child);
-    s.Drop(child);
+    s.Drop(static_cast<Child*>(child));
     s.w.flush(s.display);
 }
 
-void WaylandSubsurfaces::Place(Child& child, int x, int y, int width, int height, LastPicture last) {
+void WaylandSubsurfaces::Place(ViewSurfaces::Child& placed, int x, int y, int width, int height, LastPicture last) {
+    auto& child = static_cast<Child&>(placed);
     width = std::max(width, 1);
     height = std::max(height, 1);
     if (child.x == x && child.y == y && child.width == width && child.height == height) return;
@@ -431,15 +435,15 @@ void WaylandSubsurfaces::Place(Child& child, int x, int y, int width, int height
     impl_->ShowLast(child, last);
 }
 
-std::vector<const WaylandSubsurfaces::Child*> WaylandSubsurfaces::Over() const {
-    std::vector<const Child*> over;
+std::vector<const ViewSurfaces::Child*> WaylandSubsurfaces::Over() const {
+    std::vector<const ViewSurfaces::Child*> over;
     for (const Child* child : impl_->children) {
         if (!child->under) over.push_back(child);
     }
     return over;
 }
 
-void WaylandSubsurfaces::Stack(const std::vector<Child*>& over) {
+void WaylandSubsurfaces::Stack(const std::vector<ViewSurfaces::Child*>& over) {
     Impl& s = *impl_;
     if (!std::exchange(s.added, false) && std::ranges::equal(over, Over())) return;
     const Wayland& w = s.w;
@@ -454,7 +458,8 @@ void WaylandSubsurfaces::Stack(const std::vector<Child*>& over) {
         stacked.push_back(child);
     }
     Proxy* below = s.parent;
-    for (Child* child : over) {
+    for (ViewSurfaces::Child* const each : over) {
+        auto* const child = static_cast<Child*>(each);
         if (std::exchange(child->under, false)) {
             child->switched = true;
             s.Fit(*child);
@@ -522,8 +527,9 @@ PaintResult WaylandSubsurfaces::Paint(const std::uint32_t* pixels, int width, in
     return PaintResult::kShown;
 }
 
-PaintResult WaylandSubsurfaces::PaintChild(Child& child, const std::uint32_t* pixels, int width, int height,
-                                           std::size_t stride, const Damage& damage, bool opaque) {
+PaintResult WaylandSubsurfaces::PaintChild(ViewSurfaces::Child& painted, const std::uint32_t* pixels, int width,
+                                           int height, std::size_t stride, const Damage& damage, bool opaque) {
+    auto& child = static_cast<Child&>(painted);
     Impl& s = *impl_;
     if (pixels == nullptr || width <= 0 || height <= 0) return PaintResult::kFailed;
     const bool all_new = child.painted_width != width || child.painted_height != height;

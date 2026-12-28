@@ -23,6 +23,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -294,6 +295,13 @@ public:
         perf::TraceScope trace(perf::ActiveProfileTrace(), visible ? "show window" : "hide window", "window");
         trace.Arg("window", window);
         window::host::RevealWindow(id_of(window), visible, host_displays());
+        // On X11 the desktop only hears that a window is modal once it is on the screen.
+        SDL_Window* const w = visible && host_displays() ? find(window) : nullptr;
+        if (w != nullptr && (SDL_GetWindowFlags(w) & SDL_WINDOW_MODAL) != 0 &&
+            std::string_view(SDL_GetCurrentVideoDriver()) == "x11") {
+            SDL_SetWindowModal(w, false);
+            SDL_SetWindowModal(w, true);
+        }
 #if NIGHTCAP_HAVE_METAL
         if (const auto panel = panels_.find(window); panel != panels_.end()) panel->second.window->Show(visible);
 #endif
@@ -328,6 +336,8 @@ public:
         nightcap::graphics::SetTitleBarColor(find(window), rgb, looks_);
     }
     std::map<std::uint32_t, std::array<std::uint32_t, 4>> dead_keys() override {
+        // The Player's keys on X11 stay as SDL gives them.
+        if (!host_displays() && std::string_view(SDL_GetCurrentVideoDriver()) == "x11") return {};
         SDL_Window** const windows = SDL_GetWindows(nullptr);
         SDL_Window* const any = windows != nullptr ? windows[0] : nullptr;
         SDL_free(windows);
@@ -693,7 +703,19 @@ private:
     void follow_drag(std::vector<RawEvent>& out) {
         using Kind = nightcap::graphics::DragStep::Kind;
         const std::vector<nightcap::graphics::DragStep> steps = nightcap::graphics::TakeWindowDragSteps();
-        if (steps.empty() && !nightcap::graphics::WindowDragRuns()) return;
+        if (steps.empty() && !nightcap::graphics::WindowDragRuns()) {
+            // A drag cancelled on X11 leaves the releases held so far; SDL reports the rest.
+            for (const int button : std::exchange(dragged_buttons_, {})) {
+                RawEvent up;
+                up.kind = EventKind::kMouseUp;
+                up.window = dragged_over_;
+                up.x = up.y = -32000;
+                up.button = button;
+                up.modifiers = MacModifierFlags(SDL_GetModState());
+                out.insert(out.begin(), up);
+            }
+            return;
+        }
         std::erase_if(out, [this](const RawEvent& event) {
             if (event.kind == EventKind::kMouseUp) dragged_buttons_.push_back(event.button);
             return event.kind == EventKind::kMouseUp || event.kind == EventKind::kMouseDragged ||

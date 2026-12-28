@@ -23,6 +23,7 @@
 #include "nightcap/darwin/coregraphics.h"
 #include "nightcap/darwin/dispatch.h"
 #include "nightcap/darwin/libsystem.h"
+#include "nightcap/graphics/view_surfaces.h"
 #include "nightcap/graphics/wayland_subsurfaces.h"
 #include "nightcap/metal/command.h"
 #include "nightcap/metal/upscale.h"
@@ -43,7 +44,7 @@ struct LayerState {
     std::shared_ptr<Layer> layer;
     int window = 0;
     std::shared_ptr<metal::Texture> offscreen;
-    graphics::WaylandSubsurfaces::Child* child = nullptr;
+    graphics::ViewSurfaces::Child* child = nullptr;
     // Its surface could not be made: it stays offscreen.
     bool stuck = false;
     // The 3D view, as of the last `arrange`.
@@ -65,14 +66,14 @@ std::map<Id, LayerState>& g_layers = *new std::map<Id, LayerState>;
 // VR's desktop view while the client draws only to the headset. It gives
 // the window up when the client makes a layer of its own there.
 LayerState& g_mirror = *new LayerState;
-// Windows on Wayland whose layers each present on a surface of their own, at their view's place.
-std::map<int, std::unique_ptr<graphics::WaylandSubsurfaces>>& g_split =
-    *new std::map<int, std::unique_ptr<graphics::WaylandSubsurfaces>>;
+// Windows whose layers each present on a surface of their own, at their view's place.
+std::map<int, std::unique_ptr<graphics::ViewSurfaces>>& g_split =
+    *new std::map<int, std::unique_ptr<graphics::ViewSurfaces>>;
 
 // Views painted by the CPU over a split window's layers.
 struct PaintedView {
     int window = 0;
-    graphics::WaylandSubsurfaces::Child* child = nullptr;
+    graphics::ViewSurfaces::Child* child = nullptr;
 };
 std::map<Id, PaintedView>& g_painted = *new std::map<Id, PaintedView>;
 
@@ -112,7 +113,13 @@ void ensure_exit_handler() {
     std::call_once(once, [] { std::atexit(close_layers_at_exit); });
 }
 
-using LastPicture = graphics::WaylandSubsurfaces::LastPicture;
+using LastPicture = graphics::ViewSurfaces::LastPicture;
+
+// The Player keeps its one swapchain on X11.
+std::unique_ptr<graphics::ViewSurfaces> open_surfaces(SDL_Window* window, bool opaque) {
+    if (host_displays()) return graphics::ViewSurfaces::Open(window, opaque);
+    return graphics::WaylandSubsurfaces::Open(window, opaque);
+}
 
 // The 3D view, or null. Studio makes its ribbon and panels just like it, so it is the largest layer in the main window;
 // one that is hidden still counts.
@@ -131,7 +138,7 @@ Id scene_layer(int window) {
 // Studio asks for every layer to be filled, but text and icons must not change size.
 LastPicture last_of(const LayerState& held) { return held.scene ? LastPicture::kFills : LastPicture::kKeepsSize; }
 
-void place(graphics::WaylandSubsurfaces& surfaces, graphics::WaylandSubsurfaces::Child& child, const ak::Rect& at,
+void place(graphics::ViewSurfaces& surfaces, graphics::ViewSurfaces::Child& child, const ak::Rect& at,
            LastPicture last) {
     surfaces.Place(child, static_cast<int>(std::lround(at.origin.x)), static_cast<int>(std::lround(at.origin.y)),
                    static_cast<int>(std::lround(at.size.width)), static_cast<int>(std::lround(at.size.height)), last);
@@ -139,8 +146,8 @@ void place(graphics::WaylandSubsurfaces& surfaces, graphics::WaylandSubsurfaces:
 
 // Each surface of a split window at its view's place, stacked as the views are. A hidden view's surface is put out of
 // sight rather than being destroyed, so it has its last frame when shown again without a redraw.
-void arrange(int window, graphics::WaylandSubsurfaces& surfaces) {
-    std::vector<std::pair<std::vector<std::size_t>, graphics::WaylandSubsurfaces::Child*>> shown;
+void arrange(int window, graphics::ViewSurfaces& surfaces) {
+    std::vector<std::pair<std::vector<std::size_t>, graphics::ViewSurfaces::Child*>> shown;
     Id scene = scene_layer(window);
     for (auto& [self, held] : g_layers) {
         if (held.window != window) continue;
@@ -160,25 +167,25 @@ void arrange(int window, graphics::WaylandSubsurfaces& surfaces) {
         shown.emplace_back(ak::view_depth(view), held.child);
     }
     std::ranges::sort(shown, {}, [](const auto& entry) -> const auto& { return entry.first; });
-    std::vector<graphics::WaylandSubsurfaces::Child*> over;
+    std::vector<graphics::ViewSurfaces::Child*> over;
     for (const auto& entry : shown) over.push_back(entry.second);
     surfaces.Stack(over);
     surfaces.Refresh();
 }
 
 // In a split window: a surface of its own at its view's place, or offscreen while the view doesn't show.
-LayerState* realize_child(Id self, Id device, int window, graphics::WaylandSubsurfaces& surfaces, SDL_Window* sdl) {
+LayerState* realize_child(Id self, Id device, int window, graphics::ViewSurfaces& surfaces, SDL_Window* sdl) {
     const auto keep = [&](LayerState held) { return &g_layers.emplace(self, std::move(held)).first->second; };
     ak::Rect at;
     if (!ak::layer_place(self, at) || shown_area(self) <= 0) return keep({nullptr, window, nullptr});
-    graphics::WaylandSubsurfaces::Child* child = surfaces.Add();
+    graphics::ViewSurfaces::Child* child = surfaces.Add();
     if (child == nullptr) return keep({nullptr, window, nullptr, nullptr, true});
     place(surfaces, *child, at, LastPicture::kKeepsSize);
     surfaces.Refresh();
     const ak::Slot& size = ak::slot(self, "drawableSize");
-    const graphics::VulkanSwapchain::WaylandTarget target{
-        surfaces.display(), graphics::WaylandSubsurfaces::surface(*child), std::max(pixels(size.v[0]), 1u),
-        std::max(pixels(size.v[1]), 1u), graphics::WaylandSubsurfaces::presented(*child)};
+    graphics::VulkanSwapchain::SurfaceTarget target = surfaces.Target(*child);
+    target.width = std::max(pixels(size.v[0]), 1u);
+    target.height = std::max(pixels(size.v[1]), 1u);
     auto layer = Layer::Create(device_of(device), sdl, &target, !see_through(self));
     if (!layer) {
         std::fprintf(stderr, "  [metal] layer surface: %s\n", layer.error().message.c_str());
@@ -220,7 +227,7 @@ LayerState* realize(Id self, Id device) {
         return realize_child(self, device, window, *split->second, sdl);
     }
     if (const auto shown = presenter(window); shown != g_layers.end()) {
-        if (auto surfaces = graphics::WaylandSubsurfaces::Open(sdl, ak::layer_window_opaque(self))) {
+        if (auto surfaces = open_surfaces(sdl, ak::layer_window_opaque(self))) {
             std::fputs("  [metal] the window's layers each present at their view's place\n", stderr);
             for (auto it = g_layers.begin(); it != g_layers.end();) {
                 if (it->second.window != window) {
@@ -505,7 +512,7 @@ graphics::PaintResult present_window_pixels(int window, const std::uint32_t* pix
     if (split == g_split.end()) {
         if (presenter(window) != g_layers.end()) return graphics::PaintResult::kFailed;
         auto* sdl = static_cast<SDL_Window*>(appkit_backend().vulkan_window(window));
-        auto surfaces = graphics::WaylandSubsurfaces::Open(sdl, opaque);
+        auto surfaces = open_surfaces(sdl, opaque);
         if (!surfaces) return graphics::PaintResult::kFailed;
         split = g_split.emplace(window, std::move(surfaces)).first;
         g_any_split.store(true, std::memory_order_relaxed);
@@ -526,7 +533,7 @@ void present_view_pixels(Id view, int window, const std::uint32_t* pixels, int w
     if (split == g_split.end()) return;
     auto held = g_painted.find(view);
     if (held == g_painted.end()) {
-        graphics::WaylandSubsurfaces::Child* const child = split->second->Add();
+        graphics::ViewSurfaces::Child* const child = split->second->Add();
         if (child == nullptr) return;
         held = g_painted.emplace(view, PaintedView{window, child}).first;
     }
@@ -602,7 +609,7 @@ std::vector<Id> layers_over_window() {
     const std::lock_guard guard(g_lock);
     std::vector<Id> shown;
     for (const auto& [window, surfaces] : g_split) {
-        for (const graphics::WaylandSubsurfaces::Child* child : surfaces->Over()) {
+        for (const graphics::ViewSurfaces::Child* child : surfaces->Over()) {
             for (const auto& [self, held] : g_layers) {
                 if (held.child == child) shown.push_back(self);
             }

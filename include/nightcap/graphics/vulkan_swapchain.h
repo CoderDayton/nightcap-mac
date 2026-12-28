@@ -70,17 +70,19 @@ public:
         std::uint64_t generation = 0;
     };
 
-    // A wl_surface inside the window to present on in place of the window's own, at its own pixel size.
-    struct WaylandTarget {
+    // A surface inside the window to present on in place of the window's own, at its own pixel size: a wl_surface, or an
+    // X11 window.
+    struct SurfaceTarget {
         void* display = nullptr;
-        void* surface = nullptr;
+        void* wayland_surface = nullptr;
+        unsigned long x11_window = 0;
         std::uint32_t width = 0;
         std::uint32_t height = 0;
         SurfacePixels* presented = nullptr;  // Kept up to date with each present.
     };
 
     static Result<std::unique_ptr<VulkanSwapchain>> Create(const VulkanDevice& device, SDL_Window* window,
-                                                           const WaylandTarget* target = nullptr, bool opaque = true);
+                                                           const SurfaceTarget* target = nullptr, bool opaque = true);
     ~VulkanSwapchain();
 
     VulkanSwapchain(const VulkanSwapchain&) = delete;
@@ -124,13 +126,14 @@ private:
     Result<bool> Rebuild();
     void DestroyImages();
     Result<void> OpenSurface();
+    Result<void> OpenTarget();
     // After VK_ERROR_SURFACE_LOST_KHR: drops the swapchain and the surface and
     // opens a new surface on the same window.
     Result<void> ReplaceSurface();
 
     const VulkanDevice& device_;
     SDL_Window* window_;
-    std::optional<WaylandTarget> target_;
+    std::optional<SurfaceTarget> target_;
     bool opaque_ = true;
     VkSurfaceKHR surface_ = VK_NULL_HANDLE;
     VkSwapchainKHR swapchain_ = VK_NULL_HANDLE;

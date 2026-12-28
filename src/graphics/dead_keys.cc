@@ -14,6 +14,7 @@
 #include <string>
 
 #include "wayland_client.h"
+#include "x11_client.h"
 
 namespace nightcap::graphics {
 namespace {
@@ -138,6 +139,22 @@ struct Keyboard {
     static void Repeat(void*, Proxy*, std::int32_t, std::int32_t) {}
 };
 
+DeadKeys DeadKeysOf(const x11::Xlib& x, void* display) {
+    constexpr unsigned kCoreKeyboard = 0x100;
+    DeadKeys found;
+    x11::KeyboardState state{};
+    if (display == nullptr || x.keyboard_state(display, kCoreKeyboard, &state) != 0) return found;
+    // An X11 key code is the Linux one plus 8.
+    for (std::uint32_t key = 1; key < 248; ++key) {
+        for (int level = 0; level < 4; ++level) {
+            const auto symbol = static_cast<std::uint32_t>(
+                x.key_symbol(display, static_cast<unsigned char>(key + 8), state.group, level));
+            if (Dead(symbol)) found[key][static_cast<std::size_t>(level)] = symbol;
+        }
+    }
+    return found;
+}
+
 }  // namespace
 
 DeadKeys DeadKeysIn(std::string_view keymap, std::uint32_t group) {
@@ -172,6 +189,9 @@ DeadKeys DeadKeysIn(std::string_view keymap, std::uint32_t group) {
 }
 
 DeadKeys FindDeadKeys(SDL_Window* window) {
+    if (const x11::Xlib* const x = x11::Load(); x != nullptr && window != nullptr) {
+        return DeadKeysOf(*x, x11::DisplayOf(window));
+    }
     const char* const driver = SDL_GetCurrentVideoDriver();
     if (window == nullptr || driver == nullptr || std::strcmp(driver, "wayland") != 0) return {};
     const wl::Wayland* const w = wl::Load();

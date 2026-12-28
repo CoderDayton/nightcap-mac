@@ -694,7 +694,9 @@ bool Start(int width, int height, const char* title) {
 
 namespace {
 
-SDL_Window* MakePanel(const WindowOptions& options, SDL_WindowFlags flags) {
+SDL_Window* MakePanel(const WindowOptions& options, SDL_WindowFlags flags, bool wayland) {
+    // Elsewhere it is a window of its own: out of the taskbar, and with nothing behind it to show through.
+    if (!wayland) flags = (flags & ~static_cast<SDL_WindowFlags>(SDL_WINDOW_TRANSPARENT)) | SDL_WINDOW_UTILITY;
     const SDL_PropertiesID make = SDL_CreateProperties();
     SDL_SetNumberProperty(make, SDL_PROP_WINDOW_CREATE_FLAGS_NUMBER, static_cast<Sint64>(flags));
     SDL_SetNumberProperty(make, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, options.width);
@@ -712,7 +714,7 @@ std::uint32_t OpenPopup(const WindowOptions& options, bool high_density) {
         WindowFlagsFor(WindowLook{.surface = options.surface, .high_density = high_density, .popup = options.popup});
     SDL_Window* const window =
         options.popup == Popup::kPanel
-            ? MakePanel(options, flags)
+            ? MakePanel(options, flags, MainHost()->wayland)
             : SDL_CreatePopupWindow(parent, options.x, options.y, options.width, options.height, flags);
     if (window == nullptr) {
         std::fprintf(stderr, "  [window] a popup could not be made: %s\n", SDL_GetError());

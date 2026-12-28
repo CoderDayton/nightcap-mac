@@ -8,6 +8,12 @@
 #include <SDL3/SDL_vulkan.h>
 #include <vulkan/vulkan_wayland.h>
 
+// What vulkan_xlib.h takes from Xlib, so the build needs no X11 headers.
+using Display = struct _XDisplay;
+using Window = unsigned long;
+using VisualID = unsigned long;
+#include <vulkan/vulkan_xlib.h>
+
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -18,6 +24,7 @@
 #include "nightcap/graphics/surface_commits.h"
 #include "nightcap/graphics/vulkan_present_mode.h"
 #include "nightcap/perf/trace.h"
+#include "x11_client.h"
 
 namespace nightcap::graphics {
 namespace {
@@ -95,7 +102,7 @@ std::optional<std::uint64_t> PresentWatch::TakeStall(std::uint64_t now_ns) {
 }
 
 Result<std::unique_ptr<VulkanSwapchain>> VulkanSwapchain::Create(const VulkanDevice& device, SDL_Window* window,
-                                                                 const WaylandTarget* target, bool opaque) {
+                                                                 const SurfaceTarget* target, bool opaque) {
     std::unique_ptr<VulkanSwapchain> out(new VulkanSwapchain(device, window));
     if (target != nullptr) out->target_ = *target;
     out->opaque_ = opaque;
@@ -115,18 +122,36 @@ Result<std::unique_ptr<VulkanSwapchain>> VulkanSwapchain::Create(const VulkanDev
     return out;
 }
 
+Result<void> VulkanSwapchain::OpenTarget() {
+    if (target_->x11_window != 0) {
+        const auto create = reinterpret_cast<PFN_vkCreateXlibSurfaceKHR>(
+            vkGetInstanceProcAddr(device_.instance(), "vkCreateXlibSurfaceKHR"));
+        if (create == nullptr) return fail("the Vulkan instance has no Xlib surfaces");
+        VkXlibSurfaceCreateInfoKHR info{};
+        info.sType = VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR;
+        info.dpy = static_cast<Display*>(target_->display);
+        info.window = target_->x11_window;
+        if (const VkResult result = create(device_.instance(), &info, nullptr, &surface_); result != VK_SUCCESS) {
+            return VulkanFail("vkCreateXlibSurfaceKHR", result);
+        }
+        return {};
+    }
+    const auto create = reinterpret_cast<PFN_vkCreateWaylandSurfaceKHR>(
+        vkGetInstanceProcAddr(device_.instance(), "vkCreateWaylandSurfaceKHR"));
+    if (create == nullptr) return fail("the Vulkan instance has no Wayland surfaces");
+    VkWaylandSurfaceCreateInfoKHR info{};
+    info.sType = VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR;
+    info.display = static_cast<wl_display*>(target_->display);
+    info.surface = static_cast<wl_surface*>(target_->wayland_surface);
+    if (const VkResult result = create(device_.instance(), &info, nullptr, &surface_); result != VK_SUCCESS) {
+        return VulkanFail("vkCreateWaylandSurfaceKHR", result);
+    }
+    return {};
+}
+
 Result<void> VulkanSwapchain::OpenSurface() {
     if (target_) {
-        const auto create = reinterpret_cast<PFN_vkCreateWaylandSurfaceKHR>(
-            vkGetInstanceProcAddr(device_.instance(), "vkCreateWaylandSurfaceKHR"));
-        if (create == nullptr) return fail("the Vulkan instance has no Wayland surfaces");
-        VkWaylandSurfaceCreateInfoKHR info{};
-        info.sType = VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR;
-        info.display = static_cast<wl_display*>(target_->display);
-        info.surface = static_cast<wl_surface*>(target_->surface);
-        if (const VkResult result = create(device_.instance(), &info, nullptr, &surface_); result != VK_SUCCESS) {
-            return VulkanFail("vkCreateWaylandSurfaceKHR", result);
-        }
+        NIGHTCAP_TRY_VOID(OpenTarget());
     } else if (!SDL_Vulkan_CreateSurface(window_, device_.instance(), nullptr, &surface_)) {
         return fail(std::string("SDL_Vulkan_CreateSurface failed: ") + SDL_GetError());
     }
@@ -203,6 +228,13 @@ Result<bool> VulkanSwapchain::Rebuild() {
     const VkDevice device = device_.device();
     // Cleared first, so a resize during the rebuild marks it stale again.
     stale_.store(false, std::memory_order_release);
+    if (const x11::Xlib* const x = x11::Load(); target_ && target_->x11_window != 0 && x != nullptr) {
+        const VkExtent2D size = pixel_size();
+        if (size.width != 0 && size.height != 0) {
+            x->move_resize(target_->display, target_->x11_window, 0, 0, size.width, size.height);
+            x->flush(target_->display);
+        }
+    }
 
     VkSurfaceCapabilitiesKHR capabilities{};
     if (const VkResult result = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical, surface_, &capabilities);
