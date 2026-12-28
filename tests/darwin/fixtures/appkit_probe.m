@@ -578,6 +578,65 @@ int probe_launch(void) {
     [NSApp finishLaunching];
     return g_will_at * 100 + g_open_at * 10 + g_did_at;
 }
+
+@interface NSAppleEventDescriptor : NSObject
+- (NSAppleEventDescriptor*)paramDescriptorForKeyword:(unsigned)keyword;
+- (NSString*)stringValue;
+@end
+@interface NSAppleEventManager : NSObject
++ (NSAppleEventManager*)sharedAppleEventManager;
+- (void)setEventHandler:(id)handler andSelector:(SEL)action forEventClass:(unsigned)type andEventID:(unsigned)event;
+- (void)removeEventHandlerForEventClass:(unsigned)type andEventID:(unsigned)event;
+@end
+
+@interface NSBundle : NSObject
++ (NSBundle*)mainBundle;
+- (NSString*)bundleIdentifier;
+@end
+@interface NSRunningApplication : NSObject
++ (id)runningApplicationsWithBundleIdentifier:(NSString*)identifier;
+- (int)processIdentifier;
+@end
+
+int probe_running_self(void) {
+    id running = [NSRunningApplication runningApplicationsWithBundleIdentifier:[[NSBundle mainBundle] bundleIdentifier]];
+    return [running count] == 1 ? [[running firstObject] processIdentifier] : -(int)[running count];
+}
+static int g_running_in_event;
+int probe_running_in_event(void) { return g_running_in_event; }
+
+@interface EventDelegate : NSObject
+@end
+@implementation EventDelegate
+- (void)applicationWillFinishLaunching:(id)notification {
+    g_will_at = ++g_launch_step;
+    [[NSAppleEventManager sharedAppleEventManager] setEventHandler:self
+                                                       andSelector:@selector(getUrl:withReplyEvent:)
+                                                     forEventClass:'GURL'
+                                                        andEventID:'GURL'];
+}
+- (void)getUrl:(NSAppleEventDescriptor*)event withReplyEvent:(NSAppleEventDescriptor*)reply {
+    g_open_at = ++g_launch_step;
+    g_opened++;
+    g_last_link_length = (int)[[[event paramDescriptorForKeyword:'----'] stringValue] length];
+    g_running_in_event = probe_running_self();
+}
+- (void)applicationDidFinishLaunching:(id)notification {
+    g_did_at = ++g_launch_step;
+}
+@end
+
+int probe_launch_events(void) {
+    g_launch_step = g_will_at = g_open_at = g_did_at = g_opened = g_last_link_length = 0;
+    [NSApp setDelegate:[EventDelegate new]];
+    [NSApp finishLaunching];
+    return g_will_at * 100 + g_open_at * 10 + g_did_at;
+}
+int probe_forget_events(void) {
+    [[NSAppleEventManager sharedAppleEventManager] removeEventHandlerForEventClass:'GURL' andEventID:'GURL'];
+    return 0;
+}
+
 static int g_became_active, g_resigned_active;
 
 @interface NSApplication (Activity)

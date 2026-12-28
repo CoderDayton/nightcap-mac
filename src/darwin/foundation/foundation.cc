@@ -222,6 +222,7 @@ loader::HostLibrary make_foundation() {
           "NSKeyedArchiver",
           "NSKeyedUnarchiver",
           "NSAppleEventManager",
+          "NSAppleEventDescriptor",
           "NSBackgroundActivityScheduler",
           "NSDateFormatter",
           "NSURLComponents",

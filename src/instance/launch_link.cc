@@ -14,8 +14,13 @@ struct RedactedPrefix {
     std::string_view text;
     bool inside_json_string;
 };
-constexpr std::array<RedactedPrefix, 4> kRedactedPrefixes = {
-    {{"roblox-player:", false}, {"roblox:", false}, {"gameinfo:", false}, {"ticket=", true}}};
+constexpr std::string_view kStudioSignInPrefix = "roblox-studio-auth:";
+constexpr std::array<RedactedPrefix, 5> kRedactedPrefixes = {
+    {{"roblox-player:", false},
+     {"roblox:", false},
+     {kStudioSignInPrefix, false},
+     {"gameinfo:", false},
+     {"ticket=", true}}};
 
 char lower(char byte) { return byte >= 'A' && byte <= 'Z' ? static_cast<char>(byte - 'A' + 'a') : byte; }
 
@@ -33,6 +38,13 @@ bool starts_with_folded(std::string_view text, std::string_view prefix) {
 
 bool control(unsigned char byte) { return byte < 0x20 || byte == 0x7f; }
 
+bool has_control(std::string_view text) {
+    for (const char byte : text) {
+        if (control(static_cast<unsigned char>(byte))) return true;
+    }
+    return false;
+}
+
 bool ends_value(char byte) {
     const auto value = static_cast<unsigned char>(byte);
     return value <= 0x20 || value == 0x7f || byte == '"' || byte == '\'' || byte == '<' || byte == '>' || byte == '`';
@@ -49,12 +61,15 @@ bool is_roblox_launch_link(std::string_view text) {
     if (text.size() > kMaximumLaunchLinkBytes) return false;
     bool prefixed = false;
     for (const std::string_view prefix : kLaunchPrefixes) prefixed = prefixed || starts_with_folded(text, prefix);
-    if (!prefixed) return false;
-    for (const char byte : text) {
-        if (control(static_cast<unsigned char>(byte))) return false;
-    }
-    return true;
+    return prefixed && !has_control(text);
 }
+
+bool is_studio_sign_in_link(std::string_view text) {
+    return text.size() <= kMaximumLaunchLinkBytes && starts_with_folded(text, kStudioSignInPrefix) &&
+           !has_control(text);
+}
+
+bool opens_in_studio(std::string_view text) { return is_roblox_place_path(text) || is_studio_sign_in_link(text); }
 
 bool is_roblox_place_path(std::string_view text) {
     if (!text.starts_with('/') || text.size() > kMaximumLaunchLinkBytes) return false;

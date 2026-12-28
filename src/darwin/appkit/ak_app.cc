@@ -801,6 +801,14 @@ void open_links(Id app) {
     Id delegate = S(app).delegate;
     const bool deliverable = delegate != nullptr && responds(delegate, "application:openURLs:");
     const OpenUrlSource source = g_url_source.load();
+    if (!deliverable && source != nullptr && takes_url_events()) {
+        for (const std::string& link : source()) {
+            std::fputs("[nightcap] opening a link from the desktop\n", stderr);
+            if (Id front = main_window()) appkit_backend().raise(S(front).backend_id);
+            send_url_event(link);
+        }
+        return;
+    }
     std::vector<std::pair<std::string, std::string>> links;
     if (deliverable && source != nullptr) {
         for (std::string& link : source()) links.emplace_back(std::move(link), "link");

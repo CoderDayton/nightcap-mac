@@ -18,6 +18,7 @@ CardSlotBase {
             "background": background,
             "surface": surface,
             "links": links,
+            "studio_links": studioLinks,
             "launch": launchOptions,
             "presence": presence,
             "templates": templates,
@@ -96,6 +97,14 @@ CardSlotBase {
 
         LinksCard {
             owner: slot
+        }
+    }
+    Component {
+        id: studioLinks
+
+        LinksCard {
+            owner: slot
+            studio: true
         }
     }
     Component {

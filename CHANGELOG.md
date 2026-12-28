@@ -11,6 +11,8 @@ This file lists Nightcap Mac's releases.
   carries extra privileges. Studio showed "Embedded Web Browser fail to load".
 - **Quick Sign-in in Studio:** signing in from another device now works instead of ending in "Embedded Web Browser fail
   to load".
+- **Login via Browser in Studio:** your browser can now hand the sign-in back to Studio. If it opens another app, turn on
+  Browser sign-in under Settings > System on the launcher's Studio side.
 
 ## 0.3.0 - 2026-12-28
 

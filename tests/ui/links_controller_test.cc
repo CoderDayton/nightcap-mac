@@ -60,6 +60,27 @@ TEST_F(LinksTest, TheSwitchTakesLinksFromAnotherAppAndGivesThemBack) {
     EXPECT_EQ(links.other(), "Sober") << "the system default applies again";
 }
 
+TEST_F(LinksTest, StudiosSwitchTakesOnlyItsSignInLinks) {
+    Put(Root() / "usr/share/applications/io.github.CoderDayton.nightcap-mac.desktop",
+        "[Desktop Entry]\nName=Nightcap\n");
+    Put(Root() / "usr/share/applications/vinegar.desktop", "[Desktop Entry]\nName=Vinegar\n");
+    Put(Root() / "usr/share/applications/mimeapps.list",
+        "[Default Applications]\nx-scheme-handler/roblox-studio-auth=vinegar.desktop\n");
+    LinksController player(Places());
+    LinksController studio(Places(), nullptr, desktop::LinkKind::kStudioSignIn);
+    studio.refresh();
+    EXPECT_FALSE(studio.handled());
+    EXPECT_EQ(studio.other(), "Vinegar");
+
+    studio.set(true);
+    EXPECT_TRUE(studio.handled());
+    player.refresh();
+    EXPECT_FALSE(player.handled());
+    EXPECT_EQ(player.other(), "");
+    studio.set(false);
+    EXPECT_EQ(studio.other(), "Vinegar");
+}
+
 TEST_F(LinksTest, AFlatpakSwitchesTheSharedListAndNamesTheGrantUntilThen) {
     LinkPlaces unshared;
     unshared.install = "flatpak";

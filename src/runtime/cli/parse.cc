@@ -25,7 +25,8 @@ std::optional<std::string> TakeValue(int argc, const char* const argv[], int& in
 
 std::string LinkProblem(const CommandLineOptions& options, const char* link) {
     if (!options.link.empty()) return "only one Roblox link can be opened at a time";
-    if (!instance::is_roblox_launch_link(link)) return "not a roblox-player: or roblox: link";
+    if (!instance::is_roblox_launch_link(link) && !instance::is_studio_sign_in_link(link))
+        return "not a roblox-player:, roblox: or roblox-studio-auth: link";
     return {};
 }
 
@@ -44,6 +45,7 @@ CommandLineParseResult ParseCommandLine(int argc, const char* const argv[]) {
         if (!result.error.empty()) return false;
         options.link = link;
         options.link_index = index;
+        options.studio = options.studio || instance::is_studio_sign_in_link(link);
         return true;
     };
 
@@ -126,7 +128,8 @@ CommandLineParseResult ParseCommandLine(int argc, const char* const argv[]) {
         }
     }
 
-    if (index < argc && instance::is_roblox_launch_link(argv[index])) {
+    if (index < argc &&
+        (instance::is_roblox_launch_link(argv[index]) || instance::is_studio_sign_in_link(argv[index]))) {
         if (!take_link(argv[index], index)) return result;
         ++index;
     }
@@ -145,7 +148,10 @@ CommandLineParseResult ParseCommandLine(int argc, const char* const argv[]) {
 
     if (options.studio) {
         if (options.play) return fail("--play and --studio cannot be combined");
-        if (!options.link.empty()) return fail("a Roblox link opens in Roblox, not with --studio");
+        if (!options.link.empty() && !instance::is_studio_sign_in_link(options.link))
+            return fail("a Roblox link opens in Roblox, not with --studio");
+        if (!options.link.empty() && (!options.place.empty() || options.place_id > 0))
+            return fail("a Studio sign-in link opens on its own");
         if (options.executable_index >= 0) return fail("--studio takes one .rbxl or .rbxlx file, or nothing");
     }
     if (options.place_id > 0 || options.universe_id > 0) {

@@ -44,6 +44,21 @@ protected:
     std::vector<fs::path> lookup_;
 };
 
+TEST_F(LinkHandler, StudioSignInAndJoinLinksAreSwitchedApart) {
+    const std::string vinegar = "[Default Applications]\nx-scheme-handler/roblox-studio-auth=vinegar.desktop;\n";
+    put(user_, vinegar);
+    ASSERT_TRUE(set_roblox_link_default(user_, kOurs));
+    EXPECT_EQ(roblox_link_defaults(lookup_).studio_sign_in, "vinegar.desktop") << "join links leave Studio's alone";
+    ASSERT_TRUE(clear_roblox_link_default(user_, kOurs));
+    EXPECT_EQ(slurp(user_), vinegar);
+
+    ASSERT_TRUE(set_roblox_link_default(user_, kOurs, LinkKind::kStudioSignIn));
+    EXPECT_EQ(roblox_link_defaults(lookup_).studio_sign_in, kOurs);
+    EXPECT_EQ(roblox_link_defaults(lookup_).player, "");
+    ASSERT_TRUE(clear_roblox_link_default(user_, kOurs, LinkKind::kStudioSignIn));
+    EXPECT_EQ(slurp(user_), vinegar);
+}
+
 TEST_F(LinkHandler, TheFirstListThatNamesAnAppDecides) {
     EXPECT_EQ(roblox_link_defaults(lookup_).player, "");
     put(system_, "[Default Applications]\nx-scheme-handler/roblox-player=sober.desktop;other.desktop;\n");

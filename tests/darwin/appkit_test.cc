@@ -509,6 +509,34 @@ TEST_F(DarwinAppKit, LaunchLinksReachTheDelegateBetweenWillAndDidFinishLaunching
     set_open_url_source(nullptr);
 }
 
+// Qt takes links this way, and its delegate has no application:openURLs:.
+TEST_F(DarwinAppKit, LinksReachAnAppThatRegisteredForTheAppleEvent) {
+    const std::string cold = "roblox-studio-auth:/?code=cold", warm = "roblox-studio-auth:/?code=warm&state=1";
+    const std::filesystem::path app =
+        std::filesystem::temp_directory_path() / ("nightcap-running-" + std::to_string(::getpid()) + ".app");
+    std::filesystem::create_directories(app / "Contents");
+    std::ofstream(app / "Contents/Info.plist")
+        << "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>CFBundleIdentifier</key>"
+           "<string>com.example.studio</string></dict></plist>";
+    set_main_bundle_path(app.string());
+    reset_app_launch_for_testing();
+    queued_links() = {cold};
+    set_open_url_source(take_queued_links);
+    EXPECT_EQ(call("_probe_launch_events"), 123);
+    EXPECT_EQ(call("_probe_running_in_event"), ::getpid()) << "Studio takes a sign-in only for a process it finds";
+    EXPECT_EQ(call("_probe_running_self"), 0) << "at any other time it finds none";
+    EXPECT_EQ(call("_probe_last_link_length"), static_cast<int>(cold.size()));
+
+    queued_links() = {warm};
+    call("_probe_pump");
+    EXPECT_EQ(call("_probe_links_opened"), 2);
+    EXPECT_EQ(call("_probe_last_link_length"), static_cast<int>(warm.size()));
+    call("_probe_forget_events");
+    set_open_url_source(nullptr);
+    set_main_bundle_path({});
+    std::filesystem::remove_all(app);
+}
+
 TEST_F(DarwinAppKit, FilesFromTheDesktopReachTheDelegateAtLaunchAndLater) {
     const std::string cold = "/home/u/My place é.rbxl", warm = "/home/u/b.rbxlx";
     reset_app_launch_for_testing();

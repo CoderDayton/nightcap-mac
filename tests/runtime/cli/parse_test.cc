@@ -103,6 +103,19 @@ TEST(CommandLineTest, StudioStartsTheInstalledStudioAlone) {
     EXPECT_FALSE(Parse({"--launcher", "--studio"}));
 }
 
+TEST(CommandLineTest, TheBrowsersSignInLinkOpensStudio) {
+    const char* link = "roblox-studio-auth:/?code=c&state=s";
+    const CommandLineParseResult sign_in = Parse({link});
+    ASSERT_TRUE(sign_in) << sign_in.error;
+    EXPECT_TRUE(sign_in.options.studio);
+    EXPECT_EQ(sign_in.options.link, link);
+    EXPECT_EQ(sign_in.options.link_index, 1) << "the login code is wiped from argv by this index";
+    EXPECT_FALSE(StartsInLauncher(sign_in.options));
+    EXPECT_TRUE(Parse({"--studio", link}));
+    EXPECT_FALSE(Parse({"--play", link}));
+    EXPECT_FALSE(Parse({"--studio", "--place-id", "1", "--universe-id", "2", link}));
+}
+
 TEST(CommandLineTest, StudioTakesOnePlaceFile) {
     const CommandLineParseResult place = Parse({"--studio", "/home/u/My Place.rbxl"});
     ASSERT_TRUE(place) << place.error;

@@ -260,6 +260,44 @@ std::vector<std::string> take_launch_links() {
     return links;
 }
 
+// Studio's queue holds place files and sign-in links; each source takes its own kind and leaves the other.
+std::vector<std::string> take_studio(bool (*wanted)(std::string_view)) {
+    static std::vector<std::string> waiting;
+    for (std::string& item : take_launch_links()) waiting.push_back(std::move(item));
+    const auto taken = std::ranges::stable_partition(waiting, [&](const std::string& item) { return !wanted(item); });
+    std::vector<std::string> items(std::make_move_iterator(taken.begin()), std::make_move_iterator(taken.end()));
+    waiting.erase(taken.begin(), taken.end());
+    return items;
+}
+
+std::vector<std::string> take_studio_places() { return take_studio(nightcap::instance::is_roblox_place_path); }
+
+// Whether this Studio sent a sign-in to the browser. Only the Studio that asked can finish it: the other half of the
+// login code never leaves its memory.
+std::atomic<bool> g_asked_browser{false};
+
+#ifdef NIGHTCAP_HAS_DESKTOP_GIO
+bool open_for_studio(const std::string& url) {
+    if (url.contains("roblox-studio-auth")) g_asked_browser.store(true);
+    return nightcap::desktop::OpenInDesktopBrowser(url);
+}
+#endif
+
+void say_sign_in_ended() {
+    std::fputs("[nightcap] the sign-in from the browser belongs to a Studio that was closed\n", stderr);
+#ifdef NIGHTCAP_HAS_DESKTOP_GIO
+    nightcap::desktop::ShowDesktopNotification(
+        "Sign in to Studio again",
+        "Studio was closed before the sign-in finished. Choose Login via Browser once more.");
+#endif
+}
+
+std::vector<std::string> take_studio_sign_ins() {
+    std::vector<std::string> links = take_studio(nightcap::instance::is_studio_sign_in_link);
+    if (!links.empty() && !g_asked_browser.load()) say_sign_in_ended();
+    return links;
+}
+
 void open_after_exit(std::string link) {
     if (restart_outside_wrapper({link})) return;
     const std::string self = self_program();
@@ -1023,7 +1061,7 @@ bool any_screen_can_do_vrr() {
 // Config, instance lock, network setup and session log, in that order, so a
 // second launch hands its link over without touching files the running one
 // uses, and leaves no log behind. Returns nothing when the launch must stop.
-// `link` is the place file to open when `studio` is set.
+// `link` is the place file or sign-in link to open when `studio` is set.
 std::optional<Session> start_session(const nightcap::runtime::Environment& environment,
                                      const nightcap::runtime::Paths& paths, bool* headless, const std::string& link,
                                      bool* forwarded, bool studio) {
@@ -1060,14 +1098,15 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
         std::fprintf(stderr, "nightcap: %s\n", dir.error().message.c_str());
         return std::nullopt;
     }
-    const bool hands_place = studio && !canary && !link.empty();
+    const bool hands_item = studio && !canary && !link.empty();
     // A cache clear holds Studio's lock for as long as it runs.
     constexpr std::chrono::seconds kCacheClear{5};
     auto lock = nightcap::instance::InstanceLock::acquire_within(
-        dir->lock_path(), studio && !canary && !hands_place ? kCacheClear : std::chrono::seconds(0));
-    if (lock && !lock->owned() && hands_place) {
-        if (nightcap::instance::send_place(*dir, link, kCacheClear)) {
-            std::fputs("nightcap: handed the place to the running Studio\n", stderr);
+        dir->lock_path(), studio && !canary && !hands_item ? kCacheClear : std::chrono::seconds(0));
+    if (lock && !lock->owned() && hands_item) {
+        const bool sign_in = nightcap::instance::is_studio_sign_in_link(link);
+        if ((sign_in ? nightcap::instance::send_link : nightcap::instance::send_place)(*dir, link, kCacheClear)) {
+            std::fprintf(stderr, "nightcap: handed the %s to the running Studio\n", sign_in ? "sign-in" : "place");
             *forwarded = true;
             return std::nullopt;
         }
@@ -1122,14 +1161,16 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
     nightcap::run::choose_renderer(environment, settings.graphics.renderer);
     setenv(nightcap::instance::kInstanceDirVariable, dir->path().c_str(), 1);
 
+    // A new Studio can't finish an old sign-in, and quits at once if it has the old one's process ID, as in a sandbox.
+    const bool opens_link = !link.empty() && !(studio && nightcap::instance::is_studio_sign_in_link(link));
     std::shared_ptr<nightcap::instance::Channel> channel;
     if (!canary) {
         nightcap::instance::ChannelOptions channel_options;
         channel_options.on_quit = quit_app;
         channel_options.on_restart = restart_self;
-        if (studio) channel_options.opens = nightcap::instance::is_roblox_place_path;
-        auto started = nightcap::instance::Channel::start(
-            *dir, std::move(channel_options), link.empty() ? std::nullopt : std::optional<std::string>(link));
+        if (studio) channel_options.opens = nightcap::instance::opens_in_studio;
+        auto started = nightcap::instance::Channel::start(*dir, std::move(channel_options),
+                                                          opens_link ? std::optional<std::string>(link) : std::nullopt);
         if (started) {
             channel = std::move(*started);
             g_channel = channel;
@@ -1138,7 +1179,7 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
                          started.error().message.c_str());
         }
     }
-    if (!channel && !link.empty()) g_unbrokered_links.push_back(link);
+    if (!channel && opens_link) g_unbrokered_links.push_back(link);
 
     const std::filesystem::path data_lock_path = nightcap::runtime::RobloxDataLockPath(paths);
     nightcap::Result<std::optional<nightcap::runtime::RobloxDataLock>> data_lock{std::nullopt};
@@ -1814,7 +1855,7 @@ int main(int argc, char** argv, char** envp) {
         }
     }
     // A restart drops the link; without --play the bare command would open the launcher.
-    if (g_this_launch.arguments.size() == 1) g_this_launch.arguments.emplace_back("--play");
+    if (g_this_launch.arguments.size() == 1) g_this_launch.arguments.emplace_back(studio ? "--studio" : "--play");
     // Studio keeps a Mac home, web profile and logs of its own: config.yaml is all it shares with the Player.
     if (studio || command.mode == nightcap::runtime::CommandMode::kStudioMcp) {
         const std::filesystem::path home = nightcap::runtime::StudioHome(paths);
@@ -1852,7 +1893,7 @@ int main(int argc, char** argv, char** envp) {
     const bool child = command.child;
     options.unbound_calls_return_zero = command.continue_unbound;
     if (!command.system_root.empty()) options.system_root = command.system_root;
-    const std::string& link = studio ? command.place : command.link;
+    const std::string& link = studio && !command.place.empty() ? command.place : command.link;
     const bool installed = command.executable_index < 0;
     const int first = installed ? argc : command.executable_index;
 #ifndef NIGHTCAP_HAS_UPDATER
@@ -1905,7 +1946,8 @@ int main(int argc, char** argv, char** envp) {
         session->support_watch = start_support_watch(session->log, headless);
         report_launch_policy(launch_policy);
         if (!start_performance(session->settings, performance)) return 1;
-        (studio ? nightcap::darwin::set_open_file_source : nightcap::darwin::set_open_url_source)(take_launch_links);
+        if (studio) nightcap::darwin::set_open_file_source(take_studio_places);
+        nightcap::darwin::set_open_url_source(studio ? take_studio_sign_ins : take_launch_links);
         nightcap::darwin::set_opened_link_observer(note_opened_link);
     }
 #ifdef NIGHTCAP_HAS_UPDATER
@@ -2059,7 +2101,8 @@ int main(int argc, char** argv, char** envp) {
 #ifdef NIGHTCAP_HAS_DESKTOP_GIO
     if (session && !headless) {
         nightcap::darwin::set_notification_handler(nightcap::desktop::ShowDesktopNotification);
-        nightcap::darwin::set_browser_handler(nightcap::desktop::OpenInDesktopBrowser);
+        nightcap::darwin::set_browser_handler(studio ? open_for_studio : nightcap::desktop::OpenInDesktopBrowser);
+        if (studio && nightcap::instance::is_studio_sign_in_link(link)) say_sign_in_ended();
         if (studio) nightcap::darwin::set_file_handler(hand_file_to_desktop);
     }
 #endif

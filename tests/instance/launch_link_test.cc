@@ -10,6 +10,14 @@
 namespace nightcap::instance {
 namespace {
 
+TEST(LaunchLinkTest, StudiosSignInIsItsOwnKindAndStaysOutOfLogs) {
+    EXPECT_TRUE(is_studio_sign_in_link("roblox-studio-auth:/?code=c&state=s"));
+    EXPECT_FALSE(is_studio_sign_in_link("roblox-studio-auth:/?code=c\n"));
+    EXPECT_FALSE(is_studio_sign_in_link("roblox-player:1"));
+    EXPECT_FALSE(is_roblox_launch_link("roblox-studio-auth:/?code=c"));
+    EXPECT_EQ(redact_launch_links("got roblox-studio-auth:/?code=SECRET end"), "got roblox-studio-auth:[redacted] end");
+}
+
 TEST(LaunchLinkTest, AcceptsRobloxLinks) {
     EXPECT_TRUE(is_roblox_launch_link("roblox-player:1+launchmode:play+gameinfo:abc"));
     EXPECT_TRUE(is_roblox_launch_link("roblox://placeId=1"));

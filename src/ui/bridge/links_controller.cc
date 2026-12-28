@@ -10,7 +10,8 @@
 
 namespace nightcap::ui {
 
-LinksController::LinksController(LinkPlaces places, QObject* parent) : QObject(parent), places_(std::move(places)) {}
+LinksController::LinksController(LinkPlaces places, QObject* parent, desktop::LinkKind kind)
+    : QObject(parent), places_(std::move(places)), kind_(kind) {}
 
 void LinksController::Recheck() {
     if (shown_) refresh();
@@ -27,10 +28,13 @@ void LinksController::refresh() {
         }
     }
     const desktop::RobloxLinkDefaults now = desktop::roblox_link_defaults(places_.lookup, places_.application_dirs);
-    handled_ = !entry_.empty() && now.player == entry_ && now.deeplink == entry_;
+    const bool join = kind_ == desktop::LinkKind::kJoin;
+    const std::string& first = join ? now.player : now.studio_sign_in;
+    const std::string& second = join ? now.deeplink : now.studio_sign_in;
+    handled_ = !entry_.empty() && first == entry_ && second == entry_;
     other_.clear();
     const auto someone_else = [&](const std::string& app) { return !app.empty() && app != entry_; };
-    const std::string& theirs = someone_else(now.player) ? now.player : now.deeplink;
+    const std::string& theirs = someone_else(first) ? first : second;
     if (!handled_ && someone_else(theirs)) {
         const std::string name = desktop::desktop_entry_name(places_.application_dirs, theirs);
         other_ = ToQString(name.empty() ? std::filesystem::path(theirs).stem().string() : name);
@@ -40,8 +44,8 @@ void LinksController::refresh() {
 
 void LinksController::set(bool on) {
     if (entry_.empty()) return;
-    const Result<void> done = on ? desktop::set_roblox_link_default(places_.user_file, entry_)
-                                 : desktop::clear_roblox_link_default(places_.user_file, entry_);
+    const Result<void> done = on ? desktop::set_roblox_link_default(places_.user_file, entry_, kind_)
+                                 : desktop::clear_roblox_link_default(places_.user_file, entry_, kind_);
     error_ = done ? QString() : ToQString(done.error().message);
     refresh();
     if (done && handled_ != on) {
