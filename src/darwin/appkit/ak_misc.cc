@@ -744,11 +744,11 @@ Id running_current(Class cls, Sel) {
     static Id app = objc::retain(fresh(cls));
     return app;
 }
-// Studio drops a browser sign-in unless the Studio that asked for it is listed. Listed at any other time, it also turns
-// on its own updater, signs its cookies out on the server and clears storage.
+// Studio counts the running Studios, itself included. Unless it finds exactly one, signing out waits for the others to
+// close, and it drops a browser sign-in whose Studio isn't listed.
 Id running_with_bundle_id(Class cls, Sel, Id wanted) {
     Id own = msg(cmsg(g_classes.bundle, "mainBundle"), "bundleIdentifier");
-    if (!sending_url_event() || own == nullptr || wanted == nullptr || utf8_of(own) != utf8_of(wanted))
+    if (!host_displays() || own == nullptr || wanted == nullptr || utf8_of(own) != utf8_of(wanted))
         return array_from({});
     return array_from({running_current(cls, nullptr)});
 }

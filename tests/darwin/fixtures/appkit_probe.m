@@ -488,6 +488,15 @@ int probe_first_responder_freed(void) {
     return g_focusable_freed == 1 && [g_window firstResponder] == g_window &&
            [g_window makeFirstResponder:[g_window contentView]];
 }
+int probe_first_responder_removed(void) {
+    Focusable* view = focused_view(g_window);
+    [[g_window contentView] addSubview:view];
+    int kept = [g_window firstResponder] == view;
+    [view removeFromSuperview];
+    int dropped = [g_window firstResponder] == g_window;
+    [view release];
+    return kept * 10 + dropped;
+}
 int probe_first_responder_outlives_window(void) {
     NSWindow* window = [[NSWindow alloc] initWithContentRect:(NSRect){{0, 0}, {50, 50}} styleMask:0 backing:2 defer:NO];
     [window setContentView:[[NSView alloc] initWithFrame:(NSRect){{0, 0}, {50, 50}}]];
@@ -602,8 +611,6 @@ int probe_running_self(void) {
     id running = [NSRunningApplication runningApplicationsWithBundleIdentifier:[[NSBundle mainBundle] bundleIdentifier]];
     return [running count] == 1 ? [[running firstObject] processIdentifier] : -(int)[running count];
 }
-static int g_running_in_event;
-int probe_running_in_event(void) { return g_running_in_event; }
 
 @interface EventDelegate : NSObject
 @end
@@ -619,7 +626,6 @@ int probe_running_in_event(void) { return g_running_in_event; }
     g_open_at = ++g_launch_step;
     g_opened++;
     g_last_link_length = (int)[[[event paramDescriptorForKeyword:'----'] stringValue] length];
-    g_running_in_event = probe_running_self();
 }
 - (void)applicationDidFinishLaunching:(id)notification {
     g_did_at = ++g_launch_step;
