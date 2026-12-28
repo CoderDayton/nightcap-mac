@@ -17,6 +17,7 @@
 #include "helper/policy.h"
 #include "helper/session.h"
 #include "helper/surface.h"
+#include "privileges.h"
 
 #ifdef GDK_WINDOWING_WAYLAND
 #include <gdk/wayland/gdkwayland.h>
@@ -255,6 +256,8 @@ int run(int argc, char** argv) {
         std::fputs("nightcap_webview_helper accepts its request only on stdin\n", stderr);
         return EXIT_FAILURE;
     }
+    if (!drop_inherited_capabilities())
+        std::fprintf(stderr, "[webview] could not drop inherited capabilities: %s\n", std::strerror(errno));
     std::optional<std::string> bytes = read_request();
     if (!bytes) {
         std::fputs("invalid webview request: cannot read bounded stdin request\n", stderr);

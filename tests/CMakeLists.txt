@@ -803,7 +803,7 @@ target_link_libraries(webview_test PRIVATE
 if(TARGET Nightcap::WebViewHost)
   add_executable(webview_fake_helper webview/fake_helper.cc)
   target_link_libraries(webview_fake_helper PRIVATE Nightcap::WebViewCore Nightcap::CompileOptions)
-  target_sources(webview_test PRIVATE webview/host_test.cc webview/panel_test.cc)
+  target_sources(webview_test PRIVATE webview/host_test.cc webview/panel_test.cc webview/privileges_test.cc)
   target_link_libraries(webview_test PRIVATE Nightcap::WebViewHost)
   target_compile_definitions(webview_test PRIVATE NIGHTCAP_WEBVIEW_FAKE_HELPER="$<TARGET_FILE:webview_fake_helper>")
   add_dependencies(webview_test webview_fake_helper)

@@ -2,6 +2,13 @@
 
 This file lists Nightcap Mac's releases.
 
+## 0.3.1 - unreleased
+
+### Fixed
+
+- **Sign-in window on some desktops:** it no longer fails to load when the desktop session gives apps extra privileges.
+  Studio showed "Embedded Web Browser fail to load".
+
 ## 0.3.0 - 2026-12-28
 
 ### Roblox Studio
