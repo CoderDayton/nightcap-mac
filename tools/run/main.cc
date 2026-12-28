@@ -1929,7 +1929,7 @@ int main(int argc, char** argv, char** envp) {
             }
             return 1;
         }
-        nightcap::darwin::set_home_directory(home);
+        nightcap::darwin::set_home_directory(nightcap::runtime::ResolvedStudioHome(paths));
         ::setenv(nightcap::runtime::kStudioWebProfileVariable, "1", 1);
     } else {
         // A Player opened from Studio inherits it.

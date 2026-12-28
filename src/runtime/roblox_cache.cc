@@ -81,6 +81,13 @@ fs::path StudioTemporaryRoot(const Paths& paths) { return paths.cache_root() / "
 
 fs::path StudioHome(const Paths& paths) { return paths.data_root() / "studio" / "mac-home"; }
 
+fs::path ResolvedStudioHome(const Paths& paths) {
+    const fs::path home = StudioHome(paths);
+    std::error_code error;
+    const fs::path resolved = fs::canonical(home, error);
+    return error ? home : resolved;
+}
+
 fs::path RobloxDataLockPath(const Paths& paths) { return paths.state_root() / "in-use.lock"; }
 
 Result<std::optional<RobloxDataLock>> AcquireRobloxDataLock(const fs::path& lock_file, std::chrono::milliseconds wait) {
