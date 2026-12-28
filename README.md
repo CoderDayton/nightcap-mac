@@ -13,6 +13,7 @@
 <p align="center">
   <a href="docs/CONFIGURATION.md">Configuration</a> ·
   <a href="docs/FFLAGS.md">FFlags</a> ·
+  <a href="docs/STUDIO.md">Studio</a> ·
   <a href="docs/VR.md">VR</a> ·
   <a href="docs/PRIVACY.md">Privacy</a> ·
   <a href="CONTRIBUTING.md">Contributing</a> ·
@@ -42,6 +43,8 @@ first launch.
 
 - **Roblox's macOS client.** The same build Mac players run, without
   emulation.
+- **Roblox Studio.** Studio's Mac version runs on the same layer as the Player.
+  See [Roblox Studio](docs/STUDIO.md).
 - **Always up to date.** Nightcap downloads Roblox for you and keeps it
   current, always on Roblox's newest build.
 - **Server history.** The launcher keeps the servers you played on and rejoins
@@ -207,6 +210,20 @@ keeps your comments and layout. Overlay changes apply at once, even in game;
 the rest apply the next time Nightcap starts. To edit the file by hand, see
 [Configuration](docs/CONFIGURATION.md) for every key.
 
+## Roblox Studio
+
+Nightcap runs Studio's Mac version on its own macOS layer, the same one that
+runs the Player, on Wayland and X11. Switch the launcher to Studio in the
+sidebar to download it, open your experiences and place files, and connect AI
+tools through MCP.
+
+```sh
+nightcap --studio              # Studio, without the launcher
+nightcap --studio place.rbxl   # open a place file
+```
+
+[Roblox Studio](docs/STUDIO.md) covers setup, MCP, settings and limits.
+
 ## If something goes wrong
 
 - The log of the last session is `~/.local/state/nightcap/logs/latest.log`.
@@ -220,6 +237,7 @@ the rest apply the next time Nightcap starts. To edit the file by hand, see
 
 - [Configuration](docs/CONFIGURATION.md): every setting, variable and command
 - [FFlags](docs/FFLAGS.md): Roblox's hidden settings
+- [Roblox Studio](docs/STUDIO.md): installing it, place files, AI tools and settings
 - [VR](docs/VR.md): playing in an OpenXR headset (off in this version)
 - [Performance](docs/PERFORMANCE.md): what the upscalers cost and gain, and how to measure them
 - [Privacy](docs/PRIVACY.md): what Nightcap stores and what it connects to
