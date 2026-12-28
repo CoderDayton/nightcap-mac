@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include <unistd.h>
 
+#include <array>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -154,6 +155,23 @@ TEST_F(DarwinCoreTextAppFonts, ThePlayerKeepsToInstalledFonts) {
 
 #if NIGHTCAP_TEST_CG_DRAWS
 TEST_F(DarwinCoreText, GlyphsHaveOutlinesAndDrawIntoBitmaps) { EXPECT_EQ(call("_probe_glyph_draw"), 3); }
+
+// Qt draws each glyph into a bitmap of its own, with the baseline a fraction under the pixel it then lines up.
+TEST_F(DarwinCoreText, StudiosGlyphsStandOnAWholePixel) {
+    const auto at = [&](double y) {
+        std::array<unsigned, 32 * 32> px{};
+        EXPECT_EQ((probe<int (*)(double, unsigned*)>(linker_, "_probe_glyph_at")(y, px.data())), 1);
+        return px;
+    };
+    const auto whole = at(5);
+    EXPECT_NE(at(4.05), whole) << "the Player's text moved";
+    use_host_displays(true);
+    EXPECT_EQ(at(5), whole);
+    EXPECT_EQ(at(4.05), whole);
+    EXPECT_EQ(at(4.5), whole);
+    EXPECT_EQ(at(4.95), whole);
+    use_host_displays(false);
+}
 #endif
 
 }  // namespace

@@ -271,4 +271,20 @@ int probe_glyph_draw(void) {
     return (box.size.width > 0 && box.size.height > 0) + 2 * (inked > 20);
 }
 
+// An H with its baseline `y` up a 32 by 32 bitmap.
+int probe_glyph_at(double y, unsigned* px) {
+    CTFontRef font = CTFontCreateUIFontForLanguage(kSystemFont, 16, 0);
+    const UniChar letter = 'H';
+    CGGlyph glyph = 0;
+    CTFontGetGlyphsForCharacters(font, &letter, &glyph, 1);
+    CFTypeRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CFTypeRef context = CGBitmapContextCreate(px, 32, 32, 8, 128, space, 2 | (2 << 12));
+    CGColorSpaceRelease(space);
+    const CGPoint at = {4, y};
+    CTFontDrawGlyphs(font, &glyph, &at, 1, context);
+    CGContextRelease(context);
+    CFRelease(font);
+    return glyph != 0;
+}
+
 int main(void) { return 0; }
