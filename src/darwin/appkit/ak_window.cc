@@ -816,6 +816,10 @@ private:
                     r.text = r.unmodified_text = key_character_text(c);
                 } else {
                     platform::KeyCharacters typed = platform::KeyCharactersFor(key->scancode, key->modifiers, typing);
+                    if (!host_displays() &&
+                        (key->pressed ? slash_keys_.Press(key->scancode, key->modifiers, key->repeat, typing)
+                                      : slash_keys_.Release(key->scancode)))
+                        r.key = MacKeyCode(SDL_SCANCODE_SLASH);
                     r.text = std::move(typed.text);
                     r.unmodified_text = std::move(typed.ignoring_modifiers);
                     if (key->pressed && text_follows(r.window, key->modifiers)) r.text.clear();
@@ -891,6 +895,7 @@ private:
     int dragged_over_ = 0;
     std::vector<int> dragged_buttons_;
     platform::SdlGamepadManager pad_;
+    platform::SlashKeys slash_keys_;
     window::CursorImagePtr last_custom_;
     window::CursorShape cursor_shape_ = window::CursorShape::kArrow;
     window::CursorImagePtr cursor_image_;
