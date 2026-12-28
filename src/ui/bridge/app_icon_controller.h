@@ -29,9 +29,9 @@ class AppIconController : public QObject {
 
 public:
     // `theme_root` is the user's hicolor folder; `choice_file` remembers the pick.
-    // `default_source` must match what the package installs under `icon_name`.
+    // Choosing `default_id` deletes the user's copy, so any other id than the packaged icon's shows the wrong one.
     AppIconController(std::filesystem::path theme_root, std::filesystem::path choice_file, std::string icon_name,
-                      QString default_source, QObject* parent = nullptr);
+                      QString default_id, QObject* parent = nullptr);
 
     QVariantList choices() const;
     QString current() const { return current_; }
@@ -52,7 +52,6 @@ signals:
 private:
     bool Install(const QString& source);
     void Remove();
-    QString Source(const QString& id) const;
     std::string FileName(const char* extension) const { return icon_name_ + extension; }
 
     std::filesystem::path theme_root_;
@@ -60,7 +59,7 @@ private:
     std::filesystem::path default_entry_;
     std::filesystem::path default_icon_;
     std::string icon_name_;
-    QString default_source_;
+    QString default_id_;
     QString current_;
     QString error_;
 };

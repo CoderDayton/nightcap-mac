@@ -217,8 +217,6 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/dialogs/VariableSheet.qml)
 
 set(NIGHTCAP_UI_ICONS
-  qml/art/switch-player.svg
-  qml/art/switch-studio.svg
   qml/icons/alert.svg
   qml/icons/check.svg
   qml/icons/chevron.svg

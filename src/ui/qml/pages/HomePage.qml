@@ -77,7 +77,7 @@ Flickable {
 
             objectName: "logo"
             Layout.alignment: Qt.AlignHCenter
-            source: home.backend.appIcon.source
+            source: (home.player ? home.backend.appIcon : home.backend.studioIcon).source
             sourceSize: Qt.size(Style.px(home.roomy ? 120 : 84), Style.px(home.roomy ? 120 : 84))
             smooth: true
             Accessible.ignored: true

@@ -3,7 +3,7 @@
 
 import QtQuick
 
-// An app's drawing.
+// An app's own logo, whichever icon was picked for it.
 Item {
     id: art
 
@@ -20,7 +20,7 @@ Item {
         id: drawing
 
         anchors.fill: parent
-        source: "../art/switch-" + art.side + ".svg"
+        source: art.side === "studio" ? "../app_icons/selected.svg" : "../logo.svg"
         // Twice the size shown, so the slanted edges stay clean.
         sourceSize: Qt.size(art.size * 2, art.size * 2)
         Accessible.ignored: true

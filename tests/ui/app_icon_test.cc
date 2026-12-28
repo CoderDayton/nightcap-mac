@@ -17,7 +17,8 @@ namespace {
 namespace fs = std::filesystem;
 
 constexpr const char* kName = "io.github.CoderDayton.nightcap-mac";
-const QString kPaper = QStringLiteral(":/qt/qml/Nightcap/app_icons/midnight.svg");
+const QString kPaper = QStringLiteral("midnight");
+const QString kSelected = QStringLiteral("selected");
 
 class AppIconTest : public ::testing::Test {
 protected:
@@ -120,11 +121,12 @@ TEST_F(AppIconTest, TheDefaultPutsBackTheAppImagesIconWhileItsMenuEntryExists) {
     EXPECT_FALSE(fs::exists(Png(48)));
 }
 
-TEST_F(AppIconTest, AnotherEntryTakesAChoiceUnderItsOwnName) {
+TEST_F(AppIconTest, StudioKeepsItsOwnChoiceAndDefault) {
     const std::string studio = std::string(kName) + "-studio";
     const fs::path studio_choice = Choice().parent_path() / "studio-app-icon";
     AppIconController player(Root(), Choice(), kName, kPaper);
-    AppIconController icons(Root(), studio_choice, studio, kPaper);
+    AppIconController icons(Root(), studio_choice, studio, kSelected);
+    EXPECT_EQ(icons.current(), "selected");
     EXPECT_FALSE(QImage(icons.source().mid(3)).isNull());
     EXPECT_EQ(icons.choices().size(), player.choices().size());
     ASSERT_TRUE(icons.choose("facet"));
@@ -132,7 +134,11 @@ TEST_F(AppIconTest, AnotherEntryTakesAChoiceUnderItsOwnName) {
     EXPECT_TRUE(fs::exists(Root() / "48x48/apps" / (studio + ".png")));
     EXPECT_FALSE(fs::exists(Svg())) << "the Player's files are its own";
     EXPECT_FALSE(fs::exists(Choice()));
-    EXPECT_EQ(AppIconController(Root(), studio_choice, studio, kPaper).current(), "facet");
+    EXPECT_EQ(AppIconController(Root(), studio_choice, studio, kSelected).current(), "facet");
+    ASSERT_TRUE(icons.choose("midnight"));
+    EXPECT_TRUE(fs::exists(Root() / "scalable/apps" / (studio + ".svg"))) << "Paper is a choice here, not the default";
+    ASSERT_TRUE(icons.choose("selected"));
+    EXPECT_FALSE(fs::exists(Root() / "scalable/apps" / (studio + ".svg")));
     EXPECT_EQ(player.current(), "midnight");
 }
 
