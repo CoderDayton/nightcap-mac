@@ -60,8 +60,11 @@ TEST(LaunchFlagsTest, OnlyStudioKeepsItsCacheIndexWithItsDownloads) {
 
 TEST(LaunchFlagsTest, OnlyStudioDrawsItsMenuBarInTheWindow) {
     const nlohmann::json studio = nlohmann::json::parse(StudioLaunchFlags());
-    EXPECT_EQ(studio.value("FFlagDebugForceSystemMenuToShowOnMac", ""), "True");
-    EXPECT_FALSE(With(nlohmann::json::object()).contains("FFlagDebugForceSystemMenuToShowOnMac"));
+    const nlohmann::json player = With(nlohmann::json::object());
+    for (const char* flag : {"FFlagDebugForceSystemMenuToShowOnMac", "FFlagEnableLuauSystemMenu2"}) {
+        EXPECT_EQ(studio.value(flag, ""), "True") << flag;
+        EXPECT_FALSE(player.contains(flag)) << flag;
+    }
 }
 
 TEST(LaunchFlagsTest, StudioRunsAtAFasterScreensRateUnlessTheUserPickedOne) {

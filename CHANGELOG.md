@@ -2,6 +2,12 @@
 
 This file lists Nightcap Mac's releases.
 
+## 0.3.1 - unreleased
+
+### Fixed
+
+- **Studio's menu bar:** File, Edit, View and the other menus no longer go missing for some people.
+
 ## 0.3.0 - 2026-12-28
 
 ### Roblox Studio

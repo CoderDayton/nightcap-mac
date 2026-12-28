@@ -18,6 +18,8 @@ constexpr std::pair<const char*, const char*> kStudioFlags[] = {
     {"FIntMmapForMemProfStorageThrottle", "0"},
     // File, Edit and View otherwise go to the macOS menu bar, which nothing here shows.
     {"FFlagDebugForceSystemMenuToShowOnMac", "True"},
+    // Roblox's servers set this for each user; without it that menu bar is empty.
+    {"FFlagEnableLuauSystemMenu2", "True"},
     // 2 is the temporary directory, which is Studio's own. The index names the files, so both go there; left alone,
     // the index is in ~/Library/Roblox, where the Player has its own.
     {"FIntRbxStorageDBLocation", "2"},
