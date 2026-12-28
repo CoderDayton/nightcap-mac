@@ -75,8 +75,10 @@ fs::path install_identity() {
     return exe;
 }
 
+std::string path_key(const fs::path& path) { return hex64(fnv1a(path.string())); }
+
 std::string install_key() {
-    static const std::string key = hex64(fnv1a(install_identity().string()));
+    static const std::string key = path_key(install_identity());
     return key;
 }
 

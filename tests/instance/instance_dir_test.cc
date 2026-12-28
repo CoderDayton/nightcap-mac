@@ -90,13 +90,30 @@ TEST(InstanceDirTest, AtCreatesAPrivateFolder) {
     EXPECT_EQ(mode_of(dir->path()), 0700u);
 }
 
-TEST(InstanceDirTest, AtRefusesRelativeMissingParentAndLongPaths) {
+TEST(InstanceDirTest, AtRefusesARelativePathAndAMissingParent) {
     TempDir state;
     EXPECT_FALSE(InstanceDir::at("relative/canary"));
     EXPECT_FALSE(InstanceDir::at(state.path() / "missing" / "canary"));
+}
+
+// As in the Flatpak, whose state folder is deep inside the home folder.
+TEST(InstanceDirTest, AFolderTooLongForSocketsKeepsThemInTheRuntimeDir) {
+    TempDir state;
+    TempDir runtime;
+    const ScopedVariable variable("XDG_RUNTIME_DIR", runtime.path().string());
     const fs::path long_folder = state.path() / std::string(120, 'a');
-    EXPECT_FALSE(InstanceDir::at(long_folder));
-    EXPECT_FALSE(fs::exists(long_folder));
+    const auto dir = InstanceDir::at(long_folder);
+    ASSERT_TRUE(dir) << dir.error().message;
+    EXPECT_EQ(dir->lock_path(), long_folder / "instance.lock");
+    EXPECT_EQ(dir->sockets(), runtime.path() / "nightcap" / path_key(long_folder));
+    EXPECT_EQ(dir->channel_path(), dir->sockets() / "channel.sock");
+    EXPECT_EQ(mode_of(dir->sockets()), 0700u);
+
+    const ScopedVariable inherited(kInstanceDirVariable, long_folder.string());
+    const auto child = InstanceDir::from_environment();
+    ASSERT_TRUE(child);
+    EXPECT_EQ(child->lock_path(), dir->lock_path());
+    EXPECT_EQ(child->channel_path(), dir->channel_path());
 }
 
 TEST(InstanceDirTest, FromEnvironmentChecksWithoutCreating) {

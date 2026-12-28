@@ -4,6 +4,7 @@
 #pragma once
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -154,6 +155,8 @@ public:
     virtual void set_owner(int, int) {}
     virtual void show(int window, bool visible) = 0;
     virtual void raise(int window) = 0;
+    // Raises it with the activation token of the click that asked, which a desktop may need to give it the focus.
+    virtual void activate(int window, const std::string& token) { (void)token, raise(window); }
     virtual void minimize(int window) = 0;
     virtual void restore(int window) = 0;
     virtual void set_fullscreen(int window, bool fullscreen) = 0;
@@ -410,6 +413,9 @@ void reset_app_launch_for_testing();
 std::vector<std::string> take_app_links_for_testing();
 
 void request_app_quit();
+// Brings the app's main window to the front, from another thread. False when the app is quitting, has no window, or
+// doesn't answer within `wait`.
+bool bring_app_to_front(std::chrono::milliseconds wait, std::string activation_token = {});
 // True once the app was asked to quit: by Nightcap, the window or the client.
 bool app_quit_asked();
 

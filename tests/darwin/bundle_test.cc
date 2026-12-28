@@ -131,6 +131,16 @@ TEST_F(DarwinBundle, AStudiosSaveKeepsWhatAnotherStudioSaved) {
     EXPECT_EQ(text("Gone"), "-");
 }
 
+TEST_F(DarwinBundle, ThePlayersPreferencesAreNotSaved) {
+    const char* const old_home = std::getenv("HOME");
+    const std::string home = old_home != nullptr ? old_home : "";
+    setenv("HOME", (root_ / "home").c_str(), 1);
+    fnd::user_defaults_set(fnd::string_utf8("Mine"), fnd::string_utf8("1"));
+    fnd::user_defaults_save();
+    old_home != nullptr ? setenv("HOME", home.c_str(), 1) : unsetenv("HOME");
+    EXPECT_FALSE(fs::exists(root_ / "home/Library/Preferences"));
+}
+
 TEST_F(DarwinBundle, FindsResourcesInSubfolders) {
     const auto resource = fn<int (*)(const char*, const char*, const char*, char*, long)>("_probe_resource_url");
     ASSERT_EQ(resource("note", "txt", "docs", out_, sizeof out_), 1);

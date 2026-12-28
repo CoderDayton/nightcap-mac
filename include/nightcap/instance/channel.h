@@ -42,6 +42,8 @@ struct ChannelOptions {
     std::size_t maximum_pending_links = 8;
     std::function<void()> on_quit;
     std::function<Result<void>()> on_restart;
+    // Brings its window to the front; false when it has none to show, or is quitting.
+    std::function<bool(const std::string& activation_token)> on_raise;
     // What it takes to open: the Player's links, or Studio's place files.
     bool (*opens)(std::string_view) = is_roblox_launch_link;
 };
@@ -95,6 +97,8 @@ struct RunningDescription {
 Result<RunningDescription> describe(const InstanceDir& dir,
                                     std::chrono::milliseconds timeout = std::chrono::seconds(2));
 Result<void> request_quit(const InstanceDir& dir, std::chrono::milliseconds timeout = std::chrono::seconds(2));
+Result<void> request_raise(const InstanceDir& dir, std::string_view activation_token = {},
+                           std::chrono::milliseconds timeout = std::chrono::seconds(2));
 Result<void> request_restart(const InstanceDir& dir, std::chrono::milliseconds timeout = std::chrono::seconds(2));
 
 }

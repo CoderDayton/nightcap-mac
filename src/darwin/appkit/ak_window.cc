@@ -39,6 +39,7 @@
 #if NIGHTCAP_HAVE_METAL
 #include "nightcap/graphics/attached_window.h"
 #include "nightcap/graphics/dead_keys.h"
+#include "nightcap/graphics/window_activation.h"
 #include "nightcap/graphics/window_drag.h"
 #include "nightcap/graphics/window_looks.h"
 #endif
@@ -316,6 +317,12 @@ public:
     }
     void raise(int window) override {
         if (SDL_Window* w = find(window)) SDL_RaiseWindow(w);
+    }
+    void activate(int window, const std::string& token) override {
+#if NIGHTCAP_HAVE_METAL
+        if (graphics::ActivateWindow(find(window), token)) return;
+#endif
+        (void)token, raise(window);
     }
     void minimize(int window) override {
         if (SDL_Window* w = find(window)) SDL_MinimizeWindow(w);

@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <future>
+#include <memory>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -829,6 +831,21 @@ void open_links(Id app) {
     if (!urls.empty()) msg<void>(delegate, "application:openURLs:", app, array_from(urls));
 }
 
+bool raise_front_window(const std::string& activation_token) {
+    if (g_terminating) return false;
+    const auto shown = [](Id window) { return S(window).visible || S(window).miniaturized; };
+    Id front = main_window();
+    if (front == nullptr || !shown(front)) {
+        const std::vector<Id>& windows = open_windows();
+        const auto found = std::ranges::find_if(windows, shown);
+        if (found == windows.end()) return false;
+        front = *found;
+    }
+    if (S(front).miniaturized) appkit_backend().restore(S(front).backend_id);
+    appkit_backend().activate(S(front).backend_id, activation_token);
+    return true;
+}
+
 void open_files(Id app) {
     const OpenUrlSource source = g_file_source.load();
     Id delegate = S(app).delegate;
@@ -1257,6 +1274,27 @@ void request_app_quit() {
     ak::g_quit_asked.store(true, std::memory_order_relaxed);
     queue_async_f(main_queue_object(), nullptr,
                   [](void*) { ak::msg<void>(ak::app_shared(nullptr, nullptr), "terminate:", nullptr); });
+}
+
+bool bring_app_to_front(std::chrono::milliseconds wait, std::string activation_token) {
+    struct Request {
+        std::string token;
+        std::promise<bool> raised;
+        // Set once nobody waits: a window raised long after the click would take the focus from something else.
+        std::atomic<bool> dropped{false};
+    };
+    using Shared = std::shared_ptr<Request>;
+    const Shared request = std::make_shared<Request>();
+    request->token = std::move(activation_token);
+    std::future<bool> raised = request->raised.get_future();
+    queue_async_f(main_queue_object(), new Shared(request), [](void* context) {
+        const std::unique_ptr<Shared> asked(static_cast<Shared*>(context));
+        Request& run = **asked;
+        run.raised.set_value(!run.dropped.load() && ak::raise_front_window(run.token));
+    });
+    if (raised.wait_for(wait) == std::future_status::ready) return raised.get();
+    request->dropped.store(true);
+    return false;
 }
 
 }

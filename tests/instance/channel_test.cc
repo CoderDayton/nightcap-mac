@@ -188,6 +188,23 @@ TEST_F(ChannelTest, QuitCallsOnQuit) {
     EXPECT_EQ(called->load(), 1);
 }
 
+TEST_F(ChannelTest, RaiseSaysWhetherAWindowCameToTheFront) {
+    EXPECT_FALSE(request_raise(*dir_)) << "nothing is running";
+    bool has_window = true;
+    ChannelOptions options;
+    std::string token;
+    options.on_raise = [&](const std::string& given) {
+        token = given;
+        return has_window;
+    };
+    const auto channel = Channel::start(*dir_, std::move(options));
+    ASSERT_TRUE(channel) << channel.error().message;
+    EXPECT_TRUE(request_raise(*dir_, "click-1"));
+    EXPECT_EQ(token, "click-1");
+    has_window = false;
+    EXPECT_FALSE(request_raise(*dir_));
+}
+
 TEST_F(ChannelTest, RestartCallsOnRestart) {
     auto called = std::make_shared<std::atomic<int>>(0);
     ChannelOptions options;

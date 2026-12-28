@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include <chrono>
+#include <future>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
@@ -534,6 +535,14 @@ TEST_F(DarwinAppKit, LinksReachAnAppThatRegisteredForTheAppleEvent) {
     EXPECT_EQ(call("_probe_last_link_length"), static_cast<int>(warm.size()));
     call("_probe_forget_events");
     set_open_url_source(nullptr);
+}
+
+TEST_F(DarwinAppKit, AnotherThreadCanBringTheAppToTheFront) {
+    EXPECT_FALSE(bring_app_to_front(std::chrono::milliseconds(0))) << "nothing has run the main queue";
+    std::future<bool> raised =
+        std::async(std::launch::async, [] { return bring_app_to_front(std::chrono::seconds(5)); });
+    while (raised.wait_for(std::chrono::milliseconds(1)) != std::future_status::ready) call("_probe_pump");
+    EXPECT_TRUE(raised.get());
 }
 
 // Studio signs out, and takes a browser sign-in, only when it finds exactly one running Studio.
