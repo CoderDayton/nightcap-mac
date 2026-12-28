@@ -26,7 +26,7 @@ Rectangle {
     // How solid the background is, from launcher.window_opacity.
     property real fill: 1
     // The bar's colour at full opacity.
-    readonly property color solid: Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.textColor, 0.03))
+    readonly property color solid: Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.textColor, Style.chrome))
     signal picked(int index)
     signal homeRequested
     signal serversRequested
@@ -57,7 +57,7 @@ Rectangle {
         anchors.bottom: parent.bottom
         anchors.right: parent.right
         width: 1
-        color: Qt.alpha(Kirigami.Theme.textColor, 0.1)
+        color: Qt.alpha(Kirigami.Theme.textColor, Style.divider)
     }
 
     ColumnLayout {
@@ -322,10 +322,21 @@ Rectangle {
                         Layout.fillWidth: true
                         spacing: Style.unit
 
+                        // Each section starts under a line.
+                        Rectangle {
+                            visible: entry.heading !== ""
+                            Layout.fillWidth: true
+                            // The heading under it needs no room of its own; the icon strip has none to space it.
+                            Layout.topMargin: bar.compact ? Style.unit : 0
+                            Layout.bottomMargin: bar.compact ? Style.unit : 0
+                            Layout.leftMargin: bar.compact ? 0 : Style.unit * 1.5
+                            Layout.rightMargin: bar.compact ? 0 : Style.unit * 1.5
+                            implicitHeight: 1
+                            color: Qt.alpha(Kirigami.Theme.textColor, Style.divider)
+                        }
                         Words {
                             visible: !bar.compact && entry.heading !== ""
                             Layout.fillWidth: true
-                            Layout.topMargin: Style.unit * 2
                             Layout.leftMargin: Style.unit * 3
                             text: entry.heading
                             font.pixelSize: Style.textSmall
@@ -333,14 +344,6 @@ Rectangle {
                             color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
                             elide: Text.ElideRight
                             Accessible.role: Accessible.Heading
-                        }
-                        Rectangle {
-                            visible: bar.compact && entry.heading !== ""
-                            Layout.fillWidth: true
-                            Layout.topMargin: Style.unit
-                            Layout.bottomMargin: Style.unit
-                            implicitHeight: 1
-                            color: Qt.alpha(Kirigami.Theme.textColor, Style.hairline)
                         }
                         NavItem {
                             Layout.fillWidth: true

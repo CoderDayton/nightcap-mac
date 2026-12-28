@@ -19,15 +19,15 @@ Item {
         width: slice.width
         height: slice.height + (slice.first ? 0 : Style.radius) + (slice.last ? 0 : Style.radius)
         radius: Style.radius
-        color: Qt.alpha(Kirigami.Theme.textColor, Style.fill)
+        color: Qt.alpha(Kirigami.Theme.textColor, Style.raised)
         border.width: 1
-        border.color: Qt.alpha(Kirigami.Theme.textColor, Style.hairline)
+        border.color: Qt.alpha(Kirigami.Theme.textColor, Style.divider)
     }
     Rectangle {
         x: Style.card
         width: slice.width - Style.card * 2
         height: 1
         visible: slice.divided
-        color: Qt.alpha(Kirigami.Theme.textColor, Style.hairline)
+        color: Qt.alpha(Kirigami.Theme.textColor, Style.divider)
     }
 }

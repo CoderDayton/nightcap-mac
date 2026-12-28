@@ -428,6 +428,8 @@ QQC2.ApplicationWindow {
                     Layout.fillHeight: true
 
                     StackLayout {
+                        id: stack
+
                         anchors.fill: parent
                         anchors.topMargin: window.ownTitleBar && window.view !== "home" ? titleBar.height : 0
                         // Home, Servers, the settings pages, then the page that says why config.yaml can't be read.
@@ -435,7 +437,18 @@ QQC2.ApplicationWindow {
                             : window.view === "servers" ? 1
                             : window.ready ? 2 + window.page
                             : 2 + window.backend.pages.count
+                        // A new page fades in.
+                        onCurrentIndexChanged: pageFade.restart()
 
+                        NumberAnimation {
+                            id: pageFade
+
+                            target: stack
+                            property: "opacity"
+                            from: 0
+                            to: 1
+                            duration: Style.fast
+                        }
                         HomePage {
                             objectName: "home"
                             backend: window.backend
@@ -508,6 +521,7 @@ QQC2.ApplicationWindow {
             narrow: window.width < Style.px(820)
             home: window.view === "home"
             fill: window.panelFill
+            inset: sideBar.width
             bottomLeftRadius: window.cornerRadius
             bottomRightRadius: window.cornerRadius
             onOpenUpdates: window.revealCard("updates")

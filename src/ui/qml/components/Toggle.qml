@@ -69,7 +69,7 @@ T.Switch {
             radius: height / 2
             color: "transparent"
             border.width: 2
-            border.color: Kirigami.Theme.focusColor
+            border.color: Kirigami.Theme.highlightColor
             visible: control.visualFocus
         }
 

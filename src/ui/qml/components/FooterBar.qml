@@ -26,7 +26,7 @@ Item {
             anchors.left: parent.left
             anchors.right: parent.right
             height: 1
-            color: Qt.alpha(Kirigami.Theme.textColor, 0.1)
+            color: Qt.alpha(Kirigami.Theme.textColor, Style.divider)
         }
     }
 

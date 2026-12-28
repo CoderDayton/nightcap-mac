@@ -52,6 +52,7 @@ RowLayout {
         snapMode: T.Slider.SnapAlways
         value: slider.value
         live: true
+        hoverEnabled: true
         opacity: track.enabled ? 1 : Style.dim
         Accessible.name: slider.name
         Accessible.description: slider.detail
@@ -88,7 +89,7 @@ RowLayout {
             color: Kirigami.Theme.backgroundColor
             border.width: track.visualFocus ? 3 : 2
             border.color: track.visualFocus ? Kirigami.Theme.textColor : Kirigami.Theme.highlightColor
-            scale: track.pressed ? 1.12 : 1
+            scale: track.pressed ? 1.12 : track.hovered ? 1.06 : 1
 
             Behavior on scale {
                 NumberAnimation {

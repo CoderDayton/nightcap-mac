@@ -4,6 +4,11 @@ This file lists Nightcap Mac's releases.
 
 ## 0.2.8 - unreleased
 
+### Launcher
+
+- **A more finished look:** darker violet-tinted colors, consistent lines and controls across Settings, a play bar that
+  joins the sidebar, clearer headings and hover feedback, and pages that fade in.
+
 ### Settings
 
 - **Grass distance:** the grass Fast Flag now takes a number instead of only turning grass off. 0 still turns it off.

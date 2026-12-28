@@ -17,9 +17,9 @@ SettingsCard {
         Layout.bottomMargin: Style.unit * 2
         implicitHeight: box.implicitHeight + Style.unit * 6
         radius: Style.radius
-        color: Qt.alpha(Kirigami.Theme.textColor, Style.fill)
+        color: Qt.alpha(Kirigami.Theme.textColor, Style.raised)
         border.width: 1
-        border.color: Qt.alpha(Kirigami.Theme.textColor, 0.1)
+        border.color: Qt.alpha(Kirigami.Theme.textColor, Style.divider)
         Accessible.role: Accessible.Grouping
         Accessible.name: qsTr("Preview of your Discord activity")
         Accessible.description: [card.preview.title, card.preview.details, card.preview.state].join(". ")
