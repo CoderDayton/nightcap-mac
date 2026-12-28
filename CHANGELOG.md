@@ -2,6 +2,12 @@
 
 This file lists Nightcap Mac's releases.
 
+## 0.3.2 - unreleased
+
+### Fixed
+
+- **Text in Studio:** letters in a word line up now. Some, like "u" and "d", sat a pixel too low.
+
 ## 0.3.1 - 2026-12-28
 
 ### Fixed

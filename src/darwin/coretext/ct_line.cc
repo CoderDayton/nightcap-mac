@@ -6,6 +6,7 @@
 // shaping; characters the font lacks come from its fontconfig fallbacks.
 
 #include <algorithm>
+#include <cmath>
 #include <map>
 #include <mutex>
 #include <string>
@@ -14,6 +15,7 @@
 
 #include "coretext/text.h"
 #include "graphics/cg.h"
+#include "nightcap/darwin/coregraphics.h"
 #include "registry.h"
 
 namespace nightcap::darwin::text {
@@ -314,14 +316,25 @@ void line_draw(Id line, Id context) {
     for (Id run : state->runs) draw_run(*run_of(run), context, text_matrix);
 }
 
+// User-space distance up to the next whole device pixel. Qt's glyph cache passes baselines up to a pixel low, by an
+// amount that depends on the glyph's height.
+double baseline_rise(const Affine& glyph, const Affine& device) {
+    if (!host_displays() || glyph.b != 0 || device.b != 0 || device.c != 0 || device.d == 0) return 0;
+    const double y = glyph.ty * device.d + device.ty;
+    return (std::ceil(y - 1e-6) - y) / device.d;
+}
+
 void font_draw_glyphs(Id font, const std::uint16_t* glyphs, const Point* positions, std::size_t count, Id context) {
     FontParts parts{};
     if (glyphs == nullptr || positions == nullptr || !cg::is_context(context) || !font_parts(font, parts)) return;
     const Affine space = glyph_space(parts), text_matrix = cg::text_matrix(context);
+    const Affine device = cg::device_matrix(context);
     cg::PathData path;
     for (std::size_t i = 0; i < count; ++i) {
         const Affine place{1, 0, 0, 1, positions[i].x, positions[i].y};
-        append_glyph(path, *parts.face, glyphs[i], cg::concat(cg::concat(space, place), text_matrix));
+        Affine glyph = cg::concat(cg::concat(space, place), text_matrix);
+        glyph.ty += baseline_rise(glyph, device);
+        append_glyph(path, *parts.face, glyphs[i], glyph);
     }
     cg::draw_text_path(context, path, nullptr);
 }

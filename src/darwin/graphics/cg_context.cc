@@ -679,6 +679,7 @@ void synchronize(Id c) {
 
 bool is_context(Id context) { return context_of(context) != nullptr; }
 Affine text_matrix(Id context) { return get_text_matrix(context); }
+Affine device_matrix(Id context) { return get_ctm(context); }
 
 void draw_text_path(Id context, const PathData& path, const Rgba* color) {
     with(context, [&](ContextState& s) {
