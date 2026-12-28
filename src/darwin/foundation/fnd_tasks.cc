@@ -24,7 +24,7 @@
 namespace nightcap::darwin::fnd {
 namespace {
 
-Class g_task, g_predicate, g_dnc, g_archiver, g_unarchiver, g_apple_events, g_scheduler;
+Class g_task, g_predicate, g_dnc, g_archiver, g_unarchiver, g_apple_event, g_apple_events, g_scheduler;
 
 std::mutex g_relaunch_lock;
 std::string g_relaunch_executable;
@@ -431,8 +431,37 @@ Id apple_events_shared(Class cls, Sel) {
     static Id instance = make_instance(cls);
     return instance;
 }
-void apple_events_set_handler(Id, Sel, Id, Sel, std::uint32_t, std::uint32_t) {}
-void apple_events_remove_handler(Id, Sel, std::uint32_t, std::uint32_t) {}
+
+constexpr std::uint32_t kGetUrl = 0x4755524c;        // 'GURL', the class and the ID
+constexpr std::uint32_t kDirectObject = 0x2d2d2d2d;  // '----'
+struct UrlHandler {
+    Id target = nullptr;
+    Sel action = nullptr;
+} g_url_handler;
+bool g_sending_url = false;
+
+void apple_events_set_handler(Id, Sel, Id target, Sel action, std::uint32_t event_class, std::uint32_t event) {
+    if (event_class == kGetUrl && event == kGetUrl) g_url_handler = {target, action};
+}
+void apple_events_remove_handler(Id, Sel, std::uint32_t event_class, std::uint32_t event) {
+    if (event_class == kGetUrl && event == kGetUrl) g_url_handler = {};
+}
+
+// Stands for both the event and its one parameter.
+Id url_event(std::string_view url) {
+    Id self = make_instance(g_apple_event);
+    state_slot(self) = new std::string(url);
+    return keep(self);
+}
+Id apple_event_param(Id self, Sel, std::uint32_t keyword) {
+    return keyword == kDirectObject && !state<std::string>(self)->empty() ? self : nullptr;
+}
+Id apple_event_string(Id self, Sel) { return string_utf8(*state<std::string>(self)); }
+void apple_event_dealloc(Id self, Sel) {
+    delete state<std::string>(self);
+    state_slot(self) = nullptr;
+    objc::instance_dispose(self);
+}
 Id apple_events_current(Id, Sel) { return nullptr; }
 
 Id scheduler_init(Id self, Sel, Id) { return self; }
@@ -444,6 +473,17 @@ std::int64_t scheduler_qos(Id, Sel) { return 0; }
 void scheduler_set_int(Id, Sel, std::int64_t) {}
 
 }  // namespace
+
+bool takes_url_events() { return g_url_handler.target != nullptr && g_url_handler.action != nullptr; }
+
+void send_url_event(std::string_view url) {
+    if (!takes_url_events()) return;
+    g_sending_url = true;
+    objc::send<void>(g_url_handler.target, g_url_handler.action, url_event(url), url_event({}));
+    g_sending_url = false;
+}
+
+bool sending_url_event() { return g_sending_url; }
 
 void define_tasks() {
     Class root = &objc::g_nsobject_class;
@@ -503,6 +543,12 @@ void define_tasks() {
                          .method("removeEventHandlerForEventClass:andEventID:", apple_events_remove_handler)
                          .method("currentAppleEvent", apple_events_current)
                          .finish();
+    g_apple_event = Builder("NSAppleEventDescriptor", root)
+                        .ivar("_impl")
+                        .method("paramDescriptorForKeyword:", apple_event_param)
+                        .method("stringValue", apple_event_string)
+                        .method("dealloc", apple_event_dealloc)
+                        .finish();
     g_scheduler = Builder("NSBackgroundActivityScheduler", root)
                       .method("initWithIdentifier:", scheduler_init)
                       .method("scheduleWithBlock:", scheduler_schedule)

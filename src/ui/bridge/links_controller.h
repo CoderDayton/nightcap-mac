@@ -11,6 +11,8 @@
 #include <string>
 #include <vector>
 
+#include "nightcap/desktop/link_handler.h"
+
 namespace nightcap::ui {
 
 struct LinkPlaces {
@@ -39,7 +41,8 @@ class LinksController : public QObject {
     Q_PROPERTY(QString grant READ grant CONSTANT)
 
 public:
-    explicit LinksController(LinkPlaces places, QObject* parent = nullptr);
+    explicit LinksController(LinkPlaces places, QObject* parent = nullptr,
+                             desktop::LinkKind kind = desktop::LinkKind::kJoin);
 
     bool available() const { return !entry_.empty(); }
     bool handled() const { return handled_; }
@@ -59,6 +62,7 @@ signals:
 
 private:
     LinkPlaces places_;
+    desktop::LinkKind kind_;
     std::string entry_;
     bool handled_ = false;
     bool shown_ = false;

@@ -35,6 +35,10 @@ switch.
 
 Studio has its own sign-in, and it runs beside the Player.
 
+**Login via Browser** signs you in through your browser, which then hands the sign-in back to the running Studio. Keep
+Studio open until it is done: if it was closed, Nightcap opens it again and asks you to start the sign-in over. If the
+browser opens another app, turn on Settings > System > Browser sign-in on the launcher's Studio side.
+
 ## Experiences and place files
 
 The **Experiences** page lists your experiences, your groups' and your recent place files. The lists need you to be

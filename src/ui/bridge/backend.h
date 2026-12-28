@@ -150,6 +150,7 @@ class Backend : public QObject {
     Q_PROPERTY(nightcap::ui::AppIconController* appIcon READ appIcon CONSTANT)
     Q_PROPERTY(nightcap::ui::AppIconController* studioIcon READ studioIcon CONSTANT)
     Q_PROPERTY(nightcap::ui::LinksController* links READ links CONSTANT)
+    Q_PROPERTY(nightcap::ui::LinksController* studioLinks READ studio_links CONSTANT)
     Q_PROPERTY(nightcap::ui::StudioMenuController* studioMenu READ studioMenu CONSTANT)
     Q_PROPERTY(nightcap::ui::StudioMcpController* studioMcp READ studioMcp CONSTANT)
     Q_PROPERTY(nightcap::ui::LaunchOptionsController* launchOptions READ launchOptions CONSTANT)
@@ -193,6 +194,7 @@ public:
     AppIconController* appIcon() const { return app_icon_; }
     AppIconController* studioIcon() const { return studio_icon_; }
     LinksController* links() const { return links_; }
+    LinksController* studio_links() const { return studio_links_; }
     StudioMenuController* studioMenu() const { return studio_menu_; }
     StudioMcpController* studioMcp() const { return studio_mcp_; }
     LaunchOptionsController* launchOptions() const { return launch_options_; }
@@ -281,6 +283,7 @@ private:
     AppIconController* app_icon_;
     AppIconController* studio_icon_;
     LinksController* links_;
+    LinksController* studio_links_;
     StudioMenuController* studio_menu_;
     StudioMcpController* studio_mcp_;
     LaunchOptionsController* launch_options_;

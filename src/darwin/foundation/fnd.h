@@ -142,6 +142,12 @@ inline bool is_kind(Id object, Class cls) {
     return own == cls || objc::class_inherits(own, cls);
 }
 
+// Whether the app registered for the Apple event that opens a URL, as Qt does, and that event sent to it.
+bool takes_url_events();
+void send_url_event(std::string_view url);
+// True inside send_url_event.
+bool sending_url_event();
+
 // A new owned instance with its state slot zeroed.
 Id make_instance(Class cls);
 [[gnu::always_inline]] inline Id keep(Id object) {

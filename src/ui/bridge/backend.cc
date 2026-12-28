@@ -177,6 +177,7 @@ Backend::Backend(BackendOptions options, QObject* parent)
       studio_icon_(new AppIconController(options_.icon_theme_root, options_.data_root / "studio-app-icon", kStudioId,
                                          QStringLiteral("selected"), this)),
       links_(new LinksController(options_.links, this)),
+      studio_links_(new LinksController(options_.links, this, desktop::LinkKind::kStudioSignIn)),
       studio_menu_(new StudioMenuController(options_.studio_entry, options_.refresh_app_cache, this)),
       studio_mcp_(new StudioMcpController(options_.studio_mcp, this)),
       launch_options_(new LaunchOptionsController(this)),
@@ -407,6 +408,7 @@ void Backend::activate() {
     studio_->probe();
     servers_->load();
     links_->Recheck();
+    studio_links_->Recheck();
     RecheckBlur();
 }
 

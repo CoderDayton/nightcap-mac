@@ -438,7 +438,7 @@ void Channel::serve(int peer, std::vector<char>& buffer) {
 }
 
 Result<void> send_link(const InstanceDir& dir, std::string_view link, std::chrono::milliseconds timeout) {
-    if (!is_roblox_launch_link(link)) return fail("not a roblox-player: or roblox: link");
+    if (!is_roblox_launch_link(link) && !is_studio_sign_in_link(link)) return fail("not a Roblox link");
     return send_open(dir, "link", link, timeout);
 }
 

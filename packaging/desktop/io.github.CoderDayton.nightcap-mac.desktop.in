@@ -7,7 +7,7 @@ Icon=@NIGHTCAP_APP_ID@
 Exec=nightcap %u
 Terminal=false
 Categories=Game;
-MimeType=x-scheme-handler/roblox-player;x-scheme-handler/roblox;
+MimeType=x-scheme-handler/roblox-player;x-scheme-handler/roblox;x-scheme-handler/roblox-studio-auth;
 StartupWMClass=@NIGHTCAP_APP_ID@
 Actions=launcher;settings;
 

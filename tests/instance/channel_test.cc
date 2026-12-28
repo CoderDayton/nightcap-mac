@@ -82,6 +82,22 @@ TEST_F(ChannelTest, StudiosTakesPlaceFilesAndNoLinks) {
     EXPECT_EQ(channel->take_links(), (std::vector<std::string>{"/first.rbxl", "/home/u/My Place.rbxlx"}));
 }
 
+TEST_F(ChannelTest, StudioTakesItsSignInAndThePlayerDoesNot) {
+    const std::string sign_in = "roblox-studio-auth:/?code=c&state=s";
+    {
+        ChannelOptions options;
+        options.opens = opens_in_studio;
+        const auto studio = start(std::move(options));
+        ASSERT_NE(studio, nullptr);
+        EXPECT_TRUE(send_link(*dir_, sign_in));
+        EXPECT_FALSE(send_link(*dir_, "roblox://experiences/start?placeId=1"));
+        EXPECT_EQ(studio->take_links(), std::vector<std::string>{sign_in});
+    }
+    const auto player = start();
+    ASSERT_NE(player, nullptr);
+    EXPECT_FALSE(send_link(*dir_, sign_in));
+}
+
 TEST_F(ChannelTest, ThePlayersTakesNoPlaceFiles) {
     const auto channel = start();
     ASSERT_NE(channel, nullptr);

@@ -11,6 +11,7 @@
 
 namespace nightcap::desktop {
 
+// Join links only: another Studio may rely on its own sign-in links.
 // Never replaces another app's default: a link type is taken only when no
 // `lookup` file (mimeapps.list, in the spec's order) has one. True when it took any.
 Result<bool> take_roblox_links(const std::vector<std::filesystem::path>& lookup, const std::filesystem::path& user_file,
