@@ -106,6 +106,7 @@ add_library(nightcap_vulkan STATIC
   attached_window.cc
   wayland_client.cc
   wayland_subsurfaces.cc
+  window_activation.cc
   window_drag.cc
   window_looks.cc
   x11_attached_window.cc

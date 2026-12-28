@@ -24,12 +24,16 @@ public:
 
     const std::filesystem::path& path() const { return path_; }
     std::filesystem::path lock_path() const { return path_ / "instance.lock"; }
-    std::filesystem::path channel_path() const { return path_ / "channel.sock"; }
+    // Where the sockets go: this folder, or a short one in the runtime folder when a socket's path would not fit here.
+    const std::filesystem::path& sockets() const { return sockets_; }
+    std::filesystem::path channel_path() const { return sockets_ / "channel.sock"; }
 
 private:
-    explicit InstanceDir(std::filesystem::path path) : path_(std::move(path)) {}
+    InstanceDir(std::filesystem::path path, std::filesystem::path sockets)
+        : path_(std::move(path)), sockets_(std::move(sockets)) {}
 
     std::filesystem::path path_;
+    std::filesystem::path sockets_;
 };
 
 }

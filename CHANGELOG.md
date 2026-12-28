@@ -18,6 +18,10 @@ This file lists Nightcap Mac's releases.
   Desktops without one get Nightcap's.
 - **Studio's size:** `QT_SCALE_FACTOR` and `QT_SCREEN_SCALE_FACTORS` no longer make Studio bigger than your other apps.
 - **Signing out of Studio:** it no longer gets stuck on "Closing down all open places..." or crashes afterwards.
+- **Studio in the Flatpak:** it now opens with a long user name. With about 16 letters or more, nothing happened.
+- **Studio not opening:** when it can't start, or isn't installed yet, you now get a message instead of nothing.
+- **Opening Studio twice:** the app icon now brings the open Studio to the front.
+- **The Player's preferences:** 0.3.0 began saving them in `~/Library/Preferences`. It no longer does.
 
 ## 0.3.0 - 2026-12-28
 

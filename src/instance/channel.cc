@@ -33,6 +33,7 @@ constexpr std::size_t kMaximumPendingLinks = 64;
 constexpr std::size_t kLongestVerb = 9;
 constexpr std::size_t kRequestBufferBytes = kChannelRequestPrefix.size() + kLongestVerb + kMaximumLaunchLinkBytes;
 constexpr std::size_t kReplyHeaderBytes = kChannelReplyMagic.size() + 1;
+constexpr std::size_t kLongestActivationToken = 512;
 constexpr auto kPeerTimeout = std::chrono::seconds(2);
 constexpr auto kAcceptBackoff = 50;
 constexpr auto kConnectRetry = std::chrono::milliseconds(20);
@@ -186,12 +187,13 @@ std::unexpected<Error> not_running(const fs::path& path) {
     return fail("not running: no Nightcap is listening at " + path.string());
 }
 
-Result<Reply> ask_once(const InstanceDir& dir, std::string_view verb, std::chrono::milliseconds timeout) {
+Result<Reply> ask_once(const InstanceDir& dir, std::string_view verb, std::chrono::milliseconds timeout,
+                       std::string_view payload = {}) {
     const fs::path path = dir.channel_path();
     const auto deadline = Clock::now() + timeout;
     NIGHTCAP_TRY(connection, connect_channel(path, deadline));
     if (!connection) return not_running(path);
-    return exchange(connection->get(), path, verb, {}, deadline);
+    return exchange(connection->get(), path, verb, payload, deadline);
 }
 
 Result<void> send_open(const InstanceDir& dir, std::string_view what, std::string_view payload,
@@ -423,6 +425,10 @@ void Channel::serve(int peer, std::vector<char>& buffer) {
         if (options_.on_quit) options_.on_quit();
         return;
     }
+    if (verb == "raise" && payload.size() <= kLongestActivationToken && options_.on_raise) {
+        reply(peer, options_.on_raise(std::string(payload)) ? ChannelStatus::kAccepted : ChannelStatus::kFailed);
+        return;
+    }
     if (verb == "restart" && payload.empty() && options_.on_restart) {
         const Result<void> restarting = options_.on_restart();
         if (restarting) {
@@ -456,6 +462,15 @@ Result<RunningDescription> describe(const InstanceDir& dir, std::chrono::millise
 Result<void> request_quit(const InstanceDir& dir, std::chrono::milliseconds timeout) {
     NIGHTCAP_TRY(answer, ask_once(dir, "quit", timeout));
     if (answer.status != ChannelStatus::kAccepted) return status_error(answer, "quit request");
+    return {};
+}
+
+Result<void> request_raise(const InstanceDir& dir, std::string_view activation_token,
+                           std::chrono::milliseconds timeout) {
+    // The desktop still raises or flags the window without it.
+    if (activation_token.size() > kLongestActivationToken) activation_token = {};
+    NIGHTCAP_TRY(answer, ask_once(dir, "raise", timeout, activation_token));
+    if (answer.status != ChannelStatus::kAccepted) return status_error(answer, "raise request");
     return {};
 }
 

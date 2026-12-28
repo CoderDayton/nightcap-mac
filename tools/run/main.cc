@@ -1080,23 +1080,32 @@ bool any_screen_can_do_vrr() {
            nightcap::perf::VrrScreenState::kIncapable;
 }
 
+// Studio is opened from the app menu or a file manager, where nobody reads stderr.
+void show_studio_failure(const nightcap::runtime::Environment& environment, bool headless, const std::string& message) {
+    if (!headless) (void)nightcap::desktop::ShowFailureDialog(environment, "Studio could not start.\n\n" + message);
+}
+
 // Config, instance lock, network setup and session log, in that order, so a
 // second launch hands its link over without touching files the running one
 // uses, and leaves no log behind. Returns nothing when the launch must stop.
-// `link` is the place file or sign-in link to open when `studio` is set.
+// `link` is the place file or sign-in link to open when `studio` is set; `opens_experience` when the arguments name one.
 std::optional<Session> start_session(const nightcap::runtime::Environment& environment,
                                      const nightcap::runtime::Paths& paths, bool* headless, const std::string& link,
-                                     bool* forwarded, bool studio) {
+                                     bool* forwarded, bool studio, bool opens_experience) {
+    const auto say = [&](const std::string& message) {
+        std::fprintf(stderr, "nightcap: %s\n", message.c_str());
+        if (studio) show_studio_failure(environment, *headless, message);
+    };
     const nightcap::config::BootstrapResult bootstrapped =
         nightcap::config::EnsureConfigFile(paths.config_file(), paths.config_file_0x());
     if (!bootstrapped) {
-        std::fprintf(stderr, "nightcap: %s: %s\n", paths.config_file().c_str(), bootstrapped.error.c_str());
+        say(paths.config_file().string() + ": " + bootstrapped.error);
         return std::nullopt;
     }
     nightcap::session::LaunchConfig launch = nightcap::session::LoadAtLaunch(environment, paths.config_file());
     const nightcap::config::LoadResult& config = launch.loaded;
     if (!config) {
-        std::fprintf(stderr, "nightcap: %s: %s\n", paths.config_file().c_str(), config.error.c_str());
+        say(paths.config_file().string() + ": " + config.error);
         return std::nullopt;
     }
     nightcap::config::Settings settings = config.settings;
@@ -1117,14 +1126,39 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
                      : studio ? nightcap::instance::InstanceDir::at(paths.state_root() / "studio")
                               : instance_dir_for(paths);
     if (!dir) {
-        std::fprintf(stderr, "nightcap: %s\n", dir.error().message.c_str());
+        say(dir.error().message);
         return std::nullopt;
     }
     const bool hands_item = studio && !canary && !link.empty();
     // A cache clear holds Studio's lock for as long as it runs.
     constexpr std::chrono::seconds kCacheClear{5};
-    auto lock = nightcap::instance::InstanceLock::acquire_within(
-        dir->lock_path(), studio && !canary && !hands_item ? kCacheClear : std::chrono::seconds(0));
+    auto lock = nightcap::instance::InstanceLock::acquire_within(dir->lock_path(), std::chrono::seconds(0));
+    if (lock && !lock->owned() && opens_experience) {
+        lock = nightcap::instance::InstanceLock::acquire_within(dir->lock_path(), std::chrono::seconds(1));
+        if (lock && !lock->owned() && nightcap::instance::describe(*dir)) {
+            say("Studio is already open. Close it, then open the experience again.");
+            return std::nullopt;
+        }
+        if (lock && !lock->owned())
+            lock = nightcap::instance::InstanceLock::acquire_within(dir->lock_path(), kCacheClear);
+    } else if (lock && !lock->owned() && studio && !canary && !hands_item) {
+        // Until it's open: Studio may still be starting, or closing for a restart that this launch is.
+        const std::string click = environment.GetOr("XDG_ACTIVATION_TOKEN", "");
+        const auto until = std::chrono::steady_clock::now() + kCacheClear;
+        while (lock && !lock->owned() && std::chrono::steady_clock::now() < until) {
+            if (nightcap::instance::request_raise(*dir, click)) {
+                std::fputs("nightcap: Studio is already open; brought its window to the front\n", stderr);
+                *forwarded = true;
+                return std::nullopt;
+            }
+            lock = nightcap::instance::InstanceLock::acquire_within(dir->lock_path(), std::chrono::milliseconds(250));
+        }
+        if (lock && !lock->owned() && nightcap::instance::describe(*dir)) {
+            std::fputs("nightcap: Studio is already open, but busy\n", stderr);
+            *forwarded = true;
+            return std::nullopt;
+        }
+    }
     if (lock && !lock->owned() && hands_item) {
         const bool sign_in = nightcap::instance::is_studio_sign_in_link(link);
         if ((sign_in ? nightcap::instance::send_link : nightcap::instance::send_place)(*dir, link, kCacheClear)) {
@@ -1135,7 +1169,7 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
         lock = nightcap::instance::InstanceLock::acquire_within(dir->lock_path(), kCacheClear);
     }
     if (!lock) {
-        std::fprintf(stderr, "nightcap: %s\n", lock.error().message.c_str());
+        say(lock.error().message);
         return std::nullopt;
     }
     if (!lock->owned() && !link.empty() && !canary && !studio) {
@@ -1150,7 +1184,7 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
         return std::nullopt;
     }
     if (!lock->owned()) {
-        std::fputs("nightcap: Nightcap is already running\n", stderr);
+        say(studio ? "Another Studio is still open, or its cache is being cleared." : "Nightcap is already running");
         return std::nullopt;
     }
 
@@ -1190,7 +1224,13 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
         nightcap::instance::ChannelOptions channel_options;
         channel_options.on_quit = quit_app;
         channel_options.on_restart = restart_self;
-        if (studio) channel_options.opens = nightcap::instance::opens_in_studio;
+        if (studio) {
+            channel_options.opens = nightcap::instance::opens_in_studio;
+            // A restart's new Studio waits for this one to close.
+            channel_options.on_raise = [](const std::string& token) {
+                return !g_restarting.load() && nightcap::darwin::bring_app_to_front(std::chrono::seconds(1), token);
+            };
+        }
         auto started = nightcap::instance::Channel::start(*dir, std::move(channel_options),
                                                           opens_link ? std::optional<std::string>(link) : std::nullopt);
         if (started) {
@@ -1883,6 +1923,10 @@ int main(int argc, char** argv, char** envp) {
         const std::filesystem::path home = nightcap::runtime::StudioHome(paths);
         if (const nightcap::Result<void> made = nightcap::runtime::Paths::EnsureDirectory(home); !made) {
             std::fprintf(stderr, "nightcap: %s\n", made.error().message.c_str());
+            if (studio && !command.child) {
+                show_studio_failure(environment, command.window_mode == nightcap::runtime::WindowMode::kHeadless,
+                                    made.error().message);
+            }
             return 1;
         }
         nightcap::darwin::set_home_directory(home);
@@ -1960,7 +2004,7 @@ int main(int argc, char** argv, char** envp) {
         report_launch_policy(launch_policy);
     } else {
         bool forwarded = false;
-        session = start_session(environment, paths, &headless, link, &forwarded, studio);
+        session = start_session(environment, paths, &headless, link, &forwarded, studio, command.place_id > 0);
         if (!session) return forwarded ? 0 : 1;
         // While this process has one thread, and after the session log takes stderr.
         nightcap::darwin::prepare_metal_drivers();
@@ -1975,7 +2019,15 @@ int main(int argc, char** argv, char** envp) {
 #ifdef NIGHTCAP_HAS_UPDATER
     if (installed) {
         executable = studio ? installed_studio(paths) : installed_client(environment, paths, update_here);
-        if (executable.empty()) return 1;
+        if (executable.empty()) {
+            if (studio) {
+                // The message waits for its reader, and Studio has to be free to start once it's installed.
+                session.reset();
+                show_studio_failure(environment, headless,
+                                    "Roblox Studio isn't installed. Open Nightcap, switch to Studio and install it.");
+            }
+            return 1;
+        }
         // The client calls into frameworks Nightcap has not finished.
         options.unbound_calls_return_zero = true;
         if (!options.system_root) options.system_root = installed_system_root();
@@ -1991,7 +2043,7 @@ int main(int argc, char** argv, char** envp) {
     }
     nightcap::darwin::set_spawn_runner(std::move(runner));
     if (const auto dir = nightcap::instance::InstanceDir::from_environment()) {
-        nightcap::darwin::set_mach_session(dir->path(), child);
+        nightcap::darwin::set_mach_session(dir->sockets(), child);
     }
 
     use_roblox_temporary_directory(paths, studio, child);
