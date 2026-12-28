@@ -21,6 +21,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_library(nightcap_webview_host STATIC
     host.cc
     channel.cc
+    privileges.cc
     panel/display.cc
     panel/keymap.cc
     panel/requests.cc
