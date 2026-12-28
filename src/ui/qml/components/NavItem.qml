@@ -103,7 +103,8 @@ T.Button {
             width: 3
             height: parent.height * 0.45
             radius: width / 2
-            color: Kirigami.Theme.highlightColor
+            // Lighter than the fill it sits on, so it shows.
+            color: Qt.lighter(Kirigami.Theme.highlightColor, 1.3)
             opacity: item.current ? 1 : 0
             scale: item.current ? 1 : 0.2
 

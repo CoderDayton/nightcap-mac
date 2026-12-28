@@ -511,6 +511,8 @@ QQC2.ApplicationWindow {
                     Layout.fillHeight: true
 
                     StackLayout {
+                        id: stack
+
                         anchors.fill: parent
                         anchors.topMargin: window.view === "home" ? 0
                             : (window.ownTitleBar ? titleBar.height : 0) + (updateBanner.status !== "" ? updateBanner.height : 0)
@@ -522,6 +524,18 @@ QQC2.ApplicationWindow {
                             : window.view === "aitools" ? 3
                             : window.ready ? 4 + window.page
                             : 4 + window.backend.pages.count
+                        // A new page fades in.
+                        onCurrentIndexChanged: pageFade.restart()
+
+                        NumberAnimation {
+                            id: pageFade
+
+                            target: stack
+                            property: "opacity"
+                            from: 0
+                            to: 1
+                            duration: Style.fast
+                        }
 
                         HomePage {
                             objectName: "home"

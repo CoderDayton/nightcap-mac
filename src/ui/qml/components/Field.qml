@@ -29,6 +29,7 @@ T.TextField {
         field.text = field.value
     }
 
+    hoverEnabled: true
     implicitWidth: Style.px(220)
     implicitHeight: Style.control
     leftPadding: Style.unit * 2.5
@@ -42,7 +43,7 @@ T.TextField {
     selectionColor: Kirigami.Theme.highlightColor
     selectedTextColor: Kirigami.Theme.highlightedTextColor
     // A disabled field fades as a whole; its placeholder keeps its strength so it stays readable.
-    placeholderTextColor: Qt.alpha(Kirigami.Theme.textColor, field.enabled ? 0.45 : 0.45 / Style.dim)
+    placeholderTextColor: Qt.alpha(Kirigami.Theme.textColor, field.enabled ? 0.5 : 0.5 / Style.dim)
     selectByMouse: true
     opacity: field.enabled ? 1 : Style.dim
     Accessible.name: field.name
@@ -88,6 +89,13 @@ T.TextField {
         color: Qt.alpha(Kirigami.Theme.textColor, field.activeFocus ? 0.02 : Style.fill)
         border.width: field.activeFocus ? 2 : 1
         border.color: field.invalid ? Kirigami.Theme.negativeTextColor
-            : field.activeFocus ? Kirigami.Theme.highlightColor : Qt.alpha(Kirigami.Theme.textColor, Style.hairline)
+            : field.activeFocus ? Kirigami.Theme.highlightColor
+            : Qt.alpha(Kirigami.Theme.textColor, field.hovered ? 0.26 : Style.hairline)
+
+        Behavior on border.color {
+            ColorAnimation {
+                duration: Style.fast
+            }
+        }
     }
 }

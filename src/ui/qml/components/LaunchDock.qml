@@ -163,7 +163,8 @@ Rectangle {
     }
 
     implicitHeight: Style.px(68)
-    color: Qt.alpha(Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.textColor, 0.045)), dock.fill)
+    color: Qt.alpha(Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.textColor, Style.dockChrome)),
+        dock.fill)
     Accessible.role: Accessible.ToolBar
     Accessible.name: qsTr("Play")
 
@@ -207,7 +208,7 @@ Rectangle {
     Rectangle {
         width: parent.width
         height: 1
-        color: Qt.alpha(Kirigami.Theme.textColor, 0.1)
+        color: Qt.alpha(Kirigami.Theme.textColor, Style.divider)
     }
 
     RowLayout {
@@ -388,7 +389,7 @@ Rectangle {
             visible: dock.skip !== null
             implicitWidth: 1
             implicitHeight: Style.px(30)
-            color: Qt.alpha(Kirigami.Theme.textColor, 0.12)
+            color: Qt.alpha(Kirigami.Theme.textColor, Style.hairline)
         }
         DockButton {
             objectName: "play"

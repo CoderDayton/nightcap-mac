@@ -97,23 +97,24 @@ T.Button {
             // Play: lit from above, brighter on hover and darker while pressed. The rest: a quiet surface.
             gradient: button.raised ? lit : null
             color: !button.live ? Qt.alpha(Kirigami.Theme.textColor, Style.hover)
-                : Qt.alpha(Kirigami.Theme.textColor, button.down ? 0.14 : button.hovered ? 0.1 : 0.05)
+                : Qt.alpha(Kirigami.Theme.textColor,
+                           button.down ? Style.facePressed : button.hovered ? Style.faceHover : Style.face)
             border.width: button.visualFocus ? 2 : button.raised ? 0 : 1
             border.color: button.visualFocus && button.primary ? Kirigami.Theme.highlightedTextColor
                 : button.visualFocus || (button.live && button.hovered) ? button.accent
-                : Qt.alpha(Kirigami.Theme.textColor, button.live ? 0.2 : Style.hairline)
+                : Qt.alpha(Kirigami.Theme.textColor, Style.hairline)
 
             Gradient {
                 id: lit
 
                 GradientStop {
                     position: 0
-                    color: Qt.alpha(button.down ? button.accent : Qt.lighter(button.accent, button.hovered ? 1.32 : 1.2), 0.95)
+                    color: Qt.alpha(button.down ? Qt.darker(button.accent, 1.15)
+                        : Qt.lighter(button.accent, button.hovered ? 1.14 : 1), 0.95)
                 }
                 GradientStop {
                     position: 1
-                    color: Qt.alpha(button.down ? Qt.darker(button.accent, 1.12)
-                        : Qt.lighter(button.accent, button.hovered ? 1.08 : 1), 0.95)
+                    color: Qt.alpha(Qt.darker(button.accent, button.down ? 1.22 : button.hovered ? 1 : 1.15), 0.95)
                 }
             }
 

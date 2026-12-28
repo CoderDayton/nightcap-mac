@@ -457,7 +457,7 @@ SettingsCard {
                     anchors.verticalCenter: parent.verticalCenter
                     width: 1
                     height: Style.px(16)
-                    color: Qt.alpha(Kirigami.Theme.textColor, Style.hairline)
+                    color: Qt.alpha(Kirigami.Theme.textColor, Style.divider)
                 }
                 Repeater {
                     model: card.themes.accents

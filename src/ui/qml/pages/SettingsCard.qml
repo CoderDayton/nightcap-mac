@@ -60,6 +60,7 @@ Card {
 
         Layout.fillWidth: true
         spacing: 0
+        onImplicitHeightChanged: rowArea.queue()
     }
     // The rows, one under another; in a split card, two columns opened at the subheading nearest the middle, or
     // halfway down a card without one. Placed by row count, so the split never moves as heights settle.
@@ -100,6 +101,7 @@ Card {
                 const row = rows[index]
                 const side = opener > 0 && index >= opener ? 1 : 0
                 row.opensColumn = index === opener
+                row.under = lead.implicitHeight > 0 && (index === 0 || index === opener)
                 row.x = side * (half + rowArea.gap)
                 row.y = tops[side]
                 row.width = opener > 0 ? half : rowArea.width
@@ -107,6 +109,9 @@ Card {
             }
             rowArea.laidSplit = opener > 0
             rowArea.laidHeight = Math.max(tops[0], tops[1])
+            const below = [...trail.children].find(child => child instanceof SettingRow) as SettingRow
+            if (below)
+                below.under = rows.length > 0 || lead.implicitHeight > 0
         }
 
         Layout.fillWidth: true
@@ -120,7 +125,7 @@ Card {
             y: Style.unit * 2
             width: 1
             height: Math.max(0, rowArea.laidHeight - Style.unit * 4)
-            color: Qt.alpha(Kirigami.Theme.textColor, Style.hairline * 0.6)
+            color: Qt.alpha(Kirigami.Theme.textColor, Style.divider)
         }
         Repeater {
             id: repeater

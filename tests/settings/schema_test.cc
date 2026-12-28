@@ -181,12 +181,12 @@ TEST(SchemaTest, GlassWorksWithOrWithoutAPictureAndLeavesDimAlone) {
     EXPECT_TRUE(IsActive(dim, with("picture", true)));
 }
 
-TEST(SchemaTest, PresentModeSitsUnderVsyncAndTakesItOverUnlessAuto) {
-    const Placement present = FindPlacement("graphics.present_mode");
-    ASSERT_NE(present.row, nullptr);
-    EXPECT_EQ(present.group->id, "frame_rate");
-    ASSERT_NE(present.row, &present.group->rows.front());
-    EXPECT_EQ((present.row - 1)->keys.front(), "graphics.vsync");
+TEST(SchemaTest, VsyncSitsUnderThePresentModeThatTakesItOverUnlessAuto) {
+    const Placement placed = FindPlacement("graphics.vsync");
+    ASSERT_NE(placed.row, nullptr);
+    EXPECT_EQ(placed.group->id, "frame_rate");
+    ASSERT_NE(placed.row, &placed.group->rows.front());
+    EXPECT_EQ((placed.row - 1)->keys.front(), "graphics.present_mode");
     const Setting& vsync = *FindSetting("graphics.vsync");
     const auto with = [](std::optional<std::string> mode) {
         return [mode](std::string_view key) { return key == "graphics.present_mode" && mode ? Value(*mode) : Value(); };

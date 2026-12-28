@@ -31,8 +31,20 @@ QtObject {
     readonly property int fast: Kirigami.Units.shortDuration > 0 ? 120 : 0
     readonly property int normal: Kirigami.Units.longDuration > 0 ? 200 : 0
     readonly property int statusSeconds: 6
+    // Text color laid over what's behind, by what it's for. A control's border is the strongest line; dividers and
+    // card edges stay quieter.
     readonly property real hairline: 0.16
+    readonly property real divider: 0.09
     readonly property real fill: 0.05
+    // Cards and list rows, a step above the page.
+    readonly property real raised: 0.05
+    // The sidebar and dock, each a touch off the page's shade.
+    readonly property real chrome: 0.03
+    readonly property real dockChrome: 0.045
+    // Buttons and dropdowns at rest, under the pointer and pressed.
+    readonly property real face: 0.08
+    readonly property real faceHover: 0.13
+    readonly property real facePressed: 0.05
     // Set while a background picture lies under the window: cards then carry the window color themselves at `surface`
     // opacity, whatever the window's own, so the picture shows only faintly behind their text.
     property bool overPicture: false
@@ -41,7 +53,7 @@ QtObject {
     property int opacityFloor: 50
     readonly property real hover: 0.09
     readonly property real tint: 0.16
-    readonly property real muted: 0.68
+    readonly property real muted: 0.72
     readonly property real dim: 0.6
     // The accent for text and icons: its lightness moves away from the
     // background, hue kept, until it reaches 7:1 contrast, so a dark accent on

@@ -39,9 +39,10 @@ constexpr Check kShowsBackground[] = {
     {"launcher.background", Test::kEqual, "picture"}, {"launcher.background", Test::kEqual, "scene"}};
 constexpr Check kShowsScene[] = {{"launcher.background", Test::kEqual, "scene"}};
 constexpr Choice kBackgrounds[] = {{"none", "None"}, {"picture", "Picture"}, {"scene", "Scene"}};
-constexpr Choice kScenes[] = {
-    {"moonrise", "Moonrise"},  {"abyss", "Abyss"},         {"hanami", "Hanami"}, {"suminagashi", "Suminagashi"},
-    {"rain", "Rain on glass"}, {"fireflies", "Fireflies"}, {"aurora", "Aurora"}};
+constexpr Choice kScenes[] = {{"moonrise", "Moonrise"},       {"abyss", "Abyss"},         {"hanami", "Hanami"},
+                              {"suminagashi", "Suminagashi"}, {"rain", "Rain on glass"},  {"fireflies", "Fireflies"},
+                              {"aurora", "Aurora"},           {"starlight", "Starlight"}, {"skyline", "Night city"},
+                              {"lanterns", "Lanterns"}};
 constexpr Choice kLauncherRenderers[] = {{"auto", "Automatic"}, {"gpu", "GPU"}, {"cpu", "CPU"}};
 constexpr Choice kBackgroundFits[] = {{"fill", "Fill"}, {"fit", "Fit"}};
 constexpr Choice kAntiAliasings[] = {{"", "Off"}, {"smaa", "SMAA"}, {"taa", "TAA"}};
