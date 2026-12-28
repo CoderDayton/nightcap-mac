@@ -191,7 +191,7 @@ SettingsCard {
                         anchors.right: parent.right
                         anchors.top: parent.top
                         height: 1
-                        color: Qt.alpha(Kirigami.Theme.textColor, Style.hairline * 0.6)
+                        color: Qt.alpha(Kirigami.Theme.textColor, Style.divider)
                     }
                     RowLayout {
                         anchors.fill: parent

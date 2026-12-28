@@ -78,11 +78,11 @@ T.Button {
             ? [Kirigami.Theme.highlightColor, Qt.lighter(Kirigami.Theme.highlightColor, 1.12),
                Qt.darker(Kirigami.Theme.highlightColor, 1.14)][control.stage]
             : !control.enabled ? Qt.alpha(Kirigami.Theme.textColor, control.quiet ? 0 : 0.04)
-            : Qt.alpha(control.tone, [control.quiet ? 0 : 0.1, 0.16, 0.06][control.stage])
+            : Qt.alpha(control.tone, [control.quiet ? 0 : Style.face, Style.faceHover, Style.facePressed][control.stage])
         border.width: control.visualFocus ? 2 : control.primary && control.enabled || control.quiet ? 0 : 1
         border.color: control.visualFocus ? Kirigami.Theme.highlightColor
             : Qt.alpha(control.tone, !control.enabled ? 0.08 : control.danger ? [0.35, 0.5, 0.35][control.stage]
-                       : [0.2, 0.3, 0.16][control.stage])
+                       : [Style.hairline, 0.26, 0.12][control.stage])
 
         Behavior on color {
             ColorAnimation {

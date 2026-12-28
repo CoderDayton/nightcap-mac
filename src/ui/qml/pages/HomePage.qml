@@ -33,7 +33,7 @@ Flickable {
 
         x: (home.width - width) / 2
         y: home.topInset + (home.contentHeight - home.topInset - column.implicitHeight) / 2
-        width: Math.min(home.width - Style.unit * 12, Style.px(520))
+        width: Math.min(home.width - Style.unit * 12, Style.px(600))
         spacing: Style.unit * 2
 
         Image {
@@ -48,7 +48,7 @@ Flickable {
         }
         Text {
             Layout.alignment: Qt.AlignHCenter
-            Layout.topMargin: Style.unit * 2
+            Layout.topMargin: Style.unit * 3
             text: "Nightcap"
             font.pixelSize: Style.px(30)
             font.weight: Font.Bold
@@ -112,20 +112,21 @@ Flickable {
         RowLayout {
             visible: !home.firstRun && home.servers.count > 0
             Layout.fillWidth: true
-            Layout.topMargin: Style.unit * (home.roomy ? 8 : 4)
+            Layout.topMargin: Style.unit * (home.roomy ? 10 : 4)
+            Layout.bottomMargin: Style.unit
 
             Words {
                 Layout.fillWidth: true
                 text: qsTr("Jump back in")
-                font.pixelSize: Style.textSmall
+                font.pixelSize: Style.textTitle
                 font.weight: Font.DemiBold
-                color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
                 Accessible.role: Accessible.Heading
             }
             LinkButton {
                 objectName: "allServers"
                 visible: home.backend.servers.list.count > home.servers.count
-                text: qsTr("All servers")
+                text: qsTr("All servers →")
+                font.pixelSize: Style.textBody
                 onClicked: home.allServersRequested()
             }
         }

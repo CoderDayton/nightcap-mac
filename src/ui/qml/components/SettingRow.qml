@@ -20,6 +20,8 @@ Item {
     // A subsection title shown above this row; `first` drops the divider at the top of a card.
     property string heading: ""
     property bool first: false
+    // Set on the top row of a column that has other rows above it in the card.
+    property bool under: false
     default property alias content: slot.data
     readonly property bool active: row.item === null || row.item.active
     // On/off rows flip from their label too, as a checkbox's label does.
@@ -60,6 +62,14 @@ Item {
         id: hover
     }
 
+    Rectangle {
+        // Between a row and what's above it; a heading brings its own line.
+        visible: row.heading === "" && (row.y > 0 || row.under)
+        width: parent.width
+        height: 1
+        color: Qt.alpha(Kirigami.Theme.textColor, Style.divider)
+    }
+
     ColumnLayout {
         id: column
 
@@ -79,7 +89,7 @@ Item {
                 Layout.fillWidth: true
                 Layout.topMargin: Style.unit * 3
                 implicitHeight: 1
-                color: Qt.alpha(Kirigami.Theme.textColor, Style.hairline * 0.6)
+                color: Qt.alpha(Kirigami.Theme.textColor, Style.divider)
             }
             Words {
                 Layout.fillWidth: true
@@ -89,7 +99,6 @@ Item {
                 font.pixelSize: Style.textSmall
                 font.weight: Font.DemiBold
                 color: Style.accentInk
-                opacity: 0.85
                 elide: Text.ElideRight
                 Accessible.role: Accessible.Heading
             }

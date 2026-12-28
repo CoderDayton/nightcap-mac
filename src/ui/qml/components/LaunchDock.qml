@@ -104,19 +104,21 @@ Rectangle {
     }
 
     implicitHeight: Style.px(68)
-    color: Qt.alpha(Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.textColor, 0.045)), dock.fill)
+    color: Qt.alpha(Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.textColor, Style.dockChrome)),
+        dock.fill)
     Accessible.role: Accessible.ToolBar
     Accessible.name: qsTr("Play")
 
     Rectangle {
         width: parent.width
         height: 1
-        color: Qt.alpha(Kirigami.Theme.textColor, 0.1)
+        color: Qt.alpha(Kirigami.Theme.textColor, Style.divider)
     }
 
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: Style.unit * 5
+        // The status dot sits under the sidebar's icons.
+        anchors.leftMargin: Style.unit * 6.5
         anchors.rightMargin: Style.unit * 4
         spacing: Style.unit * 4
 
@@ -308,7 +310,7 @@ Rectangle {
         Rectangle {
             implicitWidth: 1
             implicitHeight: Style.px(30)
-            color: Qt.alpha(Kirigami.Theme.textColor, 0.12)
+            color: Qt.alpha(Kirigami.Theme.textColor, Style.hairline)
         }
         DockButton {
             objectName: "play"

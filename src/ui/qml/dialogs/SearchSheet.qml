@@ -74,7 +74,7 @@ Sheet {
     Rectangle {
         Layout.fillWidth: true
         implicitHeight: 1
-        color: Qt.alpha(Kirigami.Theme.textColor, Style.hairline)
+        color: Qt.alpha(Kirigami.Theme.textColor, Style.divider)
     }
     ListView {
         id: list
@@ -135,7 +135,7 @@ Sheet {
     Rectangle {
         Layout.fillWidth: true
         implicitHeight: 1
-        color: Qt.alpha(Kirigami.Theme.textColor, Style.hairline)
+        color: Qt.alpha(Kirigami.Theme.textColor, Style.divider)
     }
     RowLayout {
         Layout.fillWidth: true

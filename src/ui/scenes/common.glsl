@@ -1,8 +1,8 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// What every animated background shares. Each scene's .frag includes this and defines `scene`. Drawn at half the
-// window's resolution; `area` and `radius` are in the item's own pixels, `time` in seconds.
+// What every animated background shares. Each scene's .frag includes this and defines `scene`. Scene.qml draws most
+// at half the window's resolution; `area` and `radius` are in the item's own pixels, `time` in seconds.
 
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;

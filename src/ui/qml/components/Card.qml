@@ -20,14 +20,14 @@ Rectangle {
     readonly property string blocked: card.switchItem?.conflict ?? ""
     readonly property alias body: body
     // The window color as a card carries it over a picture.
-    readonly property color tone: Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.textColor, Style.fill))
+    readonly property color tone: Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.textColor, Style.raised))
 
     Layout.fillWidth: true
     implicitHeight: column.implicitHeight
     radius: Style.radius
-    color: Style.overPicture ? Qt.alpha(card.tone, Style.surface) : Qt.alpha(Kirigami.Theme.textColor, Style.fill)
+    color: Style.overPicture ? Qt.alpha(card.tone, Style.surface) : Qt.alpha(Kirigami.Theme.textColor, Style.raised)
     border.width: 1
-    border.color: Qt.alpha(Kirigami.Theme.textColor, Style.hairline)
+    border.color: Qt.alpha(Kirigami.Theme.textColor, Style.divider)
     Accessible.role: Accessible.Grouping
     Accessible.name: card.title
     Accessible.description: card.subtitle
@@ -54,7 +54,7 @@ Rectangle {
                 Words {
                     Layout.fillWidth: true
                     text: card.title
-                    font.pixelSize: Style.textHeading
+                    font.pixelSize: Style.textSheet
                     font.weight: Font.DemiBold
                     elide: Text.ElideRight
                 }
@@ -112,7 +112,7 @@ Rectangle {
             Layout.rightMargin: Style.card
             visible: body.visibleChildren.length > 0
             implicitHeight: 1
-            color: Qt.alpha(Kirigami.Theme.textColor, Style.hairline)
+            color: Qt.alpha(Kirigami.Theme.textColor, Style.divider)
         }
 
         ColumnLayout {
@@ -122,7 +122,7 @@ Rectangle {
             Layout.leftMargin: Style.card
             Layout.rightMargin: Style.card
             Layout.topMargin: visibleChildren.length > 0 ? Style.unit * 2 : 0
-            Layout.bottomMargin: visibleChildren.length > 0 ? Style.unit * 3 : 0
+            Layout.bottomMargin: visibleChildren.length > 0 ? Style.unit * 2 : 0
             spacing: 0
             enabled: card.on
         }

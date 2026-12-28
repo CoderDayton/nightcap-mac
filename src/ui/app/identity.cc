@@ -212,8 +212,8 @@ QPalette BreezePalette(bool dark) {
 }
 
 QPalette NightcapPalette() {
-    // Nightcap 0.x's dark greys.
-    const QColor window(0x1f, 0x1f, 0x23);
+    // Nightcap 0.x's dark greys, the page a step darker.
+    const QColor window(0x1a, 0x1a, 0x1e);
     const QColor text(0xe6, 0xe6, 0xea);
     QPalette palette = BreezePalette(true);
     palette.setColor(QPalette::Window, window);

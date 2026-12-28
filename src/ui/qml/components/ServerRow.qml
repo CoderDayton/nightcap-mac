@@ -34,15 +34,32 @@ Rectangle {
     signal removed
 
     implicitHeight: content.implicitHeight + Style.unit * 5
-    radius: Style.radius + 2
-    // Over a picture it carries the window color, as cards do, so the picture stays faint behind it.
+    radius: Style.radius
+    // Lifts a little under the pointer. Over a picture it carries the window color, as cards do, so the picture stays
+    // faint behind it.
+    readonly property real lift: pointer.hovered ? Style.raised + 0.025 : Style.raised
     color: Style.overPicture
-        ? Qt.alpha(Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.textColor, 0.04)), Style.surface)
-        : Qt.alpha(Kirigami.Theme.textColor, 0.04)
+        ? Qt.alpha(Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.textColor, row.lift)), Style.surface)
+        : Qt.alpha(Kirigami.Theme.textColor, row.lift)
     border.width: 1
-    border.color: Qt.alpha(Kirigami.Theme.textColor, 0.1)
+    border.color: Qt.alpha(Kirigami.Theme.textColor, pointer.hovered ? Style.hairline : Style.divider)
     Accessible.role: Accessible.ListItem
     Accessible.name: row.name
+
+    Behavior on color {
+        ColorAnimation {
+            duration: Style.fast
+        }
+    }
+    Behavior on border.color {
+        ColorAnimation {
+            duration: Style.fast
+        }
+    }
+
+    HoverHandler {
+        id: pointer
+    }
 
     RowLayout {
         id: content
@@ -53,8 +70,8 @@ Rectangle {
         spacing: Style.unit * 3
 
         Rectangle {
-            implicitWidth: Style.px(48)
-            implicitHeight: Style.px(48)
+            implicitWidth: Style.px(52)
+            implicitHeight: Style.px(52)
             radius: Style.radius
             color: Qt.alpha(Kirigami.Theme.highlightColor, 0.16)
             Accessible.ignored: true
@@ -138,7 +155,7 @@ Rectangle {
                 text: row.name
                 elide: Text.ElideRight
                 maximumLineCount: 1
-                font.pixelSize: Style.textHeading
+                font.pixelSize: Style.textSheet
                 font.weight: Font.DemiBold
             }
             Words {
@@ -166,7 +183,8 @@ Rectangle {
         PushButton {
             objectName: "rejoin"
             // Rejoin's width, so Play lines up with it on both sides.
-            Layout.minimumWidth: Style.px(84)
+            Layout.minimumWidth: Style.px(90)
+            implicitHeight: Style.px(34)
             text: row.rejoinable ? qsTr("Rejoin") : qsTr("Play")
             glyph: "play"
             tip: !row.rejoinable ? qsTr("This join can't be repeated by link; this opens the place")

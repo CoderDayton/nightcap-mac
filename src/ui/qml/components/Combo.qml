@@ -76,10 +76,22 @@ T.ComboBox {
 
     background: Rectangle {
         radius: Style.radiusSmall
-        color: Qt.alpha(Kirigami.Theme.textColor, combo.hovered ? Style.hover : Style.fill)
+        color: Qt.alpha(Kirigami.Theme.textColor,
+                        combo.down ? Style.facePressed : combo.hovered ? Style.faceHover : Style.face)
         border.width: combo.visualFocus ? 2 : 1
         border.color: combo.visualFocus ? Kirigami.Theme.highlightColor
-            : Qt.alpha(Kirigami.Theme.textColor, Style.hairline)
+            : Qt.alpha(Kirigami.Theme.textColor, combo.hovered ? 0.26 : Style.hairline)
+
+        Behavior on color {
+            ColorAnimation {
+                duration: Style.fast
+            }
+        }
+        Behavior on border.color {
+            ColorAnimation {
+                duration: Style.fast
+            }
+        }
     }
 
     delegate: QQC2.ItemDelegate {

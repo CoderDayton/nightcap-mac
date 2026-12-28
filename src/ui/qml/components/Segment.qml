@@ -53,5 +53,16 @@ T.Button {
         border.width: segment.visualFocus ? 2 : 1
         border.color: (segment.on && segment.accent) || segment.visualFocus ? Kirigami.Theme.highlightColor
             : Qt.alpha(Kirigami.Theme.textColor, segment.on ? Style.hairline * 2 : Style.hairline)
+
+        Behavior on color {
+            ColorAnimation {
+                duration: Style.fast
+            }
+        }
+        Behavior on border.color {
+            ColorAnimation {
+                duration: Style.fast
+            }
+        }
     }
 }
