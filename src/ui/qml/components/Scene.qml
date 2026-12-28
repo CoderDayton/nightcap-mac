@@ -4,9 +4,9 @@
 import QtQuick
 import org.kde.kirigami as Kirigami
 
-// A built-in animated scene, drawn on the GPU at half the item's resolution and scaled up. Time moves only while
-// `playing`, at up to 30 frames a second, and not at all when the desktop turns animations off; stopped, nothing is
-// drawn again.
+// A built-in animated scene, drawn on the GPU at half the item's resolution and scaled up, or in full for thin lines.
+// Time moves only while `playing`, at up to 30 frames a second, and not at all when the desktop turns animations off;
+// stopped, nothing is drawn again.
 ShaderEffect {
     id: effect
 
@@ -21,7 +21,9 @@ ShaderEffect {
     fragmentShader: "qrc:/nightcap/scenes/%1.frag.qsb".arg(effect.scene)
     layer.enabled: true
     layer.smooth: true
-    layer.textureSize: Qt.size(Math.ceil(effect.width / 2), Math.ceil(effect.height / 2))
+    // Starlight's characters blur into each other when scaled.
+    readonly property int shrink: effect.scene === "starlight" ? 1 : 2
+    layer.textureSize: Qt.size(Math.ceil(effect.width / effect.shrink), Math.ceil(effect.height / effect.shrink))
 
     Timer {
         id: clock

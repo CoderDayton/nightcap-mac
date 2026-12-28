@@ -9,6 +9,7 @@ This file lists Nightcap Mac's releases.
 - **A more finished look:** darker violet-tinted colors, consistent lines and controls across Settings, switches
   grouped under dropdowns, a play bar that matches the sidebar, clearer headings and hover feedback, and pages that
   fade in.
+- **Three new background scenes:** Starlight, Nightcap's mark in twinkling characters; Night city; and Lanterns.
 
 ### Settings
 
