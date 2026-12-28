@@ -156,10 +156,16 @@ gboolean on_decide(WebKitWebView*, WebKitPolicyDecision* decision, WebKitPolicyD
         return TRUE;
     }
     const Context& context = *surface.context;
-    if (uri != nullptr && (is_studio_auth_link(uri) || (context.start.panel && is_studio_message(uri)))) {
+    const bool sign_in = uri != nullptr && is_studio_auth_link(uri);
+    if (sign_in || (uri != nullptr && context.start.panel && is_studio_message(uri))) {
         const char* page = surface.view != nullptr ? webkit_web_view_get_uri(surface.view) : nullptr;
-        if (page != nullptr && classify_navigation(page) == PageAccess::kPrivileged && context.host_decides &&
-            !context.terminating && hold_for_host(surface, decision, uri, false, true)) {
+        // During a redirect WebKit already gives the link itself as the page.
+        const bool redirected = sign_in && webkit_navigation_action_is_redirect(action) != FALSE;
+        const bool from_roblox = redirected ? surface.page_on_roblox
+                                            : page != nullptr && classify_navigation(page) == PageAccess::kPrivileged;
+        if (from_roblox && context.host_decides && !context.terminating &&
+            hold_for_host(surface, decision, uri, false, true)) {
+            surface.sign_in_handed = sign_in;
             return TRUE;
         }
     }
@@ -200,9 +206,11 @@ void on_load_changed(WebKitWebView* view, WebKitLoadEvent event, gpointer data) 
     case WEBKIT_LOAD_STARTED:
         set_banner(surface, false);
         surface.load_failed = false;
+        surface.sign_in_handed = false;
         cancel_retry(surface);
         break;
     case WEBKIT_LOAD_COMMITTED:
+        surface.page_on_roblox = uri != nullptr && classify_navigation(uri) == PageAccess::kPrivileged;
         report_state(surface, NavigationStage::kCommitted);
         query_sign_in(*surface.context);
         break;
@@ -228,8 +236,13 @@ gboolean on_load_failed(WebKitWebView*, WebKitLoadEvent event, gchar* uri, GErro
                  host_token(uri).c_str(), error != nullptr ? g_quark_to_string(error->domain) : "none",
                  error != nullptr ? error->code : 0);
     if (cancelled(error) || surface.challenge_download) return FALSE;
-    set_banner(surface, true);
     surface.load_failed = true;
+    // Studio took the link and cancelled the load; told that it failed, it shows an error over the sign-in.
+    if (surface.sign_in_handed && uri != nullptr && is_studio_auth_link(uri) &&
+        g_error_matches(error, WEBKIT_POLICY_ERROR, WEBKIT_POLICY_ERROR_FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE)) {
+        return FALSE;
+    }
+    set_banner(surface, true);
     report_state(surface,
                  event == WEBKIT_LOAD_COMMITTED ? NavigationStage::kFailed : NavigationStage::kFailedProvisional);
     return FALSE;

@@ -9,6 +9,8 @@ This file lists Nightcap Mac's releases.
 - **Studio's menu bar:** File, Edit, View and the other menus no longer go missing for some people.
 - **Sign-in window on some systems:** it no longer fails to load when the desktop session or the system's `bwrap`
   carries extra privileges. Studio showed "Embedded Web Browser fail to load".
+- **Quick Sign-in in Studio:** signing in from another device now works instead of ending in "Embedded Web Browser fail
+  to load".
 
 ## 0.3.0 - 2026-12-28
 

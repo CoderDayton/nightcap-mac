@@ -237,6 +237,7 @@ void run_cookie_actions(Context& context, CookieSync::Actions actions) {
             break;
         case Kind::kLoad:
             if (context.primary != nullptr && context.primary->view != nullptr && !context.terminating) {
+                context.primary->page_on_roblox = classify_navigation(action.text) == PageAccess::kPrivileged;
                 webkit_web_view_load_uri(context.primary->view, action.text.c_str());
             }
             break;
