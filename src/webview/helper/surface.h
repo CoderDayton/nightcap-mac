@@ -21,6 +21,8 @@ struct Surface {
     bool retried = false;
     guint retry_timer = 0;
     bool load_failed = false;
+    bool page_on_roblox = false;
+    bool sign_in_handed = false;
     bool challenge_download = false;
     bool skip_next_response = false;
     bool csp_logged = false;
