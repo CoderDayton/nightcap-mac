@@ -8,11 +8,13 @@
 #include <cstring>
 #include <deque>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
 #include <vector>
 
+#include "nightcap/darwin/foundation.h"
 #include "objc/objc_runtime.h"
 
 namespace nightcap::darwin::fnd {
@@ -183,6 +185,8 @@ Id constant_string(const char* ascii);  // cached per text, never freed: do not 
 Id number_integer(std::int64_t value);
 Id number_double(double value);
 Id number_bool(bool value);
+// kCFBooleanTrue and kCFBooleanFalse: callers compare these by address.
+Id boolean_object(bool value);
 Id new_array(const std::vector<Id>& items);
 [[gnu::always_inline]] inline Id array_from(const std::vector<Id>& items) { return keep(new_array(items)); }
 Id new_dictionary_from(const std::vector<std::pair<Id, Id>>& entries);
@@ -203,6 +207,7 @@ bool equal(Id a, Id b);
 void define_core();
 void define_strings();
 void define_values();
+void define_attributed_strings();
 void define_collections();
 Id enumerate_snapshot(std::vector<Id> items);  // autoreleased NSEnumerator
 void define_dictionaries();
@@ -229,21 +234,62 @@ std::string main_bundle_root();
 Id new_url_from_path(const std::string& path);
 [[gnu::always_inline]] inline Id url_from_path(const std::string& path) { return keep(new_url_from_path(path)); }
 Id search_path(std::int64_t directory);
-Id parse_plist(std::string_view xml);
+Id parse_plist(std::string_view xml, bool dates = false);
+// A locale the system has not generated reads as en_US.
+struct LocaleFacts {
+    std::string decimal = ".", grouping = ",";
+    std::string currency_symbol = "$", currency_code = "USD";
+    bool currency_first = true, currency_spaced = false;
+    bool metric = false;
+    int first_weekday = 1;  // 1 is Sunday
+    std::string quote_begin = "“", quote_end = "”", alt_quote_begin = "‘", alt_quote_end = "’";
+    std::string language_name, territory_name;
+    // TR35 patterns for the short date, and the time with seconds.
+    std::string short_date = "M/d/yy", time = "h:mm:ss a";
+    bool day_first = false;
+};
+std::string current_locale_identifier();
+const LocaleFacts& locale_facts(const std::string& identifier);
+// An autoreleased NSError with its description.
+Id make_nserror(const char* domain, std::int64_t code, const std::string& text);
+FileHandler file_handler();
+// The main bundle, then each framework inside it; never freed.
+Id known_bundles();
 Id user_defaults_object(Id key);
+void user_defaults_set(Id key, Id value);  // nil value removes the key
+void user_defaults_save();
+// A property list from binary (bplist00) or XML bytes; nil when they are neither. Autoreleased.
+Id plist_read(std::string_view bytes);
+// Nothing when the list holds a value property lists can't.
+std::optional<std::string> plist_binary(Id list);
+Id user_defaults_keys();
 
 // Run loops. A loop is an NSRunLoop; a source is created from a CFRunLoopSourceContext.
 Id runloop_current();
 Id runloop_main();
 Id runloop_source_create(std::int64_t order, const void* context);
-void runloop_add_source(Id loop, Id source);
+void runloop_add_source(Id loop, Id source, Id mode = nullptr);
+void runloop_add_common_mode(Id loop, Id mode);
 void runloop_signal_source(Id source);
 void runloop_wake(Id loop);
 void runloop_stop(Id loop);
-int runloop_run(Id loop, double seconds, bool return_after_source);
+int runloop_run(Id loop, double seconds, bool return_after_source, Id mode = nullptr);
 double runloop_next_wait(Id loop);
 // True when the loop was woken before the timeout.
 bool runloop_wait(Id loop, double seconds);
 void set_wake_hook(void (*hook)());  // called after any loop is woken, from any thread
+void runloop_remove_source(Id loop, Id source, Id mode = nullptr);
+void runloop_source_invalidate(Id source);
+bool runloop_source_is_valid(Id source);
+Id runloop_observer_create(std::uint64_t activities, bool repeats, std::int64_t order, void* callout,
+                           const void* context);
+void runloop_add_observer(Id loop, Id observer);
+bool runloop_contains_observer(Id loop, Id observer);
+void runloop_observer_invalidate(Id observer);
+bool runloop_is_waiting(Id loop);
+// An NSTimer; a block that takes the timer, and no repeat when interval <= 0.
+Id runloop_timer_create(double fire_in, double interval, const void* block);
+void runloop_add_timer(Id loop, Id timer, Id mode = nullptr);
+void runloop_timer_set_next(Id timer, double fire_in);
 
 }

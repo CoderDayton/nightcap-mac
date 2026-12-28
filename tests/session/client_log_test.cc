@@ -281,6 +281,17 @@ TEST_F(ClientLogTailTest, FollowsANewerLog) {
     EXPECT_EQ(lines_, (std::vector<std::string>{"a", "b"}));
 }
 
+// Studio writes into the same folder, and a playtest it left earlier would read as the Player leaving its game.
+TEST_F(ClientLogTailTest, LeavesStudiosLogAlone) {
+    const char* const player = "0.751.0.7511605_20261227T201940Z_Player_2fc58_last.log";
+    Append(player, "joined\n");
+    tail_.PollForTesting();
+    fs::last_write_time(dir_ / player, fs::file_time_type::clock::now() - std::chrono::milliseconds(500));
+    Append("0.751.0.7511605_20261227T152348Z_Studio_cc583_last.log", "studio left\n");
+    tail_.PollForTesting();
+    EXPECT_EQ(lines_, (std::vector<std::string>{"joined"}));
+}
+
 TEST(ServerFallbackTest, AFailedJoinToAGoneServerJoinsThePlaceInstead) {
     const std::optional<GameEvent> request = ParseGameEvent(
         "2026-12-01T06:47:53.921Z,0.9,72fcddc0,6,Info [FLog::GameJoinUtil] GameJoinUtil::joinGamePostGameInstance: "

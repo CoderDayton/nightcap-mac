@@ -70,6 +70,25 @@ protected:
     std::optional<InstanceDir> dir_;
 };
 
+TEST_F(ChannelTest, StudiosTakesPlaceFilesAndNoLinks) {
+    ChannelOptions options;
+    options.opens = is_roblox_place_path;
+    const auto channel = start(std::move(options), "/first.rbxl");
+    ASSERT_NE(channel, nullptr);
+    EXPECT_TRUE(send_place(*dir_, "/home/u/My Place.rbxlx"));
+    EXPECT_FALSE(send_place(*dir_, "relative.rbxl"));
+    EXPECT_FALSE(send_place(*dir_, "/home/u/model.rbxm"));
+    EXPECT_FALSE(send_link(*dir_, "roblox://experiences/start?placeId=1"));
+    EXPECT_EQ(channel->take_links(), (std::vector<std::string>{"/first.rbxl", "/home/u/My Place.rbxlx"}));
+}
+
+TEST_F(ChannelTest, ThePlayersTakesNoPlaceFiles) {
+    const auto channel = start();
+    ASSERT_NE(channel, nullptr);
+    EXPECT_FALSE(send_place(*dir_, "/home/u/a.rbxl"));
+    EXPECT_EQ(channel->pending_links(), 0u);
+}
+
 TEST_F(ChannelTest, LinksArriveInOrder) {
     const auto channel = start();
     ASSERT_TRUE(channel);

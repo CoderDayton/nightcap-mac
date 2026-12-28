@@ -605,6 +605,7 @@ struct Formatter {
     std::string format;
     Id zone = nullptr, locale = nullptr;  // retained; nil means the default
     std::uint64_t date_style = kNoStyle, time_style = kNoStyle;
+    bool styled = false;  // the format came from the styles, so a new locale rebuilds it
 };
 
 Formatter& formatter_of(Id self) {
@@ -612,14 +613,30 @@ Formatter& formatter_of(Id self) {
     return *state<Formatter>(self);
 }
 
-// en_US patterns, as ICU has them.
-std::string styled_format(std::uint64_t date_style, std::uint64_t time_style) {
-    static const std::array<const char*, 5> dates{"", "M/d/yy", "MMM d, y", "MMMM d, y", "EEEE, MMMM d, y"};
-    static const std::array<const char*, 5> times{"", "h:mm a", "h:mm:ss a", "h:mm:ss a z", "h:mm:ss a zzzz"};
-    const std::string date = dates[std::min<std::uint64_t>(date_style, kFull)],
-                      time = times[std::min<std::uint64_t>(time_style, kFull)];
+// en_US patterns as ICU has them; other locales build theirs from the C library's date and time formats.
+std::string styled_format(const std::string& identifier, std::uint64_t date_style, std::uint64_t time_style) {
+    const std::uint64_t date_at = std::min<std::uint64_t>(date_style, kFull);
+    const std::uint64_t time_at = std::min<std::uint64_t>(time_style, kFull);
+    const LocaleFacts& facts = locale_facts(identifier);
+    if (identifier == "en_US" || (facts.language_name == "English" && facts.territory_name == "United States")) {
+        static const std::array<const char*, 5> dates{"", "M/d/yy", "MMM d, y", "MMMM d, y", "EEEE, MMMM d, y"};
+        static const std::array<const char*, 5> times{"", "h:mm a", "h:mm:ss a", "h:mm:ss a z", "h:mm:ss a zzzz"};
+        const std::string date = dates[date_at], time = times[time_at];
+        if (date.empty() || time.empty()) return date + time;
+        return date + (date_style >= kLong ? " 'at' " : ", ") + time;
+    }
+    const std::array<std::string, 5> dates{
+        "", facts.short_date, facts.day_first ? "d MMM y" : "MMM d, y", facts.day_first ? "d MMMM y" : "MMMM d, y",
+        facts.day_first ? "EEEE d MMMM y" : "EEEE, MMMM d, y"};
+    std::string short_time = facts.time;
+    for (const char* seconds : {":ss", ".ss"}) {
+        if (const std::size_t at = short_time.find(seconds); at != std::string::npos) short_time.erase(at, 3);
+    }
+    const std::array<std::string, 5> times{"", short_time, facts.time, facts.time + " z", facts.time + " zzzz"};
+    const std::string& date = dates[date_at];
+    const std::string& time = times[time_at];
     if (date.empty() || time.empty()) return date + time;
-    return date + (date_style >= kLong ? " 'at' " : ", ") + time;
+    return date + " " + time;
 }
 
 Id zone_or_default(const Formatter& f) {
@@ -628,9 +645,14 @@ Id zone_or_default(const Formatter& f) {
 Id locale_or_current(const Formatter& f) {
     return f.locale != nullptr ? f.locale : cmsg(objc::class_named("NSLocale"), "currentLocale");
 }
-const Names& names_of(const Formatter& f) {
+std::string identifier_of(const Formatter& f) {
     Id identifier = msg(locale_or_current(f), "localeIdentifier");
-    return names_for(identifier != nullptr ? utf8_of(identifier) : std::string());
+    return identifier != nullptr ? utf8_of(identifier) : std::string();
+}
+const Names& names_of(const Formatter& f) { return names_for(identifier_of(f)); }
+void restyle(Formatter& f) {
+    f.format = styled_format(identifier_of(f), f.date_style, f.time_style);
+    f.styled = true;
 }
 
 std::string format_date(const Formatter& f, Id date) {
@@ -663,7 +685,9 @@ void formatter_dealloc(Id self, Sel) {
 }
 Id formatter_format(Id self, Sel) { return string_utf8(formatter_of(self).format); }
 void formatter_set_format(Id self, Sel, Id format) {
-    formatter_of(self).format = format != nullptr ? utf8_of(format) : std::string();
+    Formatter& f = formatter_of(self);
+    f.format = format != nullptr ? utf8_of(format) : std::string();
+    f.styled = false;
 }
 Id formatter_zone(Id self, Sel) { return zone_or_default(formatter_of(self)); }
 void formatter_set_zone(Id self, Sel, Id zone) { replace_retained(formatter_of(self).zone, zone); }
@@ -673,24 +697,42 @@ void formatter_set_locale(Id self, Sel, Id locale) {
     if (locale != nullptr) objc::retain(locale);
     if (f.locale != nullptr) objc::release(f.locale);
     f.locale = locale;
+    if (f.styled) restyle(f);
 }
 std::uint64_t formatter_date_style(Id self, Sel) { return formatter_of(self).date_style; }
 std::uint64_t formatter_time_style(Id self, Sel) { return formatter_of(self).time_style; }
 void formatter_set_date_style(Id self, Sel, std::uint64_t style) {
     Formatter& f = formatter_of(self);
     f.date_style = style;
-    f.format = styled_format(f.date_style, f.time_style);
+    restyle(f);
 }
 void formatter_set_time_style(Id self, Sel, std::uint64_t style) {
     Formatter& f = formatter_of(self);
     f.time_style = style;
-    f.format = styled_format(f.date_style, f.time_style);
+    restyle(f);
 }
 Id formatter_string(Id self, Sel, Id date) {
     if (date == nullptr || !is_kind(date, g_classes.date)) return nullptr;
     return string_utf8(format_date(formatter_of(self), date));
 }
 Id formatter_object_string(Id self, Sel, Id object) { return formatter_string(self, nullptr, object); }
+
+template <std::size_t N>
+Id name_list(const std::array<std::string, N>& names) {
+    std::vector<Id> items;
+    for (const std::string& name : names) items.push_back(string_utf8(name));
+    return array_from(items);
+}
+Id formatter_months(Id self, Sel) { return name_list(names_of(formatter_of(self)).months); }
+Id formatter_short_months(Id self, Sel) { return name_list(names_of(formatter_of(self)).short_months); }
+Id formatter_standalone_months(Id self, Sel) { return name_list(names_of(formatter_of(self)).standalone_months); }
+Id formatter_short_standalone_months(Id self, Sel) {
+    return name_list(names_of(formatter_of(self)).standalone_short_months);
+}
+Id formatter_weekdays(Id self, Sel) { return name_list(names_of(formatter_of(self)).days); }
+Id formatter_short_weekdays(Id self, Sel) { return name_list(names_of(formatter_of(self)).short_days); }
+Id formatter_am(Id self, Sel) { return string_utf8(names_of(formatter_of(self)).am); }
+Id formatter_pm(Id self, Sel) { return string_utf8(names_of(formatter_of(self)).pm); }
 Id formatter_date(Id self, Sel, Id text) {
     if (text == nullptr) return nullptr;
     const Formatter& f = formatter_of(self);
@@ -699,7 +741,7 @@ Id formatter_date(Id self, Sel, Id text) {
 Id formatter_localized(Class, Sel, Id date, std::uint64_t date_style, std::uint64_t time_style) {
     if (date == nullptr) return nullptr;
     Formatter f;
-    f.format = styled_format(date_style, time_style);
+    f.format = styled_format(current_locale_identifier(), date_style, time_style);
     return string_utf8(format_date(f, date));
 }
 void formatter_set_behavior(Id, Sel, std::uint64_t) {}
@@ -726,6 +768,14 @@ void define_date_formatter() {
         .method("stringFromDate:", formatter_string)
         .method("stringForObjectValue:", formatter_object_string)
         .method("dateFromString:", formatter_date)
+        .method("monthSymbols", formatter_months)
+        .method("shortMonthSymbols", formatter_short_months)
+        .method("standaloneMonthSymbols", formatter_standalone_months)
+        .method("shortStandaloneMonthSymbols", formatter_short_standalone_months)
+        .method("weekdaySymbols", formatter_weekdays)
+        .method("shortWeekdaySymbols", formatter_short_weekdays)
+        .method("AMSymbol", formatter_am)
+        .method("PMSymbol", formatter_pm)
         .finish();
 }
 

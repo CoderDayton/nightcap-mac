@@ -36,7 +36,7 @@ std::string OptionalString(const nlohmann::json& object, const char* key) {
 nlohmann::json PayloadMetadata::ToJson() const {
     nlohmann::json json = {
         {"schema_version", 1},
-        {"client", "MacPlayer"},
+        {"client", client},
         {"version_name", version_name},
         {"client_version", client_version},
         {"macho_uuid", macho_uuid},
@@ -49,19 +49,21 @@ nlohmann::json PayloadMetadata::ToJson() const {
     return json;
 }
 
-Path ExecutablePath(const Path& payload_dir) { return payload_dir / "RobloxPlayer.app" / kExecutableInApp; }
+Path ExecutablePath(const Path& payload_dir, const ClientKind& kind) {
+    return payload_dir / kind.app / kind.ExecutableInApp();
+}
 
-Result<void> CheckLayout(const Path& payload_dir) {
-    const Path app = payload_dir / "RobloxPlayer.app";
+Result<void> CheckLayout(const Path& payload_dir, const ClientKind& kind) {
+    const Path app = payload_dir / kind.app;
     NIGHTCAP_TRY_VOID(RequireEntry(app, true));
     NIGHTCAP_TRY_VOID(RequireEntry(app / "Contents" / "Resources", true));
     NIGHTCAP_TRY_VOID(RequireEntry(app / "Contents" / "Info.plist", false));
-    NIGHTCAP_TRY_VOID(RequireEntry(ExecutablePath(payload_dir), false));
+    NIGHTCAP_TRY_VOID(RequireEntry(ExecutablePath(payload_dir, kind), false));
     NIGHTCAP_TRY_VOID(RequireEntry(payload_dir / kMetadataName, false));
     return {};
 }
 
-Result<PayloadMetadata> ReadPayloadMetadata(const Path& payload_dir) {
+Result<PayloadMetadata> ReadPayloadMetadata(const Path& payload_dir, const ClientKind& kind) {
     const Path file = payload_dir / kMetadataName;
     const std::string where = file.string();
     NIGHTCAP_TRY(bytes, ReadFileBounded(file, kPayloadMetadataLimit));
@@ -71,8 +73,9 @@ Result<PayloadMetadata> ReadPayloadMetadata(const Path& payload_dir) {
         return fail(where + ": schema_version must be 1");
     }
     NIGHTCAP_TRY(client, RequiredString(json, "client", where));
-    if (client != "MacPlayer") return fail(where + ": client must be MacPlayer");
+    if (client != kind.channel) return fail(where + ": client must be " + std::string(kind.channel));
     PayloadMetadata metadata;
+    metadata.client = client;
     NIGHTCAP_TRY(version_name, RequiredString(json, "version_name", where));
     NIGHTCAP_TRY(client_version, RequiredString(json, "client_version", where));
     NIGHTCAP_TRY(uuid, RequiredString(json, "macho_uuid", where));
@@ -136,20 +139,21 @@ Result<std::string> CachedSha256(const Path& file, const Path& cache_dir) {
     return digest;
 }
 
-Result<void> VerifyExecutable(const Path& payload_dir, const PayloadMetadata& metadata, const Path& digest_cache) {
-    const Path executable = ExecutablePath(payload_dir);
+Result<void> VerifyExecutable(const Path& payload_dir, const PayloadMetadata& metadata, const Path& digest_cache,
+                              const ClientKind& kind) {
+    const Path executable = ExecutablePath(payload_dir, kind);
     NIGHTCAP_TRY(digest, CachedSha256(executable, digest_cache));
     if (digest != metadata.executable_sha256) return fail(executable.string() + ": executable hash mismatch");
     return {};
 }
 
-Result<void> VerifyPayloadFull(const Path& payload_dir, const PayloadMetadata& metadata) {
-    NIGHTCAP_TRY_VOID(CheckLayout(payload_dir));
-    const Path app = payload_dir / "RobloxPlayer.app";
-    NIGHTCAP_TRY(digest, HashTree(app));
-    const std::string* executable = digest.FindFile(kExecutableInApp);
+Result<void> VerifyPayloadFull(const Path& payload_dir, const PayloadMetadata& metadata, const ClientKind& kind) {
+    NIGHTCAP_TRY_VOID(CheckLayout(payload_dir, kind));
+    const Path app = payload_dir / kind.app;
+    NIGHTCAP_TRY(digest, HashTree(app, 0, kind.framework_links));
+    const std::string* executable = digest.FindFile(kind.ExecutableInApp());
     if (executable == nullptr || *executable != metadata.executable_sha256) {
-        return fail(ExecutablePath(payload_dir).string() + ": executable hash mismatch");
+        return fail(ExecutablePath(payload_dir, kind).string() + ": executable hash mismatch");
     }
     if (digest.file_count != metadata.file_count || digest.sha256_tree != metadata.tree_sha256) {
         return fail(app.string() + ": the payload files do not match their recorded hash");

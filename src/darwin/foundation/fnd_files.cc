@@ -6,15 +6,21 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+#include <algorithm>
+#include <atomic>
+#include <cstdint>
 #include <filesystem>
+#include <system_error>
 
 #include "fnd.h"
 #include "fnd_url.h"
+#include "nightcap/darwin/foundation.h"
 
 namespace nightcap::darwin::fnd {
 namespace {
 
 Class g_handle;
+std::atomic<FileHandler> g_file_handler{nullptr};
 
 Id path_of_url(Id url) { return url == nullptr ? nullptr : msg(url, "path"); }
 
@@ -36,8 +42,43 @@ bool manager_create_dir_url(Id self, Sel, Id url, bool intermediates, Id attribu
 bool manager_remove_url(Id self, Sel, Id url, Id* error) {
     return msg<bool>(self, "removeItemAtPath:error:", path_of_url(url), error);
 }
+// The item's place in the trash is left unknown, which the caller must allow for.
+bool manager_trash_url(Id, Sel, Id url, Id* resulting, Id* error) {
+    if (resulting != nullptr) *resulting = nullptr;
+    if (error != nullptr) *error = nullptr;
+    const FileHandler handler = file_handler();
+    if (url != nullptr && handler != nullptr && handler(FileRequest::kTrash, utf8_of(path_of_url(url)))) return true;
+    constexpr std::int64_t kWriteUnknown = 512;  // NSFileWriteUnknownError
+    if (error != nullptr)
+        *error = make_nserror("NSCocoaErrorDomain", kWriteUnknown, "The item couldn't be moved to the trash.");
+    return false;
+}
 bool manager_move_url(Id self, Sel, Id from, Id to, Id* error) {
     return msg<bool>(self, "moveItemAtPath:toPath:error:", path_of_url(from), path_of_url(to), error);
+}
+// NSURLRelationship. The item need not exist; the folder must.
+bool manager_relationship(Id, Sel, std::int64_t* relationship, Id directory, Id item, Id* error) {
+    namespace fs = std::filesystem;
+    constexpr std::int64_t kContains = 0, kSame = 1, kOther = 2;
+    constexpr std::int64_t kNoSuchFile = 260;  // NSFileReadNoSuchFileError
+    Id folder_path = directory != nullptr ? path_of_url(directory) : nullptr;
+    Id item_path = item != nullptr ? path_of_url(item) : nullptr;
+    std::error_code ec;
+    if (folder_path == nullptr || item_path == nullptr || !fs::exists(utf8_of(folder_path), ec)) {
+        if (error != nullptr) *error = make_nserror("NSCocoaErrorDomain", kNoSuchFile, "The folder doesn't exist.");
+        return false;
+    }
+    const fs::path folder = fs::weakly_canonical(utf8_of(folder_path), ec);
+    const fs::path other = fs::weakly_canonical(utf8_of(item_path), ec);
+    std::int64_t found = kOther;
+    if (folder == other || fs::equivalent(folder, other, ec)) {
+        found = kSame;
+    } else {
+        const auto [stop, rest] = std::mismatch(folder.begin(), folder.end(), other.begin(), other.end());
+        if (stop == folder.end() && rest != other.end()) found = kContains;
+    }
+    if (relationship != nullptr) *relationship = found;
+    return true;
 }
 bool manager_copy_url(Id self, Sel, Id from, Id to, Id* error) {
     return msg<bool>(self, "copyItemAtPath:toPath:error:", path_of_url(from), path_of_url(to), error);
@@ -150,12 +191,16 @@ void add_manager_method(const char* name, R (*fn)(Id, Sel, A...)) {
 
 }  // namespace
 
+FileHandler file_handler() { return g_file_handler.load(); }
+
 void define_files() {
     add_manager_method("URLForDirectory:inDomain:appropriateForURL:create:error:", manager_url_for_directory);
     add_manager_method("URLsForDirectory:inDomains:", manager_urls_for_directory);
     add_manager_method("createDirectoryAtURL:withIntermediateDirectories:attributes:error:", manager_create_dir_url);
     add_manager_method("removeItemAtURL:error:", manager_remove_url);
+    add_manager_method("trashItemAtURL:resultingItemURL:error:", manager_trash_url);
     add_manager_method("moveItemAtURL:toURL:error:", manager_move_url);
+    add_manager_method("getRelationship:ofDirectoryAtURL:toItemAtURL:error:", manager_relationship);
     add_manager_method("copyItemAtURL:toURL:error:", manager_copy_url);
     add_manager_method("contentsOfDirectoryAtURL:includingPropertiesForKeys:options:error:", manager_contents_url);
     add_manager_method("createFileAtPath:contents:attributes:", manager_create_file);
@@ -185,3 +230,9 @@ void define_files() {
 }
 
 }  // namespace nightcap::darwin::fnd
+
+namespace nightcap::darwin {
+
+void set_file_handler(FileHandler handler) { fnd::g_file_handler.store(handler); }
+
+}

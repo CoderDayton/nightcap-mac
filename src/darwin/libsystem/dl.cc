@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // dlopen and friends over what the Linker holds: host libraries and loaded
-// Mach-O images. Nothing is loaded at run time; a library the Linker doesn't
-// know fails with a dlerror message.
+// Mach-O images. dlopen has the Linker load a Mach-O library it doesn't hold
+// yet; one it cannot load fails with a dlerror message.
 
 #include <atomic>
 #include <cstdint>
@@ -24,6 +24,7 @@ namespace {
 
 namespace fs = std::filesystem;
 
+constexpr int kLocal = 0x4;
 constexpr int kNoLoad = 0x10;
 
 constexpr std::intptr_t kNext = -1;
@@ -44,7 +45,7 @@ struct Handle {
     int refs = 0;
 };
 
-std::atomic<const loader::Linker*> linker{nullptr};
+std::atomic<loader::Linker*> linker{nullptr};
 std::mutex lock;
 
 // Handles live forever: a stale one from dlclose must stay readable. The
@@ -109,19 +110,38 @@ Handle* handle_for(const std::string& library, bool global) {
 }
 
 void* dlopen_impl(const char* path, int mode) {
-    const loader::Linker* source = linker.load();
+    loader::Linker* source = linker.load();
     if (source == nullptr) {
         fail("dlopen: no linker");
         return nullptr;
     }
     if (path == nullptr) return handle_for({}, true);
+    // A Mac's default is RTLD_GLOBAL; only an explicit RTLD_LOCAL hides a library.
+    const bool global = (mode & kLocal) == 0;
     for (const std::string& candidate : candidates(path)) {
-        if (source->has_library(candidate)) return handle_for(candidate, false);
+        if (!source->has_library(candidate)) continue;
+        if (global) source->make_global(candidate);
+        return handle_for(candidate, false);
     }
     char text[32];
     std::snprintf(text, sizeof text, ", 0x%04X): ", static_cast<unsigned>(mode));
-    fail(std::string("dlopen(") + path + text + ((mode & kNoLoad) != 0 ? "image not loaded" : "image not found"));
-    return nullptr;
+    if ((mode & kNoLoad) != 0) {
+        fail(std::string("dlopen(") + path + text + "image not loaded");
+        return nullptr;
+    }
+    const Result<std::string> loaded = source->load_library(path, global);
+    {
+        // Even on failure: a library whose initializers failed stays loaded. Read and stored together, so a
+        // slower dlopen never puts back a shorter list.
+        static std::mutex images_lock;
+        const std::lock_guard guard(images_lock);
+        set_loaded_images(source->images());
+    }
+    if (!loaded) {
+        fail(std::string("dlopen(") + path + text + loaded.error().message);
+        return nullptr;
+    }
+    return handle_for(*loaded, false);
 }
 
 int dlclose_impl(void* raw) {
@@ -203,7 +223,7 @@ int dladdr_impl(const void* address, DlInfo* info) {
 
 }  // namespace
 
-void set_linker(const loader::Linker* source) { linker.store(source); }
+void set_linker(loader::Linker* source) { linker.store(source); }
 
 std::optional<loader::AddressInfo> describe_address(std::uintptr_t address) {
     const loader::Linker* source = linker.load();

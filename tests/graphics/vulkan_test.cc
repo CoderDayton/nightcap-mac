@@ -24,6 +24,9 @@
 #include "nightcap/graphics/surface_commits.h"
 #include "nightcap/graphics/vulkan_device.h"
 #include "nightcap/graphics/vulkan_swapchain.h"
+#include "nightcap/graphics/dead_keys.h"
+#include "nightcap/graphics/window_looks.h"
+#include "nightcap/graphics/wayland_subsurfaces.h"
 
 namespace nightcap::graphics {
 namespace {
@@ -34,6 +37,53 @@ DeviceCandidate Candidate(const char* name, VkPhysicalDeviceType type, bool usab
     candidate.type = type;
     candidate.usable = usable;
     return candidate;
+}
+
+TEST(WaylandSubsurfaces, FillsAViewWithTheMiddleOfItsLastPicture) {
+    using Part = PicturePart;
+    EXPECT_EQ(PartToFill({800, 400}, 800, 400), (Part{0, 0, 800, 400}));
+    // Points on a scaled screen: only the shape counts.
+    EXPECT_EQ(PartToFill({1200, 600}, 800, 400), (Part{0, 0, 1200, 600}));
+    EXPECT_EQ(PartToFill({800, 400}, 600, 400), (Part{100, 0, 600, 400}));
+    EXPECT_EQ(PartToFill({800, 400}, 1600, 400), (Part{0, 100, 800, 200}));
+    EXPECT_EQ(PartToFill({800, 400}, 800, 200), (Part{0, 100, 800, 200}));
+}
+
+TEST(WaylandSubsurfaces, KeepsAPanelsLastPictureAtItsOwnSize) {
+    using Kept = KeptPicture;
+    EXPECT_EQ(PartToKeep({800, 40}, 800, 40, 1), (Kept{{0, 0, 800, 40}, 800, 40}));
+    EXPECT_EQ(PartToKeep({800, 40}, 600, 30, 1), (Kept{{0, 0, 600, 30}, 600, 30}));
+    EXPECT_EQ(PartToKeep({800, 40}, 1000, 90, 1), (Kept{{0, 0, 800, 40}, 800, 40})) << "a larger view shows an edge";
+    EXPECT_EQ(PartToKeep({1200, 60}, 600, 90, 1.5), (Kept{{0, 0, 900, 60}, 600, 40}));
+}
+
+TEST(WindowLooks, ATitleBarsTextReadsOnItsColor) {
+    const std::string dark = TitleBarScheme(0x1f1f23), light = TitleBarScheme(0xf2d06b);
+    EXPECT_NE(dark.find("\nactiveBackground=31,31,35\n"), std::string::npos) << dark;
+    EXPECT_NE(dark.find("\ninactiveBackground=31,31,35\n"), std::string::npos);
+    EXPECT_NE(dark.find("\nactiveForeground=252,252,252\n"), std::string::npos);
+    EXPECT_NE(light.find("\nactiveBackground=242,208,107\n"), std::string::npos) << light;
+    EXPECT_NE(light.find("\nactiveForeground=35,38,41\n"), std::string::npos);
+}
+
+TEST(DeadKeysTest, AreFoundInTheLayoutInUseAtEveryLevel) {
+    if (dlopen("libxkbcommon.so.0", RTLD_NOW) == nullptr) GTEST_SKIP() << "no libxkbcommon";
+    constexpr std::string_view kKeymap = R"(xkb_keymap {
+xkb_keycodes { minimum = 8; maximum = 255; <A> = 21; <B> = 48; <C> = 30; <D> = 108; };
+xkb_types { type "FOUR" { modifiers = Shift+Mod5; map[Shift] = Level2; map[Mod5] = Level3; map[Shift+Mod5] = Level4;
+level_name[Level1] = "1"; level_name[Level2] = "2"; level_name[Level3] = "3"; level_name[Level4] = "4"; }; };
+xkb_compatibility { };
+xkb_symbols { name[Group1] = "One"; name[Group2] = "Two";
+key <A> { type = "FOUR", [ equal, plus, NoSymbol, NoSymbol ], [ dead_acute, dead_grave, dead_cedilla, dead_ogonek ] };
+key <B> { type = "FOUR", [ dead_circumflex, asciicircum, NoSymbol, dead_greek ], [ a, A, NoSymbol, NoSymbol ] };
+key <C> { type = "FOUR", [ grave, asciitilde, AccessX_Enable, NoSymbol ], [ b, B, NoSymbol, NoSymbol ] };
+key <D> { type = "FOUR", [ Alt_R, Meta_R, NoSymbol, NoSymbol ], [ Multi_key, Multi_key, NoSymbol, NoSymbol ] }; }; };
+)";
+    EXPECT_EQ(DeadKeysIn(kKeymap, 0), (DeadKeys{{40, {0xfe52, 0, 0, 0xfe8c}}}));
+    EXPECT_EQ(DeadKeysIn(kKeymap, 1),
+              (DeadKeys{{13, {0xfe51, 0xfe50, 0xfe5b, 0xfe5c}}, {100, {0xff20, 0xff20, 0, 0}}}));
+    EXPECT_TRUE(DeadKeysIn("", 0).empty());
+    EXPECT_TRUE(DeadKeysIn("xkb_keymap {", 0).empty());
 }
 
 TEST(PickDevice, PrefersDiscreteOverIntegratedOverCpu) {
@@ -200,6 +250,12 @@ TEST(PickCompositeAlpha, PrefersOpaque) {
     EXPECT_EQ(PickCompositeAlpha(VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR | VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR),
               VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR);
     EXPECT_EQ(PickCompositeAlpha(VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR), VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR);
+}
+
+TEST(PickCompositeAlpha, LetsASeeThroughSurfaceShowWhatIsBehind) {
+    EXPECT_EQ(PickCompositeAlpha(VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR | VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR, false),
+              VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR);
+    EXPECT_EQ(PickCompositeAlpha(VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, false), VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR);
 }
 
 TEST(PresentWatch, ReportsAStalledPresentOnce) {

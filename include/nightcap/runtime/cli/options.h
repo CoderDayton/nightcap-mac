@@ -3,11 +3,13 @@
 
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 namespace nightcap::runtime {
 
-enum class CommandMode { kRun, kHelp, kVersion, kLauncher, kDesktopSetup };
+// kStudioMcp hands every argument after --studio-mcp to Studio's MCP program.
+enum class CommandMode { kRun, kHelp, kVersion, kLauncher, kDesktopSetup, kStudioMcp };
 enum class LauncherPage { kHome, kSettings };
 enum class WindowMode { kUnspecified, kHeadless, kWindowed };
 enum class VrChoice { kUnspecified, kOn, kOff };
@@ -17,6 +19,13 @@ struct CommandLineOptions {
     LauncherPage launcher_page = LauncherPage::kHome;
     // --play: start the game even where a plain `nightcap` would open the launcher.
     bool play = false;
+    // --studio: start the installed Roblox Studio.
+    bool studio = false;
+    // The absolute path of the place file Studio opens.
+    std::string place;
+    // The published place Studio opens, and its experience.
+    std::int64_t place_id = 0;
+    std::int64_t universe_id = 0;
     WindowMode window_mode = WindowMode::kUnspecified;
     VrChoice vr = VrChoice::kUnspecified;
     std::string graphics_backend;
@@ -41,7 +50,7 @@ struct CommandLineParseResult {
 std::string CommandLineUsage();
 CommandLineParseResult ParseCommandLine(int argc, const char* const argv[]);
 bool ApplyCommandLineEnvironment(const CommandLineOptions& options, std::string* error);
-// True for a plain `nightcap` from the app menu: the installed client, no link and no game option. The
+// True for a plain `nightcap` from the app menu: no client chosen, no link and no game option. The
 // caller still checks launcher.open_game_directly.
 bool StartsInLauncher(const CommandLineOptions& options);
 void ScrubCommandLineLaunchArguments(const CommandLineOptions& options, int argc, char* argv[]);

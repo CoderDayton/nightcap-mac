@@ -70,8 +70,9 @@ Result<RobloxBuild> CheckLatestRoblox(const fs::path& updater, std::stop_token s
 }
 
 Result<RobloxAssessment> AssessInstalledRoblox(const fs::path& updater, bool online, std::stop_token stop,
-                                               std::chrono::milliseconds timeout) {
+                                               RobloxApp app, std::chrono::milliseconds timeout) {
     std::vector<std::string> arguments{"assess"};
+    if (app == RobloxApp::kStudio) arguments.insert(arguments.end(), {"--product", "studio"});
     if (!online) arguments.emplace_back("--offline");
     NIGHTCAP_TRY(finished, RunHelper(updater, arguments, std::move(stop), timeout));
     if (!WIFEXITED(finished.status) || WEXITSTATUS(finished.status) != 0) {

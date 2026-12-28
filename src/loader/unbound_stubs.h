@@ -29,7 +29,7 @@ public:
     // Process-wide.
     static void set_continue_after_call(bool enable);
 
-    // Makes every stub executable and read-only. Call once binding is done.
+    // Makes the stubs created since the last seal executable and read-only. Call after each binding.
     Result<void> seal();
 
 private:
@@ -40,7 +40,7 @@ private:
 
     std::vector<Block> blocks_;
     std::deque<std::string> messages_;
-    bool sealed_ = false;
+    std::size_t sealed_blocks_ = 0;
 };
 
 }  // namespace nightcap::loader::detail

@@ -200,6 +200,9 @@ bool class_inherits(Class cls, Class ancestor);
 Class class_allocate_pair(Class superclass, const char* name, std::size_t extra);
 void class_register_pair(Class cls);
 bool class_add_method(Class cls, Sel sel, Imp imp, const char* types);
+// Both return the replaced implementation; a method new to cls returns null.
+Imp class_replace_method(Class cls, Sel sel, Imp imp, const char* types);
+Imp method_set_imp(const MethodEntry* method, Imp imp);
 bool class_add_ivar(Class cls, const char* name, std::size_t size, std::uint8_t alignment, const char* types);
 bool class_conforms(Class cls, const Protocol* protocol);
 bool protocol_conforms(const Protocol* protocol, const Protocol* other);

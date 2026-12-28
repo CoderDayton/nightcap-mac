@@ -16,7 +16,7 @@ pre-commit:
     desktop-entry:
       glob: "**/*.{desktop,desktop.in}"
       run: >-
-        fill=$(sed -n 's/^set(\(NIGHTCAP_APP_[A-Z_]*\) "\(.*\)")$/s|@\1@|\2|g/p' cmake/NightcapIdentity.cmake);
+        fill=$(sed -n 's/^set(\(NIGHTCAP_[A-Z_]*\) "\(.*\)")$/s|@\1@|\2|g/p' cmake/NightcapIdentity.cmake);
         for f in {staged_files}; do
           case $f in
             *.in) t=$(mktemp --suffix=.desktop); sed "$fill" "$f" >"$t"; desktop-file-validate "$t"; s=$?; rm -f "$t" ;;

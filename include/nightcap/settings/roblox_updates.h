@@ -45,8 +45,11 @@ struct RobloxAssessment {
     std::optional<std::uint64_t> download_bytes;
 };
 
+enum class RobloxApp { kPlayer, kStudio };
+
+// Studio is never "required".
 Result<RobloxAssessment> AssessInstalledRoblox(const std::filesystem::path& updater, bool online,
-                                               std::stop_token stop = {},
+                                               std::stop_token stop = {}, RobloxApp app = RobloxApp::kPlayer,
                                                std::chrono::milliseconds timeout = std::chrono::seconds(60));
 
 }

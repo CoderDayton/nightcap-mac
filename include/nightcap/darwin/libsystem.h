@@ -35,9 +35,12 @@ void attach_thread();
 // Mach-O code runs.
 void set_loaded_images(std::span<const loader::ImageInfo> images);
 
-// Lets dlopen, dlsym and dladdr search what the linker loaded. The Linker
-// must outlive Mach-O code; pass nullptr to detach.
-void set_linker(const loader::Linker* linker);
+// What _NSGetArgc and _NSGetArgv return. `arguments` must outlive Mach-O code.
+void set_program_arguments(int count, char** arguments);
+
+// Lets dlopen, dlsym and dladdr search what the linker loaded, and dlopen load
+// more. The Linker must outlive Mach-O code; pass nullptr to detach.
+void set_linker(loader::Linker* linker);
 
 // Reads of files under `guest_dir` come from the same place under `host_dir`
 // where it has the file: how the asset overlay sits over the client's own.
@@ -45,12 +48,22 @@ void set_linker(const loader::Linker* linker);
 void overlay_directory(const std::filesystem::path& guest_dir, const std::filesystem::path& host_dir);
 // Reads of `guest_file` come from `host_file`, whether the first exists or not.
 void overlay_file(const std::filesystem::path& guest_file, const std::filesystem::path& host_file);
+
+// Studio tells AI tools to run the StudioMCP beside it, which Linux can't. It names `launcher` instead, a file also
+// called StudioMCP. Set before Mach-O code runs.
+void set_helper_launcher(const std::filesystem::path& launcher);
 bool overlay_replaces(const std::filesystem::path& guest_file);
 
 // The folder Mach-O code gets as TMPDIR, which macOS always sets, and from NSTemporaryDirectory(). Without one, TMPDIR
 // is the host's. Set before Mach-O code runs.
 void set_temporary_directory(const std::filesystem::path& directory);
 const std::string& temporary_directory();
+
+// The HOME Mach-O code gets in place of the host's, so Studio's Library and Documents are its own. Set before Mach-O
+// code runs.
+void set_home_directory(const std::filesystem::path& home);
+// It, or else the host's HOME; null when neither is set.
+const char* home_directory();
 
 using DatagramObserver = void (*)(bool outgoing, const sockaddr* peer, socklen_t peer_length, ssize_t bytes);
 void set_datagram_observer(DatagramObserver observer);

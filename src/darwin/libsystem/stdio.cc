@@ -8,11 +8,15 @@
 // __swbuf on every character. printf and puts are forwarded straight to glibc;
 // the standard streams wrap glibc's own so the two share one buffer.
 
+#include <sys/random.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 
+#include <cerrno>
 #include <cstdarg>
 #include <cstddef>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <cwchar>
@@ -127,6 +131,11 @@ int darwin_fgetc(DarwinFile* file) {
     return result;
 }
 
+int darwin_getchar() { return darwin_fgetc(stdinp); }
+
+void darwin_flockfile(DarwinFile* file) { ::flockfile(host(file)); }
+void darwin_funlockfile(DarwinFile* file) { ::funlockfile(host(file)); }
+
 int darwin_ungetc(int c, DarwinFile* file) {
     const int result = host_call([&] { return ::ungetc(c, host(file)); });
     sync_flags(file);
@@ -157,6 +166,21 @@ wint_t darwin_fputwc(wchar_t c, DarwinFile* file) {
 int darwin_vfprintf(DarwinFile* file, const char* format, va_list args) {
     const int result = host_call([&] { return ::vfprintf(host(file), format, args); });
     sync_flags(file);
+    return result;
+}
+
+// Fortified sprintf: a result that would pass the destination's size aborts,
+// as Darwin's __chk_fail does. A size of ~0 means the compiler didn't know it.
+int darwin_sprintf_chk(char* dest, int, std::size_t size, const char* format, ...) {
+    va_list args;
+    va_start(args, format);
+    const int result = size == static_cast<std::size_t>(-1) ? std::vsprintf(dest, format, args)
+                                                            : std::vsnprintf(dest, size, format, args);
+    va_end(args);
+    if (result >= 0 && size != static_cast<std::size_t>(-1) && static_cast<std::size_t>(result) >= size) {
+        std::fputs("nightcap: __sprintf_chk: buffer overflow detected\n", stderr);
+        std::abort();
+    }
     return result;
 }
 
@@ -218,6 +242,38 @@ int darwin_setvbuf(DarwinFile* file, char* buffer, int mode, std::size_t size) {
 
 void darwin_setbuf(DarwinFile* file, char* buffer) { ::setbuf(host(file), buffer); }
 
+// A free name in dir, as Darwin's mktemp makes one: prefix plus six random
+// characters. Null when dir is not a directory.
+char* temp_name_in(const char* dir, const char* prefix) {
+    struct stat info{};
+    if (dir == nullptr || dir[0] == '\0' || ::stat(dir, &info) != 0 || !S_ISDIR(info.st_mode)) return nullptr;
+    std::string base = dir;
+    if (base.back() != '/') base += '/';
+    base += prefix;
+    constexpr std::size_t kMaxPath = 1024;
+    if (base.size() + 6 >= kMaxPath) return nullptr;
+    static constexpr char kChars[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    for (int attempt = 0; attempt < 100; ++attempt) {
+        unsigned char random[6];
+        if (::getrandom(random, sizeof random, 0) != static_cast<ssize_t>(sizeof random)) return nullptr;
+        std::string name = base;
+        for (unsigned char r : random) name += kChars[r % (sizeof kChars - 1)];
+        if (::lstat(name.c_str(), &info) != 0 && errno == ENOENT) return strdup(name.c_str());
+    }
+    return nullptr;
+}
+
+// Darwin tries $TMPDIR, then dir, then P_tmpdir, then /tmp.
+char* darwin_tempnam(const char* dir, const char* prefix) {
+    if (prefix == nullptr) prefix = "tmp.";
+    const char* const candidates[] = {std::getenv("TMPDIR"), dir, "/var/tmp/", "/tmp/"};
+    for (const char* candidate : candidates) {
+        if (char* name = temp_name_in(candidate, prefix)) return name;
+    }
+    store_host_errno();
+    return nullptr;
+}
+
 }  // namespace
 
 void register_stdio(loader::HostLibrary& library) {
@@ -240,11 +296,15 @@ void register_stdio(loader::HostLibrary& library) {
     define(library, "_getc", &darwin_getc);
     define(library, "_fgetc", &darwin_fgetc);
     define(library, "_ungetc", &darwin_ungetc);
+    define(library, "_getchar", &darwin_getchar);
+    define(library, "_flockfile", &darwin_flockfile);
+    define(library, "_funlockfile", &darwin_funlockfile);
     define(library, "_getwc", &darwin_getwc);
     define(library, "_ungetwc", &darwin_ungetwc);
     define(library, "_fputwc", &darwin_fputwc);
     define(library, "_fprintf", &darwin_fprintf);
     define(library, "_vfprintf", &darwin_vfprintf);
+    define(library, "___sprintf_chk", &darwin_sprintf_chk);
     define(library, "___srget", &darwin_srget);
     define(library, "___swbuf", &darwin_swbuf);
     define(library, "_fseek", &darwin_fseek);
@@ -258,6 +318,7 @@ void register_stdio(loader::HostLibrary& library) {
     define(library, "_fileno", &darwin_fileno);
     define(library, "_setvbuf", &darwin_setvbuf);
     define(library, "_setbuf", &darwin_setbuf);
+    define(library, "_tempnam", &darwin_tempnam);
 }
 
 }  // namespace nightcap::darwin

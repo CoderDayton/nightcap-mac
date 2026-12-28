@@ -12,6 +12,7 @@
 #include <thread>
 #include <vector>
 
+#include "nightcap/darwin/coregraphics.h"
 #include "nightcap/darwin/foundation.h"
 #include "probe_image.h"
 
@@ -54,6 +55,27 @@ TEST_F(DarwinFoundation, ShortAsciiStringsAreTaggedPointers) {
     EXPECT_EQ(call("_probe_short_strings_are_tagged"), 0xfff);
 }
 
+TEST_F(DarwinFoundation, CfPropertyListsRoundTripInBinaryAndXml) {
+    EXPECT_EQ(call("_probe_cf_property_list_round_trip"), 0xf);
+}
+
+TEST_F(DarwinFoundation, CfRunLoopObserversSeeEveryActivityAndHandlerTimersFire) {
+    // Entry, BeforeTimers, BeforeSources, BeforeWaiting, AfterWaiting, Exit.
+    EXPECT_EQ(call("_probe_cf_run_loop_observer"), 0x200 | 0x100 | 0xe7);
+}
+
+TEST_F(DarwinFoundation, CfCalloutTimersFireWithTheirInfoAndReleaseIt) {
+    EXPECT_EQ(call("_probe_cf_callout_timer"), 1 | 2 | 4 | 8);
+}
+
+TEST_F(DarwinFoundation, CfSocketDeliversDataOnTheRunLoopAndClosesOnInvalidate) {
+    EXPECT_EQ(call("_probe_cf_socket_data"), 7);
+}
+
+TEST_F(DarwinFoundation, CfAttributedStringKeepsRunsAndMergesNeighbours) {
+    EXPECT_EQ(call("_probe_cf_attributed_string_runs"), 11 + 100 + 1000 + 10000 + 100000);
+}
+
 TEST_F(DarwinFoundation, CfCreateFunctionsAutoreleaseNothing) {
     EXPECT_EQ(call("_probe_cf_create_autoreleases_nothing"), 0);
 }
@@ -83,6 +105,9 @@ TEST_F(DarwinFoundation, DataEncodesBase64) { EXPECT_EQ(call("_probe_data_base64
 TEST_F(DarwinFoundation, UrlsResolveAgainstABase) { EXPECT_EQ(call("_probe_url_resolve"), 0x1ff); }
 
 TEST_F(DarwinFoundation, FileUrlsEncodeAndJoinPaths) { EXPECT_EQ(call("_probe_url_file"), 0x1f); }
+TEST_F(DarwinFoundation, UrlComponentsBuildAndParseUrls) { EXPECT_EQ(call("_probe_url_components"), 0x3f); }
+TEST_F(DarwinFoundation, UrlComponentsListTheirQueryItems) { EXPECT_EQ(call("_probe_url_query_items"), 0x7f); }
+TEST_F(DarwinFoundation, ValuesBoxGeometryAndPointers) { EXPECT_EQ(call("_probe_values"), 0x3f); }
 
 TEST_F(DarwinFoundation, ClassesBelongToTheMainBundle) { EXPECT_EQ(call("_probe_bundle_for_class"), 1); }
 
@@ -96,6 +121,24 @@ TEST_F(DarwinFoundation, StringsAreReadFromFilesAndFileUrlsOnly) {
     ASSERT_NE(read, nullptr);
     EXPECT_EQ(read(path.c_str()), 0x3f);
     unlink(path.c_str());
+}
+
+TEST_F(DarwinFoundation, TellsWhetherAFolderHoldsAnItem) {
+    const auto relationship = probe<long (*)(const char*, const char*)>(linker_, "_probe_relationship");
+    ASSERT_NE(relationship, nullptr);
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::path(::testing::TempDir()) / ("nightcap-relation-" + std::to_string(getpid()));
+    fs::create_directories(dir / "inner/deeper");
+    fs::create_directories(dir.string() + "-sibling");
+    constexpr long kContains = 0, kSame = 1, kOther = 2, kNoSuchFile = 260;
+    EXPECT_EQ(relationship(dir.c_str(), (dir / "inner/deeper").c_str()), kContains);
+    EXPECT_EQ(relationship(dir.c_str(), (dir / "inner/not-yet-made").c_str()), kContains);
+    EXPECT_EQ(relationship(dir.c_str(), (dir / "inner/..").c_str()), kSame);
+    EXPECT_EQ(relationship((dir / "inner").c_str(), dir.c_str()), kOther);
+    EXPECT_EQ(relationship(dir.c_str(), (dir.string() + "-sibling").c_str()), kOther) << "a shared prefix isn't inside";
+    EXPECT_EQ(relationship((dir / "missing").c_str(), dir.c_str()), -kNoSuchFile);
+    fs::remove_all(dir);
+    fs::remove_all(dir.string() + "-sibling");
 }
 
 TEST_F(DarwinFoundation, HiddenFilesAreReportedMissing) {
@@ -118,6 +161,7 @@ TEST_F(DarwinFoundation, HiddenFilesAreReportedMissing) {
 TEST_F(DarwinFoundation, RequestsKeepCaseInsensitiveHeaders) { EXPECT_EQ(call("_probe_request"), 7); }
 
 TEST_F(DarwinFoundation, CookiesMatchDomainPathAndScheme) { EXPECT_EQ(call("_probe_cookies"), 0x1f); }
+TEST_F(DarwinFoundation, CookieStorageHonoursItsAcceptPolicy) { EXPECT_EQ(call("_probe_cookie_policy"), 7); }
 
 std::vector<std::vector<HttpCookie>>& saved_cookies() {
     static std::vector<std::vector<HttpCookie>> saved;
@@ -184,6 +228,23 @@ TEST_F(DarwinFoundation, RelaunchingTheClientGoesToTheHandler) {
     EXPECT_EQ(call("_probe_relaunch"), 0);
     set_relaunch_handler({}, nullptr);
     EXPECT_EQ(relaunch_arguments(), (std::vector<std::string>{"-protocolString", "roblox-player:1+launchmode:play"}));
+}
+
+std::vector<std::pair<FileRequest, std::string>> g_files_asked;
+
+TEST_F(DarwinFoundation, FilesGoToTheDesktopOnlyWithAHandler) {
+    EXPECT_EQ(call("_probe_trash"), 512);
+    set_file_handler([](FileRequest request, const std::string& path) {
+        g_files_asked.emplace_back(request, path);
+        return request != FileRequest::kOpen;
+    });
+    EXPECT_EQ(call("_probe_open_command"), 2) << "a refused file ends the command with an error";
+    EXPECT_EQ(call("_probe_trash"), 1);
+    set_file_handler(nullptr);
+    EXPECT_EQ(g_files_asked, (std::vector<std::pair<FileRequest, std::string>>{
+                                 {FileRequest::kShowInFolder, "/a b/c.lua"},
+                                 {FileRequest::kOpen, "/a b"},
+                                 {FileRequest::kTrash, "/a b/c.lua"}}));
 }
 
 std::vector<std::string>& notifications() {
@@ -323,6 +384,21 @@ TEST_F(DarwinFoundation, CoreFoundationStringsBridge) { EXPECT_EQ(call("_probe_c
 TEST_F(DarwinFoundation, CoreFoundationCollectionsBridge) { EXPECT_EQ(call("_probe_cf_collections"), 712); }
 
 TEST_F(DarwinFoundation, RunLoopTimesOutWhenIdle) { EXPECT_EQ(call("_probe_cf_run_loop"), 3); }
+
+TEST_F(DarwinFoundation, PrivateModeRunsOnlyItsOwnSources) { EXPECT_EQ(call("_probe_cf_private_mode"), 31); }
+
+TEST_F(DarwinFoundation, StudiosSourceInTwoCommonModesLeavesWithItsLast) {
+    use_host_displays(true);
+    EXPECT_EQ(call("_probe_cf_source_two_common_modes"), 15);
+    use_host_displays(false);
+}
+TEST_F(DarwinFoundation, ThePlayersSourceLeavesOncePerRemoval) {
+    EXPECT_EQ(call("_probe_cf_source_two_common_modes"), 2);
+}
+
+TEST_F(DarwinFoundation, PrivateModeRunsItsOwnTimers) { EXPECT_EQ(call("_probe_cf_private_timer"), 7); }
+
+TEST_F(DarwinFoundation, SocketLeavingOneModeStaysInTheOther) { EXPECT_EQ(call("_probe_cf_socket_two_modes"), 1); }
 
 #ifdef NIGHTCAP_DARWIN_ROOT
 class DarwinFoundationExceptions : public ::testing::Test {

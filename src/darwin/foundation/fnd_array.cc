@@ -86,6 +86,18 @@ Id array_object_at(Id self, Sel, std::uint64_t index) {
 }
 Id array_first(Id self, Sel) { return items_of(self).empty() ? nullptr : items_of(self).front(); }
 Id array_last(Id self, Sel) { return items_of(self).empty() ? nullptr : items_of(self).back(); }
+// Concurrent enumeration runs in order; reverse walks from the end.
+std::uint64_t array_index_passing(Id self, Sel, std::uint64_t options, const void* block) {
+    constexpr std::uint64_t kReverse = 1 << 1;
+    const Items items = items_of(self);
+    const std::size_t count = items.size();
+    signed char stop = 0;
+    for (std::size_t n = 0; n < count && stop == 0; ++n) {
+        const std::size_t i = (options & kReverse) != 0 ? count - 1 - n : n;
+        if (call_block<signed char>(block, items[i], static_cast<std::uint64_t>(i), &stop) != 0) return i;
+    }
+    return 0x7fffffffffffffffULL;
+}
 std::uint64_t array_index_of(Id self, Sel, Id object) {
     const Items& items = items_of(self);
     for (std::size_t i = 0; i < items.size(); ++i) {
@@ -333,6 +345,7 @@ void define_collections() {
                           .method("lastObject", array_last)
                           .method("indexOfObject:", array_index_of)
                           .method("indexOfObjectIdenticalTo:", array_index_of_identical)
+                          .method("indexOfObjectWithOptions:passingTest:", array_index_passing)
                           .method("containsObject:", array_contains)
                           .method("isEqualToArray:", array_equal_to)
                           .method("isEqual:", array_equal_to)

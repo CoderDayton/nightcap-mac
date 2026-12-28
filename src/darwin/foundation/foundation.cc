@@ -64,7 +64,7 @@ objc::Sel ns_selector_from_string(Id name) {
 }
 Id ns_search_paths(std::int64_t directory, std::uint64_t, bool) { return array_from({fnd::search_path(directory)}); }
 Id ns_home_directory() {
-    const char* home = std::getenv("HOME");
+    const char* home = home_directory();
     return string_utf8(home != nullptr ? home : "/");
 }
 Id ns_temporary_directory() {
@@ -74,9 +74,29 @@ Rect ns_inset_rect(Rect r, double dx, double dy) { return {r.x + dx, r.y + dy, r
 bool ns_point_in_rect(Point p, Rect r) {
     return p.x >= r.x && p.y >= r.y && p.x < r.x + r.width && p.y < r.y + r.height;
 }
+// Flipped views own their top edge instead of their bottom one.
+bool ns_mouse_in_rect(Point p, Rect r, bool flipped) {
+    const bool vertical = flipped ? p.y >= r.y && p.y < r.y + r.height : p.y > r.y && p.y <= r.y + r.height;
+    return p.x >= r.x && p.x < r.x + r.width && vertical;
+}
+bool ns_is_empty_rect(Rect r) { return !(r.width > 0 && r.height > 0); }
+bool ns_equal_rects(Rect a, Rect b) { return a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height; }
+Rect ns_union_rect(Rect a, Rect b) {
+    if (ns_is_empty_rect(a)) return ns_is_empty_rect(b) ? Rect{} : b;
+    if (ns_is_empty_rect(b)) return a;
+    const double x = std::min(a.x, b.x), y = std::min(a.y, b.y);
+    return {x, y, std::max(a.x + a.width, b.x + b.width) - x, std::max(a.y + a.height, b.y + b.height) - y};
+}
+// Apple's form: the four code characters between single quotes.
+Id ns_file_type_for_hfs_type_code(std::uint32_t code) {
+    std::string text = "'";
+    for (int shift = 24; shift >= 0; shift -= 8) text += static_cast<char>((code >> shift) & 0xff);
+    return string_utf8(text + "'");
+}
 
 Rect g_zero_rect{};
 Size g_zero_size{};
+const double g_zero_point[2] = {0, 0};
 std::map<std::string, Id>& constants() {
     static std::map<std::string, Id> table;
     return table;
@@ -88,6 +108,7 @@ void define_all() {
     define_strings();
     define_values();
     define_collections();
+    define_attributed_strings();
     define_dictionaries();
     define_data();
     define_system();
@@ -111,9 +132,11 @@ void define_all() {
     const std::pair<const char*, const char*> keyed[] = {
         {"NSLocalizedDescriptionKey", "NSLocalizedDescription"},
         {"NSUnderlyingErrorKey", "NSUnderlyingError"},
+        {"NSHTTPCookieDiscard", "Discard"},
         {"NSHTTPCookieDomain", "Domain"},
         {"NSHTTPCookieExpires", "Expires"},
         {"NSHTTPCookieName", "Name"},
+        {"NSHTTPCookieOriginURL", "OriginURL"},
         {"NSHTTPCookiePath", "Path"},
         {"NSHTTPCookieSecure", "Secure"},
         {"NSHTTPCookieValue", "Value"},
@@ -123,7 +146,8 @@ void define_all() {
          {"NSArgumentDomain", "NSProcessInfoPowerStateDidChangeNotification",
           "NSProcessInfoThermalStateDidChangeNotification", "NSInvalidArgumentException", "NSRangeException",
           "NSGenericException", "NSInternalInconsistencyException", "NSFilePosixPermissions", "NSCocoaErrorDomain",
-          "NSPOSIXErrorDomain", "NSURLErrorDomain"}) {
+          "NSPOSIXErrorDomain", "NSURLErrorDomain", "NSFileTypeDirectory", "NSFileTypeRegular",
+          "NSFileTypeSymbolicLink"}) {
         constants()[std::string("_") + name] = constant_string(name);
     }
 }
@@ -199,7 +223,13 @@ loader::HostLibrary make_foundation() {
           "NSKeyedUnarchiver",
           "NSAppleEventManager",
           "NSBackgroundActivityScheduler",
-          "NSDateFormatter"}) {
+          "NSDateFormatter",
+          "NSURLComponents",
+          "NSValue",
+          "NSAttributedString",
+          "NSMutableAttributedString",
+          "NSUserNotification",
+          "NSUserNotificationCenter"}) {
         objc::Class cls = objc::class_named(name);
         define(library, std::string("_OBJC_CLASS_$_") + name, cls);
         define(library, std::string("_OBJC_METACLASS_$_") + name, cls->isa);
@@ -216,8 +246,14 @@ loader::HostLibrary make_foundation() {
     define(library, "_NSTemporaryDirectory", &ns_temporary_directory);
     define(library, "_NSInsetRect", &ns_inset_rect);
     define(library, "_NSPointInRect", &ns_point_in_rect);
+    define(library, "_NSMouseInRect", &ns_mouse_in_rect);
+    define(library, "_NSIsEmptyRect", &ns_is_empty_rect);
+    define(library, "_NSEqualRects", &ns_equal_rects);
+    define(library, "_NSUnionRect", &ns_union_rect);
+    define(library, "_NSFileTypeForHFSTypeCode", &ns_file_type_for_hfs_type_code);
     define(library, "_NSZeroRect", &g_zero_rect);
     define(library, "_NSZeroSize", &g_zero_size);
+    define(library, "_NSZeroPoint", const_cast<double*>(g_zero_point));
     return library;
 }
 
@@ -298,6 +334,8 @@ loader::HostLibrary make_gamecontroller() {
     loader::HostLibrary library = string_constants("GameController", {
         "GCControllerDidConnectNotification",
         "GCControllerDidDisconnectNotification",
+        "GCMouseDidConnectNotification",
+        "GCMouseDidDisconnectNotification",
         "GCHapticsLocalityHandles",
         "GCHapticsLocalityLeftHandle",
         "GCHapticsLocalityLeftTrigger",
@@ -340,9 +378,45 @@ loader::HostLibrary make_gamecontroller() {
     return library;
 }
 
+loader::HostLibrary make_cfnetwork() {
+    loader::HostLibrary library =
+        string_constants("CFNetwork", {"kCFProxyHostNameKey", "kCFProxyPasswordKey", "kCFProxyPortNumberKey",
+                                       "kCFProxyTypeFTP", "kCFProxyTypeHTTP", "kCFProxyTypeHTTPS", "kCFProxyTypeKey",
+                                       "kCFProxyTypeNone", "kCFProxyTypeSOCKS", "kCFProxyUsernameKey"});
+    register_proxy_autoconfig(library);
+    return library;
+}
+
 loader::HostLibrary make_imageio() {
-    return string_constants("ImageIO", {},
-                            {{"kCGImagePropertyPixelWidth", "PixelWidth"}, {"kCGImagePropertyPixelHeight", "PixelHeight"}});
+    loader::HostLibrary library = string_constants(
+        "ImageIO", {}, {{"kCGImagePropertyPixelWidth", "PixelWidth"}, {"kCGImagePropertyPixelHeight", "PixelHeight"}});
+    register_image_io(library);
+    return library;
+}
+
+loader::HostLibrary make_diskarbitration() {
+    loader::HostLibrary library =
+        string_constants("DiskArbitration", {}, {{"kDADiskDescriptionDeviceModelKey", "DADeviceModel"}});
+    register_disk_arbitration(library);
+    return library;
+}
+
+loader::HostLibrary make_gss() {
+    // Apple's gssapi.h packs to 2 on x86_64, so elements sits at offset 4.
+#pragma pack(push, 2)
+    struct OidDesc {
+        std::uint32_t length;
+        const void* elements;
+    };
+#pragma pack(pop)
+    static_assert(sizeof(OidDesc) == 12);
+    // GSS_C_NT_HOSTBASED_SERVICE, 1.2.840.113554.1.2.1.4 (RFC 2744).
+    static const unsigned char hostbased[] = {0x2a, 0x86, 0x48, 0x86, 0xf7, 0x12, 0x01, 0x02, 0x01, 0x04};
+    static OidDesc hostbased_oid{sizeof hostbased, hostbased};
+    loader::HostLibrary library = string_constants("GSS", {});
+    define(library, "___gss_c_nt_hostbased_service_oid_desc", &hostbased_oid);
+    register_gss(library);
+    return library;
 }
 
 void ensure_foundation_defined() { ensure_defined(); }

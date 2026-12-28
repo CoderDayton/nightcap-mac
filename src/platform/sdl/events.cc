@@ -34,8 +34,10 @@ Payload FromWindow(SDL_Window* window, const SDL_Event& event) {
     case SDL_EVENT_WINDOW_RESIZED: return Resized(window, WindowChange::kResized);
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED: return Resized(window, WindowChange::kPixelSizeChanged);
     case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED: return Resized(window, WindowChange::kDisplayScaleChanged);
+    case SDL_EVENT_WINDOW_DISPLAY_CHANGED: return Resized(window, WindowChange::kDisplayChanged);
     case SDL_EVENT_WINDOW_ENTER_FULLSCREEN: return Resized(window, WindowChange::kEnterFullscreen);
     case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN: return Resized(window, WindowChange::kLeaveFullscreen);
+    case SDL_EVENT_WINDOW_EXPOSED: return Resized(window, WindowChange::kExposed);
     default: return std::nullopt;
     }
 }
@@ -98,6 +100,16 @@ Payload FromMouse(const SDL_Event& event, bool relative) {
     }
 }
 
+Payload FromDrop(const SDL_DropEvent& drop) {
+    DropEvent out{.x = drop.x, .y = drop.y, .data = drop.data != nullptr ? drop.data : ""};
+    switch (drop.type) {
+    case SDL_EVENT_DROP_FILE: out.part = DropPart::kFile; return out;
+    case SDL_EVENT_DROP_TEXT: out.part = DropPart::kText; return out;
+    case SDL_EVENT_DROP_COMPLETE: return out;
+    default: return std::nullopt;
+    }
+}
+
 Payload FromDevices(const SDL_Event& event) {
     switch (event.type) {
     case SDL_EVENT_GAMEPAD_ADDED:
@@ -117,12 +129,14 @@ Payload FromDevices(const SDL_Event& event) {
     case SDL_EVENT_AUDIO_DEVICE_ADDED:
     case SDL_EVENT_AUDIO_DEVICE_REMOVED:
     case SDL_EVENT_AUDIO_DEVICE_FORMAT_CHANGED: return AudioDevicesChangedEvent{};
+    case SDL_EVENT_KEYMAP_CHANGED: return KeyboardLayoutChangedEvent{};
     default: return std::nullopt;
     }
 }
 
 Payload Convert(SDL_Window* window, const SDL_Event& event, bool relative) {
     if (event.type >= SDL_EVENT_WINDOW_FIRST && event.type <= SDL_EVENT_WINDOW_LAST) return FromWindow(window, event);
+    if (event.type >= SDL_EVENT_DROP_FILE && event.type <= SDL_EVENT_DROP_POSITION) return FromDrop(event.drop);
     if (Payload payload = FromKeyboard(event)) return payload;
     if (Payload payload = FromMouse(event, relative)) return payload;
     return FromDevices(event);

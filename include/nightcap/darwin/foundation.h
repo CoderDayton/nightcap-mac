@@ -33,7 +33,11 @@ loader::HostLibrary make_corehaptics();
 loader::HostLibrary make_gamecontroller();
 // UTType and the image, movie, text and audio types.
 loader::HostLibrary make_uniformtypeidentifiers();
+loader::HostLibrary make_cfnetwork();
+loader::HostLibrary make_diskarbitration();
+loader::HostLibrary make_gss();
 loader::HostLibrary make_imageio();
+loader::HostLibrary make_libxml2();
 // Radial stick deadzone, 0 (off) to 0.5 of the stick's travel; the rest is
 // rescaled to the full range. Roblox's own deadzone still applies on top.
 void set_stick_deadzone(double fraction);
@@ -61,6 +65,11 @@ void set_notification_handler(NotificationHandler handler);
 using BrowserHandler = bool (*)(const std::string& url);
 void set_browser_handler(BrowserHandler handler);
 
+// Local files the client gives to the desktop. With no handler set, as for the Player, every request is refused.
+enum class FileRequest { kOpen, kShowInFolder, kTrash };
+using FileHandler = bool (*)(FileRequest request, const std::string& path);
+void set_file_handler(FileHandler handler);
+
 // Ad web views then load nothing and show nothing; the client's calls on them still succeed.
 void set_inert_ads(bool inert);
 
@@ -80,5 +89,8 @@ struct CookieStore {
     Save save = nullptr;
 };
 void set_cookie_store(CookieStore store);
+
+// Writes the client's user defaults to $HOME/Library/Preferences/<bundle id>.plist if any changed.
+void flush_user_defaults();
 
 }

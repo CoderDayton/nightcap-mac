@@ -56,6 +56,17 @@ bool is_roblox_launch_link(std::string_view text) {
     return true;
 }
 
+bool is_roblox_place_path(std::string_view text) {
+    if (!text.starts_with('/') || text.size() > kMaximumLaunchLinkBytes) return false;
+    if (text.find('\0') != std::string_view::npos) return false;
+    const std::string_view name = text.substr(text.rfind('/') + 1);
+    const std::size_t dot = name.rfind('.');
+    if (dot == std::string_view::npos) return false;
+    const std::string_view extension = name.substr(dot);
+    return extension.size() <= 6 && (starts_with_folded(extension, ".rbxlx") ||
+                                     (extension.size() == 5 && starts_with_folded(extension, ".rbxl")));
+}
+
 std::string redact_launch_links(std::string_view text) {
     std::string out;
     out.reserve(text.size());

@@ -4,6 +4,7 @@
 set(NIGHTCAP_UI_DIALOG_SOURCES
   app/arguments.cc
   app/arguments.h
+  app/color_picker.cc
   app/dialog_session.cc
   app/dialog_session.h
   app/dialog_state.cc
@@ -53,6 +54,8 @@ set(NIGHTCAP_UI_SETTINGS_SOURCES
   bridge/font_controller.h
   bridge/gpu_controller.cc
   bridge/gpu_controller.h
+  bridge/experiences_controller.cc
+  bridge/experiences_controller.h
   bridge/launch_controller.cc
   bridge/launch_controller.h
   bridge/pages.cc
@@ -97,6 +100,14 @@ set(NIGHTCAP_UI_SETTINGS_SOURCES
   bridge/nightcap_updates_controller.h
   bridge/updater_job.cc
   bridge/updater_job.h
+  bridge/studio_controller.cc
+  bridge/studio_controller.h
+  bridge/studio_mcp_controller.cc
+  bridge/studio_mcp_controller.h
+  bridge/thumbnails.cc
+  bridge/thumbnails.h
+  bridge/studio_menu_controller.cc
+  bridge/studio_menu_controller.h
   bridge/updates_controller.cc
   bridge/updates_controller.h
   bridge/vrr_controller.cc
@@ -132,6 +143,7 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/components/DockButton.qml
   qml/components/FooterBar.qml
   qml/components/Keycap.qml
+  qml/components/AppArt.qml
   qml/components/LaunchDock.qml
   qml/components/LinkButton.qml
   qml/components/UpdateBanner.qml
@@ -142,6 +154,8 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/components/NumberField.qml
   qml/components/SecretControl.qml
   qml/components/ServerRow.qml
+  qml/components/ExperienceArt.qml
+  qml/components/ExperienceCard.qml
   qml/components/Segment.qml
   qml/components/SettingControl.qml
   qml/components/SettingRow.qml
@@ -183,6 +197,8 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/pages/ProblemPage.qml
   qml/pages/SettingsCard.qml
   qml/pages/ServersPage.qml
+  qml/pages/AiToolsPage.qml
+  qml/pages/ExperiencesPage.qml
   qml/pages/SettingsPage.qml
   qml/pages/SoundsCard.qml
   qml/pages/StorageCard.qml
@@ -194,6 +210,7 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/dialogs/GamescopeSheet.qml
   qml/dialogs/NameSheet.qml
   qml/dialogs/SearchHit.qml
+  qml/dialogs/ExperienceSheet.qml
   qml/dialogs/SearchSheet.qml
   qml/dialogs/Sheet.qml
   qml/dialogs/TextSheet.qml
@@ -225,6 +242,7 @@ set(NIGHTCAP_UI_ICONS
   qml/icons/reset.svg
   qml/icons/search.svg
   qml/icons/servers.svg
+  qml/icons/plug.svg
   qml/icons/edit.svg
   qml/icons/sound.svg
   qml/icons/system.svg

@@ -43,5 +43,46 @@ TEST(LaunchFlagsTest, AddsOnlyFlagsTheClientAppliesOnItsOwn) {
 
 TEST(LaunchFlagsTest, LeavesAnythingButAnObjectAlone) { EXPECT_EQ(AddLaunchFlags("not json", true), "not json"); }
 
+// Studio's mapped memory-profile file can be truncated under it at startup.
+TEST(LaunchFlagsTest, StudioWritesItsMemoryProfileWithoutAMapping) {
+    const nlohmann::json flags = nlohmann::json::parse(StudioLaunchFlags());
+    EXPECT_EQ(flags.at("FIntMmapForMemProfStorageThrottle"), "0");
+}
+
+TEST(LaunchFlagsTest, OnlyStudioKeepsItsCacheIndexWithItsDownloads) {
+    const nlohmann::json studio = nlohmann::json::parse(StudioLaunchFlags());
+    const nlohmann::json player = With(nlohmann::json::object());
+    for (const char* location : {"FIntRbxStorageDBLocation", "FIntRbxStorageFCLocation"}) {
+        EXPECT_EQ(studio.value(location, ""), "2") << location;
+        EXPECT_FALSE(player.contains(location)) << location;
+    }
+}
+
+TEST(LaunchFlagsTest, OnlyStudioDrawsItsMenuBarInTheWindow) {
+    const nlohmann::json studio = nlohmann::json::parse(StudioLaunchFlags());
+    EXPECT_EQ(studio.value("FFlagDebugForceSystemMenuToShowOnMac", ""), "True");
+    EXPECT_FALSE(With(nlohmann::json::object()).contains("FFlagDebugForceSystemMenuToShowOnMac"));
+}
+
+TEST(LaunchFlagsTest, StudioRunsAtAFasterScreensRateUnlessTheUserPickedOne) {
+    constexpr const char* kTarget = "DFIntTaskSchedulerTargetFps";
+    const auto studio = [&](double hz, std::optional<long long> saved) {
+        return nlohmann::json::parse(StudioLaunchFlags(hz, saved)).value(kTarget, "");
+    };
+    EXPECT_EQ(studio(120, -1), "120");
+    EXPECT_EQ(studio(143.91, std::nullopt), "144");
+    EXPECT_EQ(studio(120, 60), "");
+    EXPECT_EQ(studio(59.94, -1), "");
+    EXPECT_EQ(studio(30, -1), "");
+    EXPECT_EQ(studio(0, -1), "");
+    EXPECT_FALSE(With(nlohmann::json::object()).contains(kTarget));
+}
+
+TEST(LaunchFlagsTest, StudiosOwnLimitBeatsItsSavedCapAndTheScreen) {
+    constexpr const char* kTarget = "DFIntTaskSchedulerTargetFps";
+    EXPECT_EQ(nlohmann::json::parse(StudioLaunchFlags(144, 60, 30)).value(kTarget, ""), "30");
+    EXPECT_EQ(nlohmann::json::parse(StudioLaunchFlags(0, std::nullopt, 9999)).value(kTarget, ""), "9999");
+}
+
 }  // namespace
 }  // namespace nightcap::run

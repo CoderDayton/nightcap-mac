@@ -207,17 +207,24 @@ bool load_runtime(const std::filesystem::path& fixture, nightcap::loader::Linker
     linker->add_host_library(darwin::make_metal());
     linker->add_host_library(darwin::make_corehaptics());
     linker->add_host_library(darwin::make_gamecontroller());
+    linker->add_host_library(darwin::make_cfnetwork());
+    linker->add_host_library(darwin::make_diskarbitration());
+    linker->add_host_library(darwin::make_gss());
     linker->add_host_library(darwin::make_imageio());
+    linker->add_host_library(darwin::make_libxml2());
     linker->add_host_library(darwin::make_corefoundation());
     linker->add_host_library(darwin::make_appkit());
     linker->add_host_library(darwin::make_quartzcore());
     linker->add_host_library(darwin::make_carbon());
+    linker->add_host_library(darwin::make_applicationservices());
     linker->add_host_library(darwin::make_coregraphics());
+    linker->add_host_library(darwin::make_colorsync());
     linker->add_host_library(darwin::make_iokit());
     linker->add_host_library(darwin::make_security());
     linker->add_host_library(darwin::make_coretext());
     linker->add_host_library(darwin::make_coreaudio());
     linker->add_host_library(darwin::make_audiotoolbox());
+    linker->add_host_library(darwin::make_audiounit());
     linker->add_host_library(darwin::make_corevideo());
     linker->add_host_library(darwin::make_iosurface());
     linker->add_host_library(darwin::make_coremedia());
@@ -225,9 +232,11 @@ bool load_runtime(const std::filesystem::path& fixture, nightcap::loader::Linker
     linker->add_host_library(darwin::make_opengl());
     linker->add_host_library(darwin::make_systemconfiguration());
     linker->add_host_library(darwin::make_network());
+    linker->add_host_library(darwin::make_uniformtypeidentifiers());
     linker->add_host_library(darwin::make_coreservices());
     linker->add_host_library(darwin::make_libbsm());
     linker->add_host_library(darwin::make_libresolv());
+    linker->add_host_library(darwin::make_libiconv());
     darwin::attach_objc(*linker);
     if (const auto loaded = linker->load_executable(fixture); !loaded) {
         std::fprintf(stderr, "export_stress: cannot load %s: %s\n", fixture.c_str(), loaded.error().message.c_str());

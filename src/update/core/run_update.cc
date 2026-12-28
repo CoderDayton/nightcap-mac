@@ -121,7 +121,7 @@ private:
         const auto active = product_.ActiveSummary(context_);
         const nlohmann::json state = LoadStateOrEmpty(state_path_);
         const bool stale = product_.IsStale(active, state);
-        if (stale && phase_ == "current") phase_ = "blocked";
+        if (stale && phase_ == "current" && product_.StaleBlocks()) phase_ = "blocked";
         (void)UpdateState(state_path_, [&](nlohmann::json& value) {
             value["active"] = active ? active->ToJson() : nlohmann::json(nullptr);
             value["stale"] = stale;
@@ -131,10 +131,7 @@ private:
             value["updated_at"] = NowEpoch();
         });
         Log("[native-updater] " + message_);
-        if (stale) {
-            Log("[native-updater] warning: the active " + display_ +
-                " payload is out of date and joining an experience can be refused");
-        }
+        if (stale) Log("[native-updater] warning: " + product_.StaleWarning());
         outcome.message = message_;
         outcome.installed_version = installed_version_;
         if (active) outcome.active_payload_id = active->payload_id;
@@ -182,7 +179,7 @@ private:
         if (plan.finished) {
             message_ = plan.message;
             phase_ = plan.phase;
-            if (plan.run_gc) message_ += CollectGarbage();
+            if (plan.run_gc) message_ += CollectGarbage(false);
             return {};
         }
         return RunCandidates(plan);
@@ -305,22 +302,23 @@ private:
             message_ = passed ? label + " passed two test launches and is current"
                               : "installed " + label + (problem.empty() ? "" : "; " + problem);
             for (std::size_t i = 0; i < reasons.size(); ++i) message_ += (i == 0 ? "; " : ", ") + reasons[i];
-            message_ += CollectGarbage();
+            message_ += CollectGarbage(true);
             phase_ = "current";
             return {};
         }
         const std::string last = reasons.empty() ? "no candidate could be installed" : reasons.back();
         if (!plan.current) return fail("no " + display_ + " payload could be installed; " + last);
-        phase_ = "blocked";
+        phase_ = product_.StaleBlocks() ? "blocked" : "current";
         message_ = "kept " + Label(plan.current->version_name, plan.current->client_version) + "; " + last;
-        if (plan.latest && product_.Compare(plan.latest->version_name, plan.current->version_name) > 0) {
+        if (product_.StaleBlocks() && plan.latest &&
+            product_.Compare(plan.latest->version_name, plan.current->version_name) > 0) {
             message_ += "; " + display_ + " " + plan.latest->version_name +
                         " is published, so this session can be rejected as outdated";
         }
         return {};
     }
 
-    std::string CollectGarbage() {
+    std::string CollectGarbage(bool activated) {
         if (KeepOldPayloads()) return {};
         auto current = store_.ReadCurrent();
         if (!current) {
@@ -331,6 +329,21 @@ private:
         if (*current && (*current)->contains("payload_id") && (**current)["payload_id"].is_string()) {
             gc.keep_always.insert((**current)["payload_id"].get<std::string>());
         }
+        // An open product may be running any of its payloads, so all of them stay.
+        bool held = false;
+        if (product_.InUse(context_)) {
+            std::error_code ignored;
+            for (const auto& entry : std::filesystem::directory_iterator(store_.payloads_dir(), ignored)) {
+                const std::string id = entry.path().filename().string();
+                if (product_.IsPayloadId(id) && gc.keep_always.insert(id).second) held = true;
+            }
+        }
+        const std::string note =
+            !held       ? std::string()
+            : activated ? "; " + display_ +
+                              " is open: restart it to use this build, and the next update after "
+                              "it closes removes the old one"
+                        : "; " + display_ + " is open, so its older build stays until an update after it closes";
         const nlohmann::json state = LoadStateOrEmpty(state_path_);
         if (state.contains("latest_downloaded")) {
             // Kept only while newer than the installed build, for the next run to install.
@@ -343,12 +356,12 @@ private:
         auto report = store_.CollectGarbage(gc);
         if (!report) {
             Log("[native-updater] warning: cleanup failed: " + report.error().message);
-            return {};
+            return note;
         }
         product_.CollectExtras(context_);
-        if (report->freed_bytes == 0 && report->removed_payloads == 0) return {};
+        if (report->freed_bytes == 0 && report->removed_payloads == 0) return note;
         return "; freed " + std::to_string(report->freed_bytes / kMiB) + " MiB from " +
-               std::to_string(report->removed_payloads) + " superseded payload(s)";
+               std::to_string(report->removed_payloads) + " superseded payload(s)" + note;
     }
 
     Product& product_;

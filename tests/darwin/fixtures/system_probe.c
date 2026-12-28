@@ -13,9 +13,12 @@ long sysconf(int);
 int proc_pidinfo(int, int, unsigned long long, void*, int);
 int uname(void*);
 void* getpwuid(unsigned);
+char* getenv(const char*);
 int getpwuid_r(unsigned, void*, char*, size_t, void**);
 int getrusage(int, void*);
 int gettimeofday(void*, void*);
+int waitpid(int, int*, int);
+int system(const char*);
 struct mach_timebase_info {
     unsigned numer, denom;
 };
@@ -29,6 +32,7 @@ int gethostuuid(unsigned char*, const void*);
 int _NSGetExecutablePath(char*, unsigned*);
 unsigned _dyld_image_count(void);
 const char* _dyld_get_image_name(unsigned);
+const void* _dyld_get_image_header(unsigned);
 
 static int result(int rc) { return rc == 0 ? 0 : *__error(); }
 
@@ -51,11 +55,14 @@ int probe_proc_pidinfo(int pid, int flavor, void* out, int size, int* error) {
 
 int probe_uname(void* out) { return result(uname(out)); }
 void* probe_getpwuid(unsigned uid) { return getpwuid(uid); }
+const char* probe_getenv(const char* name) { return getenv(name); }
 int probe_getpwuid_r(unsigned uid, void* pwd, char* buffer, size_t size, void** found) {
     return getpwuid_r(uid, pwd, buffer, size, found);
 }
 int probe_getrusage(int who, void* out) { return result(getrusage(who, out)); }
 int probe_gettimeofday(void* out) { return result(gettimeofday(out, 0)); }
+int probe_waitpid(int pid, int* status) { return waitpid(pid, status, 0) == pid ? 0 : *__error(); }
+int probe_system(const char* command) { return system(command); }
 
 unsigned long long probe_mach_time(struct mach_timebase_info* timebase) {
     if (mach_timebase_info(timebase) != 0) return 0;
@@ -80,5 +87,6 @@ int probe_gethostuuid(unsigned char* out) { return result(gethostuuid(out, 0)); 
 int probe_executable_path(char* out, unsigned* size) { return _NSGetExecutablePath(out, size); }
 unsigned probe_image_count(void) { return _dyld_image_count(); }
 const char* probe_image_name(unsigned index) { return _dyld_get_image_name(index); }
+const void* probe_image_header(unsigned index) { return _dyld_get_image_header(index); }
 
 int main(void) { return 0; }

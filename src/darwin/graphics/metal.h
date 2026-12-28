@@ -11,6 +11,8 @@
 
 #include "foundation/fnd.h"
 #include "nightcap/base/result.h"
+#include "nightcap/graphics/damage.h"
+#include "nightcap/graphics/surface_commits.h"
 
 namespace nightcap::metal {
 class Buffer;
@@ -39,7 +41,25 @@ void add_layer_methods(fnd::Builder& metal_layer);
 // Before a backend window is destroyed: its Metal layers let go of it.
 // 0 is every window.
 void close_layers(int window);
+// After its view's window moved to another backend window: a layer asks for that one on its next drawable.
+void forget_layers(int window);
 void settle_frames();
+// The window system asked backend `window` for a frame: a window whose layers present on surfaces of their
+// own commits its own surface, or SDL never takes an interactive resize.
+void expose_window(int window);
+// Views moved, hid, or came and went: split windows' surfaces follow, drawn or not.
+void sync_layers();
+// The layers and painted views whose surfaces show over their window's own, bottom first.
+std::vector<fnd::Id> layers_over_window();
+// Shows CPU-drawn XRGB pixels (the window's size in pixels) on backend `window`'s own surface, under its layers.
+// Fails where one layer presents on that surface, or off Wayland.
+graphics::PaintResult present_window_pixels(int window, const std::uint32_t* pixels, int width, int height,
+                                            std::size_t stride, const graphics::Damage& damage, bool opaque);
+// Shows the visible part of `view` on a surface of its own, stacked among the window's layers as the views are.
+// Does nothing, and loses `damage`, until `present_window_pixels` has succeeded once for the window.
+void present_view_pixels(fnd::Id view, int window, const std::uint32_t* pixels, int width, int height,
+                         std::size_t stride, const graphics::Damage& damage, bool opaque);
+void drop_view_pixels(fnd::Id view);
 
 #if NIGHTCAP_HAVE_METAL
 

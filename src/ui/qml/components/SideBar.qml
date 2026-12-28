@@ -8,16 +8,21 @@ import QtQuick.Layouts
 import QtQuick.Templates as T
 import org.kde.kirigami as Kirigami
 
-// Home, Servers and the settings pages down the side.
+// Home, Servers and the settings pages down the side; the Studio side has Experiences in Servers' place and only its
+// own pages.
 Rectangle {
     id: bar
 
     required property RecordList pages
-    // "home", "servers", or "" while a settings page shows.
+    // "home", "servers", "experiences", "aitools", or "" while a settings page shows.
     property string view: "home"
     property int current: 0
     property bool pagesShown: true
     property bool compact: false
+    // "player" or "studio"; the list fades in again when it changes.
+    property string side: "player"
+    // The pageIds to list, each under its own section; empty lists every page.
+    property var only: []
     // The brand row's icon and the version under the name.
     property string iconSource: ""
     property string version: ""
@@ -30,10 +35,17 @@ Rectangle {
     signal picked(int index)
     signal homeRequested
     signal serversRequested
+    signal experiencesRequested
+    signal aiToolsRequested
     signal searchRequested
     signal aboutRequested
 
-    implicitWidth: bar.compact ? Style.px(64) : Math.round(Math.max(Style.px(248), Math.min(Style.px(340), bar.room * 0.22)))
+    onSideChanged: sideFade.restart()
+
+    // The width open, which the dock's app switch follows even while the bar is compact.
+    readonly property real openWidth: Math.round(Math.max(Style.px(248), Math.min(Style.px(340), bar.room * 0.22)))
+
+    implicitWidth: bar.compact ? Style.px(64) : bar.openWidth
     // A touch lighter at the top, settling to the bar's own shade at the foot.
     gradient: Gradient {
         GradientStop {
@@ -108,8 +120,11 @@ Rectangle {
 
                         Words {
                             Layout.fillWidth: true
-                            text: "Nightcap"
+                            text: bar.side === "studio" ? "Nightcap Studio" : "Nightcap"
                             font.pixelSize: Style.textTitle
+                            // Shrinks before it cuts "Nightcap Studio" short.
+                            fontSizeMode: Text.HorizontalFit
+                            minimumPixelSize: Style.textBody
                             font.weight: Font.Bold
                             elide: Text.ElideRight
                             Accessible.role: Accessible.Heading
@@ -289,6 +304,17 @@ Rectangle {
                 width: list.width
                 spacing: Style.unit
 
+                NumberAnimation {
+                    id: sideFade
+
+                    target: nav
+                    property: "opacity"
+                    from: 0
+                    to: 1
+                    duration: Style.normal
+                    easing.type: Easing.OutCubic
+                }
+
                 NavItem {
                     objectName: "homeNav"
                     Layout.fillWidth: true
@@ -300,12 +326,23 @@ Rectangle {
                 }
                 NavItem {
                     objectName: "serversNav"
+                    visible: bar.side === "player"
                     Layout.fillWidth: true
                     text: qsTr("Servers")
                     glyph: "servers"
                     current: bar.view === "servers"
                     compact: bar.compact
                     onClicked: bar.serversRequested()
+                }
+                NavItem {
+                    objectName: "experiencesNav"
+                    visible: bar.side === "studio"
+                    Layout.fillWidth: true
+                    text: qsTr("Experiences")
+                    glyph: "game"
+                    current: bar.view === "experiences"
+                    compact: bar.compact
+                    onClicked: bar.experiencesRequested()
                 }
 
                 Repeater {
@@ -314,17 +351,21 @@ Rectangle {
                     ColumnLayout {
                         id: entry
 
+                        required property string pageId
                         required property string title
                         required property string glyph
                         required property string heading
+                        required property string studioSection
                         required property int index
+                        readonly property string shownHeading: bar.only.length === 0 ? entry.heading : entry.studioSection
 
+                        visible: bar.only.length === 0 || bar.only.includes(entry.pageId)
                         Layout.fillWidth: true
                         spacing: Style.unit
 
                         // Each section starts under a line.
                         Rectangle {
-                            visible: entry.heading !== ""
+                            visible: entry.shownHeading !== ""
                             Layout.fillWidth: true
                             // The heading under it needs no room of its own; the icon strip has none to space it.
                             Layout.topMargin: bar.compact ? Style.unit : 0
@@ -335,10 +376,10 @@ Rectangle {
                             color: Qt.alpha(Kirigami.Theme.textColor, Style.divider)
                         }
                         Words {
-                            visible: !bar.compact && entry.heading !== ""
+                            visible: !bar.compact && entry.shownHeading !== ""
                             Layout.fillWidth: true
                             Layout.leftMargin: Style.unit * 3
-                            text: entry.heading
+                            text: entry.shownHeading
                             font.pixelSize: Style.textSmall
                             font.weight: Font.DemiBold
                             color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
@@ -352,6 +393,17 @@ Rectangle {
                             current: bar.view === "" && bar.current === entry.index
                             compact: bar.compact
                             onClicked: bar.picked(entry.index)
+                        }
+                        // AI tools is a view, not a settings page; it sits with Graphics under Create.
+                        NavItem {
+                            objectName: entry.pageId === "graphics" ? "aiToolsNav" : ""
+                            visible: bar.side === "studio" && entry.pageId === "graphics"
+                            Layout.fillWidth: true
+                            text: qsTr("MCP")
+                            glyph: "plug"
+                            current: bar.view === "aitools"
+                            compact: bar.compact
+                            onClicked: bar.aiToolsRequested()
                         }
                     }
                 }

@@ -13,9 +13,13 @@ QQC2.ApplicationWindow {
     required property Backend backend
     // "home" or "settings": what --launcher and --settings asked for.
     property string startPage: "home"
-    // "home", "servers", or "" while settings page `page` shows.
+    // "home", "servers", "experiences", "aitools", or "" while settings page `page` shows.
     property string view: window.startPage === "home" ? "home" : ""
     property int page: 0
+    // "player" or "studio": which app the dock, Home and the sidebar are for.
+    readonly property string side: window.backend.side
+    // The pages whose settings Studio reads, or that are the launcher's own.
+    readonly property var studioPages: ["graphics", "appearance", "network", "system"]
     readonly property bool ready: window.backend.config.ready
     readonly property bool typing: (window.activeFocusItem as TextInput) !== null
         || (window.activeFocusItem as TextEdit) !== null
@@ -70,7 +74,8 @@ QQC2.ApplicationWindow {
             && GraphicsInfo.api === GraphicsInfo.Software && !window.backend.gpuFailed
     }
     readonly property bool canReopen: !window.backend.updates.downloading
-        && !window.backend.nightcapUpdates.installing && !window.backend.launch.starting
+        && !window.backend.nightcapUpdates.installing && !window.backend.studio.updates.downloading
+        && !window.backend.launch.starting
         && !window.backend.pendingJoin
     // The card a reopened launcher shows again, once the pages are ready.
     property string returnCard: window.backend.reopened.card ?? ""
@@ -96,7 +101,24 @@ QQC2.ApplicationWindow {
         window.returnCard = ""
         Qt.callLater(window.revealCard, card)
     }
-    onReadyChanged: window.returnToCard()
+    readonly property bool onStudioPage:
+        window.studioPages.includes(window.backend.pages.value(window.page, "pageId"))
+    // --settings opens the first page, which the Studio side may not have.
+    function startOnStudioPage() {
+        const pages = window.backend.pages
+        for (let page = 0; page < pages.count; ++page) {
+            if (window.studioPages.includes(pages.value(page, "pageId"))) {
+                window.page = page
+                return
+            }
+        }
+    }
+    onReadyChanged: {
+        if (window.ready && window.view === "" && window.side === "studio" && !window.onStudioPage)
+            window.startOnStudioPage()
+        window.fitSide()
+        window.returnToCard()
+    }
 
     // How solid the page area, sidebar and dock are. Over a picture or scene they lay the launcher's own background
     // on it at launcher.background_dim, so the window keeps its look with what's behind showing through.
@@ -138,9 +160,7 @@ QQC2.ApplicationWindow {
         if (index < 0 || index >= window.backend.pages.count || (index === window.page && window.view === ""))
             return
         if (index !== window.page && window.leavingFlags) {
-            guard.target = index
-            guard.targetView = ""
-            guard.open()
+            window.askToDiscard(index, "", "")
             return
         }
         window.view = ""
@@ -150,12 +170,34 @@ QQC2.ApplicationWindow {
         if (view === window.view)
             return
         if (window.leavingFlags) {
-            guard.target = window.page
-            guard.targetView = view
-            guard.open()
+            window.askToDiscard(window.page, view, "")
             return
         }
         window.view = view
+    }
+    function askToDiscard(page: int, view: string, side: string) {
+        guard.target = page
+        guard.targetView = view
+        guard.targetSide = side
+        guard.open()
+    }
+    function switchSide(side: string) {
+        // Studio's side has no flags page, so it opens on Home.
+        if (side === "studio" && window.leavingFlags) {
+            window.askToDiscard(window.page, "home", side)
+            return
+        }
+        window.backend.side = side
+        window.fitSide()
+    }
+    // Leaves a view the side doesn't have for Home.
+    function fitSide() {
+        const studioView = window.view === "experiences" || window.view === "aitools"
+        const kept = window.view === "home" || window.side === "player" && !studioView
+            || window.side === "studio" && studioView
+            || window.view === "" && window.onStudioPage
+        if (!kept)
+            window.show("home")
     }
     function reveal(index: int, cardId: string, key: string) {
         window.goTo(index)
@@ -167,7 +209,7 @@ QQC2.ApplicationWindow {
     function revealCard(cardId: string) {
         const pages = window.backend.pages
         for (let page = 0; page < pages.count; ++page) {
-            const cards = pages.value(page, "cards") as RecordList
+            const cards = pages.value(page, window.side === "studio" ? "studioCards" : "cards") as RecordList
             for (let card = 0; cards !== null && card < cards.count; ++card) {
                 if (cards.value(card, "cardId") === cardId) {
                     window.reveal(page, cardId, "")
@@ -180,6 +222,8 @@ QQC2.ApplicationWindow {
     // "Page — App", as KDE apps name their windows.
     title: qsTr("%1 — Nightcap").arg(window.view === "home" ? qsTr("Home")
         : window.view === "servers" ? qsTr("Servers")
+        : window.view === "experiences" ? qsTr("Experiences")
+        : window.view === "aitools" ? qsTr("MCP")
         : window.backend.pages.value(window.page, "title"))
     width: Style.px(1040)
     height: Style.px(760)
@@ -201,15 +245,15 @@ QQC2.ApplicationWindow {
         // Unsaved flags ask first, so stopping an update never discards them unasked.
         if (window.unsaved) {
             close.accepted = false
-            guard.target = -1
-            guard.open()
+            window.askToDiscard(-1, "", "")
             return
         }
         if (window.closeWhileUpdating) {
             window.closeWhileUpdating = false
             return
         }
-        if (window.backend.updates.downloading || window.backend.nightcapUpdates.installing) {
+        if (window.backend.updates.downloading || window.backend.studio.updates.downloading
+                || window.backend.nightcapUpdates.installing) {
             close.accepted = false
             updatingGuard.open()
         }
@@ -254,6 +298,14 @@ QQC2.ApplicationWindow {
         sequences: [StandardKey.Quit]
         onActivated: window.close()
     }
+    Shortcut {
+        sequence: "Ctrl+1"
+        onActivated: window.switchSide("player")
+    }
+    Shortcut {
+        sequence: "Ctrl+2"
+        onActivated: window.switchSide("studio")
+    }
 
     ClickAway {
         target: window
@@ -266,6 +318,26 @@ QQC2.ApplicationWindow {
 
         index: window.backend.search
         onChosen: (page, card, key) => window.reveal(page, card, key)
+    }
+    Binding {
+        target: window.backend.search
+        property: "studio"
+        value: window.side === "studio"
+    }
+    // Studio's side finds only the pages its sidebar shows.
+    Binding {
+        target: window.backend.search
+        property: "pages"
+        value: {
+            const shown = []
+            if (window.side === "studio") {
+                for (let page = 0; page < window.backend.pages.count; ++page) {
+                    if (window.studioPages.includes(window.backend.pages.value(page, "pageId")))
+                        shown.push(page)
+                }
+            }
+            return shown
+        }
     }
     AboutSheet {
         id: about
@@ -283,6 +355,9 @@ QQC2.ApplicationWindow {
         heading: qsTr("Stop the update?")
         text: window.backend.updates.downloading
             ? qsTr("Closing stops the Roblox download. It starts again the next time the launcher opens.")
+            : window.backend.studio.updates.downloading
+            ? (window.backend.studio.installed === "" ? qsTr("Closing stops the Roblox Studio download.")
+                : qsTr("Closing stops the Roblox Studio download. It starts again the next time the launcher opens."))
             : qsTr("Closing stops the Nightcap update. It starts again the next time the launcher opens.")
         acceptText: qsTr("Close Anyway")
         rejectText: qsTr("Keep Updating")
@@ -297,6 +372,7 @@ QQC2.ApplicationWindow {
 
         property int target: -1
         property string targetView: ""
+        property string targetSide: ""
 
         objectName: "discardGuard"
 
@@ -310,6 +386,8 @@ QQC2.ApplicationWindow {
             if (guard.target >= 0) {
                 window.view = guard.targetView
                 window.page = guard.target
+                if (guard.targetSide !== "")
+                    window.backend.side = guard.targetSide
             } else {
                 window.close()
             }
@@ -404,16 +482,20 @@ QQC2.ApplicationWindow {
                 fill: window.panelFill
                 topLeftRadius: window.cornerRadius
                 pages: window.backend.pages
-                iconSource: window.backend.appIcon.source
+                iconSource: (window.side === "studio" ? window.backend.studioIcon : window.backend.appIcon).source
                 version: window.backend.nightcapUpdates.version
                 view: window.view
                 current: window.page
                 pagesShown: window.ready
+                side: window.side
+                only: window.side === "studio" ? window.studioPages : []
                 compact: window.width < Style.px(820)
                 room: window.width
                 onPicked: index => window.goTo(index)
                 onHomeRequested: window.show("home")
                 onServersRequested: window.show("servers")
+                onExperiencesRequested: window.show("experiences")
+                onAiToolsRequested: window.show("aitools")
                 onSearchRequested: search.open()
                 onAboutRequested: about.open()
             }
@@ -422,7 +504,8 @@ QQC2.ApplicationWindow {
                 Layout.fillHeight: true
                 spacing: 0
 
-                // The title bar floats over the page area. Home runs under it; the other pages start below it.
+                // The title bar and the update banner float over the page area. Home runs under them; the other pages
+                // start below.
                 Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
@@ -431,12 +514,16 @@ QQC2.ApplicationWindow {
                         id: stack
 
                         anchors.fill: parent
-                        anchors.topMargin: window.ownTitleBar && window.view !== "home" ? titleBar.height : 0
-                        // Home, Servers, the settings pages, then the page that says why config.yaml can't be read.
+                        anchors.topMargin: window.view === "home" ? 0
+                            : (window.ownTitleBar ? titleBar.height : 0) + (updateBanner.status !== "" ? updateBanner.height : 0)
+                        // Home, Servers, Experiences, AI tools, the settings pages, then the page that says why config.yaml
+                        // can't be read.
                         currentIndex: window.view === "home" ? 0
                             : window.view === "servers" ? 1
-                            : window.ready ? 2 + window.page
-                            : 2 + window.backend.pages.count
+                            : window.view === "experiences" ? 2
+                            : window.view === "aitools" ? 3
+                            : window.ready ? 4 + window.page
+                            : 4 + window.backend.pages.count
                         // A new page fades in.
                         onCurrentIndexChanged: pageFade.restart()
 
@@ -449,11 +536,14 @@ QQC2.ApplicationWindow {
                             to: 1
                             duration: Style.fast
                         }
+
                         HomePage {
                             objectName: "home"
                             backend: window.backend
+                            side: window.side
                             topInset: window.ownTitleBar ? titleBar.height : 0
                             onAllServersRequested: window.show("servers")
+                            onAllExperiencesRequested: window.show("experiences")
                         }
                         Loader {
                             id: serversSlot
@@ -467,6 +557,14 @@ QQC2.ApplicationWindow {
                                 backend: window.backend
                             }
                         }
+                        ExperiencesPage {
+                            objectName: "experiencesPage"
+                            backend: window.backend
+                        }
+                        AiToolsPage {
+                            objectName: "aiToolsPage"
+                            backend: window.backend
+                        }
                         Repeater {
                             id: slots
 
@@ -475,6 +573,7 @@ QQC2.ApplicationWindow {
                             PageSlot {
                                 backend: window.backend
                                 current: window.view === "" ? window.page : -1
+                                studio: window.side === "studio"
                             }
                         }
                         Loader {
@@ -485,12 +584,15 @@ QQC2.ApplicationWindow {
                         }
                     }
                     UpdateBanner {
+                        id: updateBanner
+
                         objectName: "updateBanner"
                         anchors.left: parent.left
                         anchors.right: parent.right
                         y: window.ownTitleBar ? titleBar.height : 0
                         backend: window.backend
-                        shown: window.view === "home"
+                        side: window.side
+                        roblox: window.view === "home"
                         narrow: window.width < Style.px(820)
                         onOpenUpdates: window.revealCard("updates")
                     }
@@ -518,12 +620,14 @@ QQC2.ApplicationWindow {
             objectName: "dock"
             Layout.fillWidth: true
             backend: window.backend
+            side: window.side
             narrow: window.width < Style.px(820)
+            sideWidth: sideBar.openWidth
             home: window.view === "home"
+            onSideRequested: side => window.switchSide(side)
             fill: window.panelFill
             bottomLeftRadius: window.cornerRadius
             bottomRightRadius: window.cornerRadius
-            onOpenUpdates: window.revealCard("updates")
         }
     }
     WindowEdges {

@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <memory>
 #include <vector>
 
@@ -25,6 +26,9 @@ public:
     // Points the image's descriptors at Nightcap's thunk. Call after binding,
     // which writes the placeholder _tlv_bootstrap into them.
     Result<void> register_image(const macho::Image& image, const SegmentMapping& mapping);
+    // Images registered so far; truncate drops those after `count`, for a load that failed.
+    std::size_t count() const { return templates_.size(); }
+    void truncate(std::size_t count);
 
     struct Template;
 

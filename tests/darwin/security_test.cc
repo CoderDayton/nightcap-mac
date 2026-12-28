@@ -3,12 +3,18 @@
 
 #include <gtest/gtest.h>
 
+#include <openssl/evp.h>
+#include <openssl/pem.h>
+#include <openssl/pkcs12.h>
+#include <openssl/x509.h>
+#include <openssl/x509v3.h>
 #include <sys/stat.h>
 
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <vector>
 
 #include "nightcap/darwin/foundation.h"
 #include "nightcap/darwin/libsystem.h"
@@ -51,7 +57,10 @@ protected:
         ASSERT_TRUE(linker_->run_initializers(1, argv, envp));
     }
 
-    void TearDown() override { std::filesystem::remove_all(directory_); }
+    void TearDown() override {
+        set_keychain_name("");
+        std::filesystem::remove_all(directory_);
+    }
 
     int add(const char* account, const char* secret, int accessible = 1) {
         return probe<int (*)(const char*, const char*, int)>(linker_, "_probe_add")(account, secret, accessible);
@@ -131,6 +140,19 @@ TEST_F(DarwinSecurity, ItemsAreWrittenToAPrivateFile) {
     EXPECT_FALSE(std::filesystem::exists(store().string() + ".tmp"));
 }
 
+TEST_F(DarwinSecurity, ANamedKeychainKeepsItsItemsApartFromTheDefault) {
+    EXPECT_EQ(add("https://www.roblox.com/:SharedROBLOSECURITYForStudio", "player"), 0);
+    set_keychain_name("studio");
+    std::string secret;
+    EXPECT_EQ(read("https://www.roblox.com/:SharedROBLOSECURITYForStudio", secret), kNotFound);
+    EXPECT_EQ(add("token", "studio"), 0);
+    EXPECT_TRUE(std::filesystem::exists(directory_ / "nightcap" / "studio" / "keychain"));
+    set_keychain_name("");
+    EXPECT_EQ(read("token", secret), kNotFound);
+    EXPECT_EQ(read("https://www.roblox.com/:SharedROBLOSECURITYForStudio", secret), 0);
+    EXPECT_EQ(secret, "player");
+}
+
 TEST_F(DarwinSecurity, AStoreFromAnEarlierRunIsReadAndUnreadableLinesAreSkipped) {
     std::filesystem::create_directories(store().parent_path());
     std::ofstream(store()) << "746f6b656e 706572736973746564 -\nnot-hex zz\n6f74686572 6162 -\n";
@@ -175,6 +197,125 @@ TEST_F(DarwinSecurity, TheDesktopKeyringHoldsItemsWhenAskedTo) {
 }
 
 TEST_F(DarwinSecurity, CoreTextTypeIdsAreDistinct) { EXPECT_EQ(call("_probe_coretext_ids"), 1); }
+
+// A self-signed localhost identity as PKCS12, protected by passphrase.
+std::vector<unsigned char> make_pkcs12(const char* passphrase, const char* san = "DNS:localhost") {
+    EVP_PKEY* key = EVP_EC_gen("P-256");
+    X509* cert = X509_new();
+    X509_set_version(cert, X509_VERSION_3);
+    ASN1_INTEGER_set(X509_get_serialNumber(cert), 1);
+    X509_gmtime_adj(X509_getm_notBefore(cert), -60);
+    X509_gmtime_adj(X509_getm_notAfter(cert), 3600);
+    X509_NAME* name = X509_NAME_new();
+    X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC, reinterpret_cast<const unsigned char*>("localhost"), -1, -1,
+                               0);
+    X509_set_subject_name(cert, name);
+    X509_set_issuer_name(cert, name);
+    X509_NAME_free(name);
+    X509_set_pubkey(cert, key);
+    X509_EXTENSION* alt = X509V3_EXT_conf_nid(nullptr, nullptr, NID_subject_alt_name, san);
+    X509_add_ext(cert, alt, -1);
+    X509_EXTENSION_free(alt);
+    X509_sign(cert, key, EVP_sha256());
+    PKCS12* p12 = PKCS12_create(passphrase, "test", key, cert, nullptr, 0, 0, 0, 0, 0);
+    std::vector<unsigned char> der(static_cast<std::size_t>(i2d_PKCS12(p12, nullptr)));
+    unsigned char* out = der.data();
+    i2d_PKCS12(p12, &out);
+    PKCS12_free(p12);
+    X509_free(cert);
+    EVP_PKEY_free(key);
+    return der;
+}
+
+struct TlsReport {
+    int step;
+    int status;
+    int anchored;
+    int unanchored;
+    long peer_chain;
+    char alpn[16];
+    char echoed[8];
+    int restored;
+};
+
+constexpr int kTrustUnspecified = 4, kTrustRecoverable = 5, kRequirementFailed = -67050, kAuthFailed = -25293;
+
+TEST_F(DarwinSecurity, RandomBytesComeFromTheDefaultGeneratorOnly) { EXPECT_EQ(call("_probe_random"), 1); }
+
+TEST_F(DarwinSecurity, TheSandboxRequirementFailsSoQtSeesNoSandbox) {
+    int plain = -1;
+    EXPECT_EQ(probe<int (*)(int*)>(linker_, "_probe_sandbox_check")(&plain), kRequirementFailed);
+    EXPECT_EQ(plain, 0);
+}
+
+TEST_F(DarwinSecurity, Pkcs12ImportChecksThePassphrase) {
+    const std::vector<unsigned char> blob = make_pkcs12("pw");
+    const auto import = probe<int (*)(const unsigned char*, long, const char*, long*)>(linker_, "_probe_pkcs12");
+    long chain = 0;
+    EXPECT_EQ(import(blob.data(), static_cast<long>(blob.size()), "pw", &chain), 0);
+    EXPECT_EQ(chain, 1);
+    EXPECT_EQ(import(blob.data(), static_cast<long>(blob.size()), "wrong", &chain), kAuthFailed);
+}
+
+TEST_F(DarwinSecurity, ASecureTransportClientAndServerHandshakeAndExchangeData) {
+    const std::vector<unsigned char> blob = make_pkcs12("pw");
+    TlsReport report{};
+    probe<void (*)(const unsigned char*, long, TlsReport*)>(linker_, "_probe_tls")(
+        blob.data(), static_cast<long>(blob.size()), &report);
+    ASSERT_EQ(report.step, 0) << "status " << report.status;
+    EXPECT_EQ(report.peer_chain, 1);
+    EXPECT_EQ(report.anchored, kTrustUnspecified);
+    EXPECT_EQ(report.unanchored, kTrustRecoverable);
+    EXPECT_STREQ(report.alpn, "http/1.1");
+    EXPECT_STREQ(report.echoed, "pong");
+}
+
+TEST_F(DarwinSecurity, PeerTrustRejectsACertificateForAnotherHost) {
+    const std::vector<unsigned char> blob = make_pkcs12("pw", "DNS:example.com");
+    TlsReport report{};
+    probe<void (*)(const unsigned char*, long, TlsReport*)>(linker_, "_probe_tls")(
+        blob.data(), static_cast<long>(blob.size()), &report);
+    ASSERT_EQ(report.step, 0) << "status " << report.status;
+    EXPECT_EQ(report.anchored, kTrustRecoverable);
+}
+
+TEST_F(DarwinSecurity, TheBuiltInCheckAcceptsOnlyTheNameOrAddressAskedFor) {
+    const std::vector<unsigned char> blob = make_pkcs12("pw", "DNS:localhost,IP:127.0.0.1");
+    const unsigned char* cursor = blob.data();
+    PKCS12* p12 = d2i_PKCS12(nullptr, &cursor, static_cast<long>(blob.size()));
+    EVP_PKEY* key = nullptr;
+    X509* cert = nullptr;
+    ASSERT_EQ(PKCS12_parse(p12, "pw", &key, &cert, nullptr), 1);
+    // The system's certificates are read once per process, so this stands in for them.
+    const std::string anchors = directory_ / "anchors.pem";
+    BIO* file = BIO_new_file(anchors.c_str(), "w");
+    ASSERT_EQ(PEM_write_bio_X509(file, cert), 1);
+    BIO_free(file);
+    X509_free(cert);
+    EVP_PKEY_free(key);
+    PKCS12_free(p12);
+    ::setenv("SSL_CERT_FILE", anchors.c_str(), 1);
+
+    const auto handshake = probe<int (*)(const unsigned char*, long, const char*)>(linker_, "_probe_tls_builtin");
+    const auto with = [&](const char* peer) { return handshake(blob.data(), static_cast<long>(blob.size()), peer); };
+    constexpr int kWouldBlock = -9803;
+    EXPECT_EQ(with("localhost"), 0);
+    EXPECT_EQ(with("127.0.0.1"), 0);
+    for (const char* other : {"example.com", "127.0.0.2"}) {
+        const int status = with(other);
+        EXPECT_NE(status, 0) << other;
+        EXPECT_NE(status, kWouldBlock) << other;
+    }
+
+    TlsReport report{};
+    report.restored = -1;
+    probe<void (*)(const unsigned char*, long, TlsReport*)>(linker_, "_probe_tls")(
+        blob.data(), static_cast<long>(blob.size()), &report);
+    ASSERT_EQ(report.step, 0) << "status " << report.status;
+    EXPECT_EQ(report.unanchored, kTrustRecoverable);
+    EXPECT_EQ(report.restored, kTrustUnspecified);
+    ::unsetenv("SSL_CERT_FILE");
+}
 
 }  // namespace
 }  // namespace nightcap::darwin

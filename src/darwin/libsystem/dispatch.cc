@@ -1,7 +1,8 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// libdispatch: queues, groups, semaphores, once, timers and data. One worker
+// libdispatch: queues, groups, semaphores, once, timers, data and process
+// sources. One worker
 // pool runs every root queue. A serial queue runs on its target by putting
 // its own drain item there, so items of a queue run one at a time in FIFO
 // order and pending items keep the queue alive.
@@ -10,6 +11,9 @@
 
 #include <fcntl.h>
 #include <pthread.h>
+#include <sys/epoll.h>
+#include <sys/eventfd.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -27,6 +31,8 @@
 #include <thread>
 #include <utility>
 #include <vector>
+
+extern "C" int __cxa_atexit(void (*)(void*), void*, void*);
 
 #include "clock.h"
 #include "futex.h"
@@ -104,6 +110,7 @@ constexpr Class kQueueClass{"OS_dispatch_queue"};
 constexpr Class kGroupClass{"OS_dispatch_group"};
 constexpr Class kSemaphoreClass{"OS_dispatch_semaphore"};
 constexpr Class kDataClass{"OS_dispatch_data"};
+constexpr Class kSourceClass{"OS_dispatch_source"};
 
 // Statically allocated objects (the main and root queues, the empty data)
 // ignore retain, release, context and finalizer, as Darwin's do.
@@ -894,6 +901,249 @@ Data* data_create(const void* buffer, std::size_t size, Queue* queue, void* dest
     return data;
 }
 
+// ---- Sources. Each armed process source has a pidfd in one epoll set,
+// and whichever of the watcher and cancel takes the fd owns the watcher's
+// reference. Cancel hands that release to the watcher thread, so an event it
+// already took from epoll_wait never sees a freed source.
+
+struct SourceType {
+    const char* name;
+};
+const SourceType proc_type{"proc"};
+const SourceType data_add_type{"data_add"};
+
+struct Source : Object {
+    Source(const SourceType* t, pid_t p, unsigned long m, Queue* q)
+        : Object(&kSourceClass), type(t), pid(p), mask(m), queue(q) {}
+    const SourceType* const type;
+    const pid_t pid;
+    const unsigned long mask;
+    Queue* const queue;
+    std::mutex mutex;
+    void* handler = nullptr;  // guarded by mutex
+    int suspended = 1;
+    bool armed = false;
+    int fd = -1;
+    std::uint64_t pending = 0;
+    std::uint64_t data = 0;
+    bool queued = false;
+    std::atomic<bool> cancelled{false};
+};
+
+class ProcWatcher {
+public:
+    bool watch(Source* source) {
+        std::call_once(started_, [this] { start(); });
+        epoll_event event{};
+        event.events = EPOLLIN | EPOLLONESHOT;
+        event.data.ptr = source;
+        return epoll_ >= 0 && ::epoll_ctl(epoll_, EPOLL_CTL_ADD, source->fd, &event) == 0;
+    }
+    // The caller holds source->mutex and owns its fd.
+    void close_fd(Source* source) {
+        ::epoll_ctl(epoll_, EPOLL_CTL_DEL, source->fd, nullptr);
+        ::close(source->fd);
+        source->fd = -1;
+    }
+    void retire(Source* source) {
+        {
+            std::lock_guard lock(mutex_);
+            retired_.push_back(source);
+        }
+        const std::uint64_t one = 1;
+        [[maybe_unused]] const ssize_t written = ::write(wake_, &one, sizeof one);
+    }
+
+private:
+    void start() {
+        epoll_ = ::epoll_create1(EPOLL_CLOEXEC);
+        wake_ = ::eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+        epoll_event event{};
+        event.events = EPOLLIN;
+        event.data.ptr = nullptr;
+        if (epoll_ < 0 || wake_ < 0 || ::epoll_ctl(epoll_, EPOLL_CTL_ADD, wake_, &event) != 0) {
+            fatal("cannot watch processes");
+        }
+        std::thread([this] { run(); }).detach();
+    }
+    void run();
+    void fire(Source* source);
+
+    std::once_flag started_;
+    int epoll_ = -1;
+    int wake_ = -1;
+    std::mutex mutex_;
+    std::vector<Source*> retired_;
+};
+
+ProcWatcher& proc_watcher() {
+    static ProcWatcher* const instance = new ProcWatcher;
+    return *instance;
+}
+
+void run_handler(void* context) {
+    auto* source = static_cast<Source*>(context);
+    void* handler = nullptr;
+    {
+        std::lock_guard lock(source->mutex);
+        if (!source->cancelled.load(std::memory_order_acquire) && source->handler != nullptr) {
+            handler = block_copy(source->handler);
+        }
+    }
+    if (handler != nullptr) {
+        invoke_block(handler);
+        block_release(handler);
+    }
+    release(source);
+}
+
+void ProcWatcher::fire(Source* source) {
+    bool owned = false;
+    bool run = false;
+    {
+        std::lock_guard lock(source->mutex);
+        if (source->fd >= 0) {
+            close_fd(source);
+            owned = true;
+            run = !source->cancelled.load(std::memory_order_acquire) && (source->mask & abi::DARWIN_NOTE_EXIT) != 0;
+        }
+    }
+    if (run) {
+        retain(source);
+        enqueue(source->queue, new_work(WorkKind::Function, run_handler, source));
+    }
+    if (owned) release(source);
+}
+
+void ProcWatcher::run() {
+    epoll_event events[16];
+    for (;;) {
+        const int count = ::epoll_wait(epoll_, events, static_cast<int>(std::size(events)), -1);
+        for (int i = 0; i < count; ++i) {
+            if (events[i].data.ptr == nullptr) {
+                std::uint64_t drained = 0;
+                [[maybe_unused]] const ssize_t got = ::read(wake_, &drained, sizeof drained);
+            } else {
+                fire(static_cast<Source*>(events[i].data.ptr));
+            }
+        }
+        std::vector<Source*> retired;
+        {
+            std::lock_guard lock(mutex_);
+            retired.swap(retired_);
+        }
+        for (Source* source : retired) release(source);
+    }
+}
+
+void* source_create(const void* type, std::uintptr_t handle, unsigned long mask, Queue* queue) {
+    if (type != &proc_type && type != &data_add_type) return nullptr;
+    if (queue == nullptr) queue = default_root();
+    auto* source =
+        new (std::nothrow) Source(static_cast<const SourceType*>(type), static_cast<pid_t>(handle), mask, queue);
+    if (source != nullptr) retain(queue);
+    return source;
+}
+
+void source_set_event_handler(Source* source, void* block) {
+    void* copy = block != nullptr ? block_copy(block) : nullptr;
+    void* old = nullptr;
+    {
+        std::lock_guard lock(source->mutex);
+        old = std::exchange(source->handler, copy);
+    }
+    if (old != nullptr) block_release(old);
+}
+
+// A process that can't be watched (gone, or not ours to see) leaves the
+// source registered with nothing to deliver, as a failed kevent does.
+void arm(Source* source) {
+    source->fd = static_cast<int>(::syscall(SYS_pidfd_open, source->pid, 0u));
+    if (source->fd < 0) return;
+    retain(source);  // the watcher's
+    if (!proc_watcher().watch(source)) {
+        ::close(source->fd);
+        source->fd = -1;
+        release(source);
+    }
+}
+
+void queue_data_handler(Source* source);
+
+// `queued` stays set while the handler runs, so data merged meanwhile waits for the next run.
+void run_data_handler(void* context) {
+    auto* source = static_cast<Source*>(context);
+    void* handler = nullptr;
+    {
+        std::lock_guard lock(source->mutex);
+        source->data = std::exchange(source->pending, 0);
+        if (source->data != 0 && !source->cancelled.load(std::memory_order_acquire) && source->handler != nullptr) {
+            handler = block_copy(source->handler);
+        }
+    }
+    if (handler != nullptr) {
+        invoke_block(handler);
+        block_release(handler);
+    }
+    {
+        std::lock_guard lock(source->mutex);
+        source->queued = false;
+        queue_data_handler(source);
+    }
+    release(source);
+}
+
+// The caller holds source->mutex.
+void queue_data_handler(Source* source) {
+    if (source->queued || source->pending == 0 || source->suspended != 0 ||
+        source->cancelled.load(std::memory_order_acquire)) {
+        return;
+    }
+    source->queued = true;
+    retain(source);
+    enqueue(source->queue, new_work(WorkKind::Function, run_data_handler, source));
+}
+
+void source_merge_data(Source* source, unsigned long value) {
+    if (source == nullptr || source->type != &data_add_type || value == 0) return;
+    std::lock_guard lock(source->mutex);
+    source->pending += value;
+    queue_data_handler(source);
+}
+
+unsigned long source_get_data(Source* source) {
+    if (source == nullptr) return 0;
+    std::lock_guard lock(source->mutex);
+    return source->data;
+}
+
+void resume(Object* object) {
+    if (object == nullptr || object->isa != &kSourceClass) return;
+    auto* source = static_cast<Source*>(object);
+    std::lock_guard lock(source->mutex);
+    if (source->suspended == 0) fatal("over-resume of a source");
+    if (source->type == &data_add_type) {
+        if (--source->suspended == 0) queue_data_handler(source);
+        return;
+    }
+    if (--source->suspended != 0 || source->armed) return;
+    source->armed = true;
+    if (!source->cancelled.load(std::memory_order_acquire)) arm(source);
+}
+
+void source_cancel(Source* source) {
+    source->cancelled.store(true, std::memory_order_release);
+    bool owned = false;
+    {
+        std::lock_guard lock(source->mutex);
+        if (source->fd >= 0) {
+            proc_watcher().close_fd(source);
+            owned = true;
+        }
+    }
+    if (owned) proc_watcher().retire(source);
+}
+
 void set_context(Object* object, void* context) {
     if (object != nullptr && !object->immortal()) object->context = context;
 }
@@ -920,6 +1170,11 @@ void dispose(Object* object) {
         delete static_cast<Group*>(object);
     } else if (object->isa == &kSemaphoreClass) {
         delete static_cast<Semaphore*>(object);
+    } else if (object->isa == &kSourceClass) {
+        auto* source = static_cast<Source*>(object);
+        if (source->handler != nullptr) block_release(source->handler);
+        release(source->queue);
+        delete source;
     } else if (object->isa == &kDataClass) {
         auto* data = static_cast<Data*>(object);
         if (data->owned) std::free(const_cast<std::byte*>(data->bytes));
@@ -934,12 +1189,19 @@ void dispose(Object* object) {
 
 Object* as_object(const void* object) { return static_cast<Object*>(const_cast<void*>(object)); }
 
+void run_exit_block(void* block) {
+    invoke_block(block);
+    block_release(block);
+}
+int atexit_b(void* block) { return block != nullptr ? __cxa_atexit(run_exit_block, block_copy(block), nullptr) : -1; }
+
 }  // namespace
 
 bool is_dispatch_object(const void* object) {
     if (object == nullptr || (reinterpret_cast<std::uintptr_t>(object) & 7) != 0) return false;
     const Class* isa = *static_cast<const Class* const*>(object);
-    return isa == &kQueueClass || isa == &kGroupClass || isa == &kSemaphoreClass || isa == &kDataClass;
+    return isa == &kQueueClass || isa == &kGroupClass || isa == &kSemaphoreClass || isa == &kDataClass ||
+           isa == &kSourceClass;
 }
 
 void retain_object(const void* object) { retain(as_object(object)); }
@@ -947,6 +1209,10 @@ void release_object(const void* object) { release(as_object(object)); }
 
 void queue_async_f(const void* queue, void* context, void (*function)(void*)) {
     async_f(static_cast<Queue*>(const_cast<void*>(queue)), context, function);
+}
+void queue_after_f(const void* queue, std::chrono::milliseconds delay, void* context, void (*function)(void*)) {
+    after_f(dispatch_time(kTimeNow, std::chrono::nanoseconds(delay).count()),
+            static_cast<Queue*>(const_cast<void*>(queue)), context, function);
 }
 
 std::span<const std::byte> data_bytes(const void* data) {
@@ -1004,6 +1270,15 @@ void register_dispatch(loader::HostLibrary& library) {
     define(library, "_dispatch_set_finalizer_f", &set_finalizer_f);
     define(library, "_dispatch_release", &dispatch_release);
     define(library, "_dispatch_data_create", &data_create);
+    define(library, "__dispatch_source_type_proc", &proc_type);
+    define(library, "__dispatch_source_type_data_add", &data_add_type);
+    define(library, "_dispatch_source_create", &source_create);
+    define(library, "_dispatch_source_set_event_handler", &source_set_event_handler);
+    define(library, "_dispatch_source_cancel", &source_cancel);
+    define(library, "_dispatch_source_merge_data", &source_merge_data);
+    define(library, "_dispatch_source_get_data", &source_get_data);
+    define(library, "_atexit_b", &atexit_b);
+    define(library, "_dispatch_resume", &resume);
 }
 
 }  // namespace nightcap::darwin

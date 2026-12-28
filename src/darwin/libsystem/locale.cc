@@ -21,6 +21,7 @@
 #include "errno.h"
 #include "generated/abi.h"
 #include "generated/translate.h"
+#include "nightcap/darwin/coregraphics.h"
 #include "registry.h"
 
 namespace nightcap::darwin {
@@ -179,6 +180,16 @@ std::size_t darwin_mbsrtowcs_l(wchar_t* out, const char** s, std::size_t n, std:
     return in_locale(l, [&] { return ::mbsrtowcs(out, s, n, state); });
 }
 
+constexpr auto conversion_failed = [](std::size_t result) { return result == static_cast<std::size_t>(-1); };
+
+std::size_t darwin_mbsrtowcs(wchar_t* out, const char** s, std::size_t n, std::mbstate_t* state) {
+    return host_call([&] { return ::mbsrtowcs(out, s, n, state); }, conversion_failed);
+}
+
+std::size_t darwin_wcsrtombs(char* out, const wchar_t** s, std::size_t n, std::mbstate_t* state) {
+    return host_call([&] { return ::wcsrtombs(out, s, n, state); }, conversion_failed);
+}
+
 std::size_t darwin_mbsnrtowcs_l(wchar_t* out, const char** s, std::size_t count, std::size_t n, std::mbstate_t* state,
                                 Locale* l) {
     return in_locale(l, [&] { return ::mbsnrtowcs(out, s, count, n, state); });
@@ -250,9 +261,33 @@ int darwin_sscanf_l(const char* text, Locale* l, const char* format, ...) {
     return result;
 }
 
+// Darwin's MB_CUR_MAX macro reads this global, so it follows setlocale.
+int mb_cur_max = 1;
+
+// A Mac app opened from Finder has no LANG. Only the character set comes from the desktop here, so decimals never
+// turn into commas.
+char* set_desktop_locale(int host_category) {
+    if (host_category == LC_CTYPE) return ::setlocale(LC_CTYPE, "");
+    char* result = ::setlocale(host_category, "C");
+    if (host_category != LC_ALL) return result;
+    return ::setlocale(LC_CTYPE, "") != nullptr ? ::setlocale(LC_ALL, nullptr) : nullptr;
+}
+
+char* darwin_setlocale(int category, const char* name) {
+    errno = 0;
+    const int host_category = generated::locale_to_host(category, -1);
+    const bool from_desktop = host_displays() && name != nullptr && *name == '\0';
+    char* result = from_desktop ? set_desktop_locale(host_category) : ::setlocale(host_category, name);
+    if (result == nullptr) store_host_errno();
+    mb_cur_max = static_cast<int>(MB_CUR_MAX);
+    return result;
+}
+
 }  // namespace
 
 void register_locale(loader::HostLibrary& library) {
+    define(library, "_setlocale", &darwin_setlocale);
+    define(library, "___mb_cur_max", &mb_cur_max);
     define(library, "_newlocale", &darwin_newlocale);
     define(library, "_freelocale", &darwin_freelocale);
     define(library, "_localeconv", &darwin_localeconv);
@@ -268,6 +303,8 @@ void register_locale(loader::HostLibrary& library) {
     define(library, "_mbrlen_l", &darwin_mbrlen_l);
     define(library, "_mbrtowc_l", &darwin_mbrtowc_l);
     define(library, "_mbsrtowcs_l", &darwin_mbsrtowcs_l);
+    define(library, "_mbsrtowcs", &darwin_mbsrtowcs);
+    define(library, "_wcsrtombs", &darwin_wcsrtombs);
     define(library, "_mbsnrtowcs_l", &darwin_mbsnrtowcs_l);
     define(library, "_wcrtomb_l", &darwin_wcrtomb_l);
     define(library, "_wcsnrtombs_l", &darwin_wcsnrtombs_l);

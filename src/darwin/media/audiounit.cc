@@ -587,4 +587,11 @@ loader::HostLibrary make_audiotoolbox() {
     return library;
 }
 
+loader::HostLibrary make_audiounit() {
+    loader::HostLibrary library{std::string(kAudioUnitInstallName)};
+    for (const auto& [name, address] : make_audiotoolbox().symbols())
+        library.define(name, reinterpret_cast<const void*>(address));
+    return library;
+}
+
 }  // namespace nightcap::darwin

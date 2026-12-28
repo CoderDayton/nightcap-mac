@@ -15,5 +15,12 @@ TEST(DesktopAppearance, PortalValuesMapToSchemes) {
     EXPECT_EQ(ColorSchemeFromPortal(3), std::nullopt);
 }
 
+TEST(DesktopAppearance, KdesDoubleClickTimeIsText) {
+    EXPECT_EQ(DoubleClickTimeFromText("650"), 650);
+    for (const char* unusable : {"", "0", "-5", "fast", "650ms"}) {
+        EXPECT_EQ(DoubleClickTimeFromText(unusable), std::nullopt) << unusable;
+    }
+}
+
 }
 }

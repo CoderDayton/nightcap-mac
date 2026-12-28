@@ -9,6 +9,7 @@
 #include <arpa/inet.h>
 #include <dirent.h>
 #include <ifaddrs.h>
+#include <net/if.h>
 #include <net/if_arp.h>
 #include <netdb.h>
 #include <netinet/in.h>
@@ -37,6 +38,7 @@
 #include "nightcap/darwin/libsystem.h"
 #include "generated/translate.h"
 #include "registry.h"
+#include "sockaddr.h"
 
 namespace nightcap::darwin {
 namespace {
@@ -633,8 +635,15 @@ void* interface_address(const ::sockaddr* host, std::uint8_t* slot) {
 }
 
 // Linux reports an interface's link layer as AF_PACKET; Darwin as AF_LINK.
+// The address is null for a link without one, such as a WireGuard tunnel.
 void* link_address(const ::ifaddrs& host, std::uint8_t* slot) {
-    const auto& packet = *reinterpret_cast<const sockaddr_ll*>(host.ifa_addr);
+    sockaddr_ll packet{};
+    if (host.ifa_addr != nullptr) {
+        std::memcpy(&packet, host.ifa_addr, sizeof packet);
+    } else {
+        packet.sll_ifindex = static_cast<int>(::if_nametoindex(host.ifa_name));
+        packet.sll_hatype = ARPHRD_NONE;
+    }
     const std::size_t name = std::min<std::size_t>(std::strlen(host.ifa_name), 32);
     const std::size_t hardware = std::min<std::size_t>(packet.sll_halen, sizeof packet.sll_addr);
     auto& link = *reinterpret_cast<abi::sockaddr_dl*>(slot);
@@ -670,7 +679,6 @@ int darwin_getifaddrs(abi::ifaddrs** result) {
     abi::ifaddrs* head = nullptr;
     void** tail = reinterpret_cast<void**>(&head);
     for (const ::ifaddrs* entry = list; entry != nullptr; entry = entry->ifa_next) {
-        if (entry->ifa_addr == nullptr) continue;  // the client reads ifa_addr unchecked
         const std::size_t name = std::strlen(entry->ifa_name) + 1;
         auto* darwin = static_cast<abi::ifaddrs*>(std::calloc(1, sizeof(abi::ifaddrs) + 3 * kSlot + name));
         if (darwin == nullptr) {
@@ -682,13 +690,14 @@ int darwin_getifaddrs(abi::ifaddrs** result) {
         darwin->ifa_name = reinterpret_cast<char*>(slots + 3 * kSlot);
         std::memcpy(darwin->ifa_name, entry->ifa_name, name);
         darwin->ifa_flags = static_cast<std::uint32_t>(generated::iff_to_darwin(static_cast<int>(entry->ifa_flags)));
-        if (entry->ifa_addr != nullptr && entry->ifa_addr->sa_family == AF_PACKET) {
+        // The client reads ifa_addr unchecked, so it is never null.
+        if (entry->ifa_addr == nullptr || entry->ifa_addr->sa_family == AF_PACKET) {
             darwin->ifa_addr = link_address(*entry, slots);
         } else {
             darwin->ifa_addr = interface_address(entry->ifa_addr, slots);
             darwin->ifa_netmask = interface_address(entry->ifa_netmask, slots + kSlot);
             darwin->ifa_dstaddr_ = interface_address(entry->ifa_ifu.ifu_dstaddr, slots + 2 * kSlot);
-            if (darwin->ifa_addr == nullptr && entry->ifa_addr != nullptr) {
+            if (darwin->ifa_addr == nullptr) {
                 std::free(darwin);
                 continue;
             }
@@ -702,6 +711,10 @@ int darwin_getifaddrs(abi::ifaddrs** result) {
 }
 
 }  // namespace
+
+void sockaddr_to_darwin(const ::sockaddr* host, socklen_t length, void* out, socklen_t* out_length) {
+    to_darwin(host, length, out, out_length);
+}
 
 void set_datagram_observer(DatagramObserver observer) { datagram_observer.store(observer, std::memory_order_release); }
 

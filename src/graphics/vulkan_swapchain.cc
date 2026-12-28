@@ -6,6 +6,13 @@
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_video.h>
 #include <SDL3/SDL_vulkan.h>
+#include <vulkan/vulkan_wayland.h>
+
+// What vulkan_xlib.h takes from Xlib, so the build needs no X11 headers.
+using Display = struct _XDisplay;
+using Window = unsigned long;
+using VisualID = unsigned long;
+#include <vulkan/vulkan_xlib.h>
 
 #include <algorithm>
 #include <chrono>
@@ -17,6 +24,7 @@
 #include "nightcap/graphics/surface_commits.h"
 #include "nightcap/graphics/vulkan_present_mode.h"
 #include "nightcap/perf/trace.h"
+#include "x11_client.h"
 
 namespace nightcap::graphics {
 namespace {
@@ -74,7 +82,10 @@ VkExtent2D PickExtent(const VkSurfaceCapabilitiesKHR& capabilities, VkExtent2D w
         std::clamp(window_pixels.height, capabilities.minImageExtent.height, capabilities.maxImageExtent.height)};
 }
 
-VkCompositeAlphaFlagBitsKHR PickCompositeAlpha(VkCompositeAlphaFlagsKHR supported) {
+VkCompositeAlphaFlagBitsKHR PickCompositeAlpha(VkCompositeAlphaFlagsKHR supported, bool opaque) {
+    if (!opaque && (supported & VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR) != 0) {
+        return VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR;
+    }
     for (const VkCompositeAlphaFlagBitsKHR wanted :
          {VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR,
           VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR, VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR}) {
@@ -90,13 +101,19 @@ std::optional<std::uint64_t> PresentWatch::TakeStall(std::uint64_t now_ns) {
     return now_ns - started;
 }
 
-Result<std::unique_ptr<VulkanSwapchain>> VulkanSwapchain::Create(const VulkanDevice& device, SDL_Window* window) {
+Result<std::unique_ptr<VulkanSwapchain>> VulkanSwapchain::Create(const VulkanDevice& device, SDL_Window* window,
+                                                                 const SurfaceTarget* target, bool opaque) {
     std::unique_ptr<VulkanSwapchain> out(new VulkanSwapchain(device, window));
+    if (target != nullptr) out->target_ = *target;
+    out->opaque_ = opaque;
     NIGHTCAP_TRY_VOID(out->OpenSurface());
 
     int width = 0;
     int height = 0;
-    if (!SDL_GetWindowSizeInPixels(window, &width, &height)) {
+    if (target != nullptr) {
+        width = static_cast<int>(target->width);
+        height = static_cast<int>(target->height);
+    } else if (!SDL_GetWindowSizeInPixels(window, &width, &height)) {
         return fail(std::string("SDL_GetWindowSizeInPixels failed: ") + SDL_GetError());
     }
     out->SetPixelSize(static_cast<std::uint32_t>(std::max(width, 0)), static_cast<std::uint32_t>(std::max(height, 0)));
@@ -105,8 +122,37 @@ Result<std::unique_ptr<VulkanSwapchain>> VulkanSwapchain::Create(const VulkanDev
     return out;
 }
 
+Result<void> VulkanSwapchain::OpenTarget() {
+    if (target_->x11_window != 0) {
+        const auto create = reinterpret_cast<PFN_vkCreateXlibSurfaceKHR>(
+            vkGetInstanceProcAddr(device_.instance(), "vkCreateXlibSurfaceKHR"));
+        if (create == nullptr) return fail("the Vulkan instance has no Xlib surfaces");
+        VkXlibSurfaceCreateInfoKHR info{};
+        info.sType = VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR;
+        info.dpy = static_cast<Display*>(target_->display);
+        info.window = target_->x11_window;
+        if (const VkResult result = create(device_.instance(), &info, nullptr, &surface_); result != VK_SUCCESS) {
+            return VulkanFail("vkCreateXlibSurfaceKHR", result);
+        }
+        return {};
+    }
+    const auto create = reinterpret_cast<PFN_vkCreateWaylandSurfaceKHR>(
+        vkGetInstanceProcAddr(device_.instance(), "vkCreateWaylandSurfaceKHR"));
+    if (create == nullptr) return fail("the Vulkan instance has no Wayland surfaces");
+    VkWaylandSurfaceCreateInfoKHR info{};
+    info.sType = VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR;
+    info.display = static_cast<wl_display*>(target_->display);
+    info.surface = static_cast<wl_surface*>(target_->wayland_surface);
+    if (const VkResult result = create(device_.instance(), &info, nullptr, &surface_); result != VK_SUCCESS) {
+        return VulkanFail("vkCreateWaylandSurfaceKHR", result);
+    }
+    return {};
+}
+
 Result<void> VulkanSwapchain::OpenSurface() {
-    if (!SDL_Vulkan_CreateSurface(window_, device_.instance(), nullptr, &surface_)) {
+    if (target_) {
+        NIGHTCAP_TRY_VOID(OpenTarget());
+    } else if (!SDL_Vulkan_CreateSurface(window_, device_.instance(), nullptr, &surface_)) {
         return fail(std::string("SDL_Vulkan_CreateSurface failed: ") + SDL_GetError());
     }
     VkBool32 can_present = VK_FALSE;
@@ -182,6 +228,13 @@ Result<bool> VulkanSwapchain::Rebuild() {
     const VkDevice device = device_.device();
     // Cleared first, so a resize during the rebuild marks it stale again.
     stale_.store(false, std::memory_order_release);
+    if (const x11::Xlib* const x = x11::Load(); target_ && target_->x11_window != 0 && x != nullptr) {
+        const VkExtent2D size = pixel_size();
+        if (size.width != 0 && size.height != 0) {
+            x->move_resize(target_->display, target_->x11_window, 0, 0, size.width, size.height);
+            x->flush(target_->display);
+        }
+    }
 
     VkSurfaceCapabilitiesKHR capabilities{};
     if (const VkResult result = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical, surface_, &capabilities);
@@ -234,7 +287,7 @@ Result<bool> VulkanSwapchain::Rebuild() {
     info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | (capabilities.supportedUsageFlags & kOptionalUsage);
     info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
     info.preTransform = capabilities.currentTransform;
-    info.compositeAlpha = PickCompositeAlpha(capabilities.supportedCompositeAlpha);
+    info.compositeAlpha = PickCompositeAlpha(capabilities.supportedCompositeAlpha, opaque_);
     info.presentMode = mode;
     info.clipped = VK_TRUE;
     info.oldSwapchain = swapchain_;
@@ -411,6 +464,9 @@ Result<void> VulkanSwapchain::Present(const Frame& frame) {
     DriverWaitTotals().present_ns.fetch_add(NowNs() - present_start, std::memory_order_relaxed);
     present.Arg("result", result);
     watch_.End();
+    if ((result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR) && target_ && target_->presented != nullptr) {
+        *target_->presented = {static_cast<int>(frame.extent.width), static_cast<int>(frame.extent.height)};
+    }
     if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR || result == VK_ERROR_SURFACE_LOST_KHR) {
         if (result == VK_ERROR_SURFACE_LOST_KHR) surface_lost_.store(true, std::memory_order_release);
         stale_.store(true, std::memory_order_release);

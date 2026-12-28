@@ -45,6 +45,7 @@ struct Browser {
     std::vector<Event> events;
     bool running = true, refuse = false, refuse_loads = false;
     int opened = 0, drains = 0, wake_fd = -1;
+    UniqueFd display;
 };
 
 std::string cookie_text(const webview::Cookie& c, bool set) {
@@ -204,20 +205,22 @@ protected:
         g_policy = {};
         g_browsed.clear();
         browser_ = std::make_shared<Browser>();
-        webkit::set_opener([browser = browser_](webview::Start start) -> Result<std::unique_ptr<webkit::Page>> {
-            if (browser->refuse) return fail("refused");
-            browser->opened++;
-            browser->running = true;
-            browser->loads.push_back(start.url);
-            browser->host_decides.push_back(start.host_decides_navigation);
-            for (const webview::Cookie& cookie : start.page_cookies)
-                browser->page_cookies.push_back(cookie_text(cookie, true));
-            browser->cookies.push_back(start.sign_in == SignIn::kSet     ? start.sign_in_value
-                                       : start.sign_in == SignIn::kClear ? "<cleared>"
-                                                                         : "<retained>");
-            browser->starts.push_back(std::move(start));
-            return std::make_unique<FakePage>(browser);
-        });
+        webkit::set_opener(
+            [browser = browser_](webview::Start start, UniqueFd display) -> Result<std::unique_ptr<webkit::Page>> {
+                if (browser->refuse) return fail("refused");
+                browser->opened++;
+                browser->running = true;
+                browser->loads.push_back(start.url);
+                browser->host_decides.push_back(start.host_decides_navigation);
+                for (const webview::Cookie& cookie : start.page_cookies)
+                    browser->page_cookies.push_back(cookie_text(cookie, true));
+                browser->cookies.push_back(start.sign_in == SignIn::kSet     ? start.sign_in_value
+                                           : start.sign_in == SignIn::kClear ? "<cleared>"
+                                                                             : "<retained>");
+                browser->starts.push_back(std::move(start));
+                browser->display = std::move(display);
+                return std::make_unique<FakePage>(browser);
+            });
         pool_ = make("NSAutoreleasePool");
     }
     void TearDown() override {
@@ -252,6 +255,19 @@ TEST_F(DarwinWebKit, AThrowawayViewHasNoUserAgentOfItsOwn) {
     EXPECT_EQ(msg(cls("WebPreferences"), "standardPreferences"), legacy);
     msg<void>(legacy, "setPlugInsEnabled:", static_cast<signed char>(1));
     EXPECT_EQ(msg<signed char>(legacy, "arePlugInsEnabled"), 1);
+}
+
+TEST_F(DarwinWebKit, AConfigurationTakesTheClientsContentController) {
+    Id configuration = msg(msg(cls("WKWebViewConfiguration"), "alloc"), "init");
+    Id controller = msg(msg(cls("WKUserContentController"), "alloc"), "init");
+    msg<void>(configuration, "setUserContentController:", controller);
+    objc::release(controller);
+    EXPECT_EQ(msg(configuration, "userContentController"), controller);
+    msg<void, Id>(configuration, "setUserContentController:", nullptr);
+    Id fresh = msg(configuration, "userContentController");
+    EXPECT_NE(fresh, nullptr);
+    EXPECT_NE(fresh, controller);
+    objc::release(configuration);
 }
 
 TEST_F(DarwinWebKit, APageOpensWithTheSignInAndReportsBack) {
@@ -442,7 +458,7 @@ TEST_F(DarwinWebKit, AnAdPageKeepsNothingAndPostsBackItsOrigin) {
     EXPECT_TRUE(ad.private_data);
     EXPECT_TRUE(ad.autoplay);
     EXPECT_TRUE(ad.ad_messages);
-    EXPECT_FALSE(ad.hidden) << "not in a window yet";
+    EXPECT_TRUE(ad.hidden) << "in no window, so nothing shows yet";
     EXPECT_EQ(ad.sign_in, SignIn::kRetain) << "the ad page never gets the sign-in";
     EXPECT_TRUE(ad.page_cookies.empty());
 
@@ -754,6 +770,16 @@ TEST_F(DarwinWebKit, JoinLinksGoToTheGameAndWebLinksToTheDesktopBrowser) {
     set_browser_handler(nullptr);
     EXPECT_EQ(open("https://www.roblox.com/info/terms"), 0) << "no desktop browser to hand it to";
 
+    static std::vector<std::string> files;
+    set_file_handler([](FileRequest request, const std::string& path) {
+        files.push_back(path);
+        return request == FileRequest::kOpen;
+    });
+    EXPECT_EQ(open("file:///a%20b/logs"), 1);
+    EXPECT_EQ(msg<signed char>(workspace, "openFile:", fnd::string_utf8("/a b/c.txt")), 1);
+    set_file_handler(nullptr);
+    EXPECT_EQ(files, (std::vector<std::string>{"/a b/logs", "/a b/c.txt"}));
+
     msg<void>(view, "viewDidMoveToWindow");
     drain();
     objc::release(view);
@@ -801,6 +827,55 @@ TEST_F(DarwinWebKit, SignOutAndAnEndedWebProcessReachTheClient) {
     drain();
     objc::release(view);
     objc::release(delegate);
+}
+
+// Studio's embedded browser shares a process pool and installs scripts before loading.
+TEST_F(DarwinWebKit, UserScriptsRunWhenThePageCommitsAndFinishes) {
+    Id configuration = make("WKWebViewConfiguration");
+    Id pool = make("WKProcessPool");
+    EXPECT_NE(msg(configuration, "processPool"), nullptr);
+    msg<void>(configuration, "setProcessPool:", pool);
+    EXPECT_EQ(msg(configuration, "processPool"), pool);
+
+    const auto script = [](const char* source, std::int64_t when) {
+        return msg<Id, Id, std::int64_t, signed char>(msg(cls("WKUserScript"), "alloc"),
+                                                      "initWithSource:injectionTime:forMainFrameOnly:",
+                                                      fnd::string_utf8(source), when, static_cast<signed char>(1));
+    };
+    Id start = script("start()", 0), end = script("end()", 1);
+    EXPECT_EQ(msg<std::int64_t>(end, "injectionTime"), 1);
+    Id controller = msg(configuration, "userContentController");
+    msg<void>(controller, "addUserScript:", start);
+    msg<void>(controller, "addUserScript:", end);
+    EXPECT_EQ(msg<std::uint64_t>(msg(controller, "userScripts"), "count"), 2u);
+
+    Id view = msg<Id, ak::Rect, Id>(msg(cls("WKWebView"), "alloc"),
+                                    "initWithFrame:configuration:", ak::Rect{{0, 0}, {800, 600}}, configuration);
+    msg<void>(view, "setValue:forKey:", fnd::number_bool(false), fnd::string_utf8("drawsBackground"));
+    msg(view, "loadRequest:", request("https://www.roblox.com/home"));
+    ASSERT_EQ(browser_->opened, 1);
+
+    using Stage = webview::NavigationStage;
+    const auto navigation = [](Stage stage) {
+        return Event{
+            .kind = EventKind::kNavigationState, .state = {stage, false, false, "https://www.roblox.com/home"}};
+    };
+    browser_->events = {navigation(Stage::kCommitted)};
+    webkit::pump();
+    EXPECT_EQ(browser_->scripts, std::vector<std::string>{"start()"});
+    browser_->events = {navigation(Stage::kFinished)};
+    webkit::pump();
+    EXPECT_EQ(browser_->scripts, (std::vector<std::string>{"start()", "end()"}));
+
+    msg<void>(controller, "removeAllUserScripts");
+    EXPECT_EQ(msg<std::uint64_t>(msg(controller, "userScripts"), "count"), 0u);
+    browser_->events = {navigation(Stage::kCommitted)};
+    webkit::pump();
+    EXPECT_EQ(browser_->scripts.size(), 2u);
+
+    drain();
+    objc::release(view);
+    for (Id held : {start, end, pool, configuration}) objc::release(held);
 }
 
 }  // namespace

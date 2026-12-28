@@ -23,6 +23,8 @@ TEST(SavedGraphicsTest, ReadsTheClientsSavedQuality) {
     EXPECT_EQ(saved.graphics_quality, 17);
     EXPECT_EQ(saved.optimization_mode, 1);
     EXPECT_EQ(saved.max_quality, false);
+    EXPECT_EQ(saved.frame_rate_cap, 120);
+    EXPECT_EQ(ParseSavedGraphics("<int name=\"FramerateCap\">-1</int>").frame_rate_cap, -1);
     EXPECT_EQ(DescribeSavedGraphics(saved, std::nullopt),
               "[quality] saved mode=manual level=8 graphics_quality_level=17 optimization_mode=1 max_quality=off");
 }

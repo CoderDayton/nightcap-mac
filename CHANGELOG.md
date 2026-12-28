@@ -2,7 +2,17 @@
 
 This file lists Nightcap Mac's releases.
 
-## 0.2.8 - unreleased
+## 0.3.0 - unreleased
+
+### Roblox Studio
+
+- **Roblox Studio on Linux, built into Nightcap:** Studio's Mac version runs on Nightcap's own macOS layer, the same one
+  that runs the Player, with its windows, menus and 3D view built for Linux desktops. Install, update and open it from
+  the launcher.
+- **Your experiences in the launcher:** open yours or your groups' from the Experiences page, or pick up a recent one
+  from Home.
+- **MCP:** the MCP page connects Studio to AI apps on your computer.
+- **Wayland and X11:** Studio runs on both.
 
 ### Launcher
 

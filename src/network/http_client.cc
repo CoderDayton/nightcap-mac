@@ -109,13 +109,18 @@ HttpResult HttpClient::Get(std::string_view url, const HttpSink& sink, const std
     return Perform(url, &sink, cancel);
 }
 
+HttpResult HttpClient::Get(std::string_view url, const std::vector<std::string>& headers,
+                           const std::atomic<bool>* cancel) {
+    return Perform(url, nullptr, cancel, nullptr, &headers);
+}
+
 HttpResult HttpClient::Post(std::string_view url, const HttpPost& post, const HttpSink* sink,
                             const std::atomic<bool>* cancel) {
     return Perform(url, sink, cancel, &post);
 }
 
 HttpResult HttpClient::Perform(std::string_view url, const HttpSink* sink, const std::atomic<bool>* cancel,
-                               const HttpPost* post) {
+                               const HttpPost* post, const std::vector<std::string>* headers) {
     if (cancel != nullptr && cancel->load()) return std::unexpected(Failure(HttpErrorKind::kCancelled, "cancelled"));
     if (!CurlReady()) return std::unexpected(Failure(HttpErrorKind::kUnavailable, "libcurl did not initialise"));
     const std::lock_guard guard(lock_);
@@ -142,17 +147,20 @@ HttpResult HttpClient::Perform(std::string_view url, const HttpSink* sink, const
     const std::string target(url);
     curl_easy_setopt(easy, CURLOPT_URL, target.c_str());
     RequestHeaders extra;
-    if (post == nullptr) {
-        curl_easy_setopt(easy, CURLOPT_HTTPGET, 1L);
-    } else {
+    if (post != nullptr) headers = &post->headers;
+    if (headers != nullptr) {
         for (const std::vector<std::string>* list :
-             std::initializer_list<const std::vector<std::string>*>{&options_.headers, &post->headers}) {
+             std::initializer_list<const std::vector<std::string>*>{&options_.headers, headers}) {
             for (const std::string& header : *list) {
                 curl_slist* grown = curl_slist_append(extra.list, header.c_str());
                 if (grown == nullptr) return std::unexpected(Failure(HttpErrorKind::kUnavailable, "out of memory"));
                 extra.list = grown;
             }
         }
+    }
+    if (post == nullptr) {
+        curl_easy_setopt(easy, CURLOPT_HTTPGET, 1L);
+    } else {
         curl_easy_setopt(easy, CURLOPT_POSTFIELDSIZE_LARGE, static_cast<curl_off_t>(post->body.size()));
         // A null body would make libcurl read the post from stdin.
         curl_easy_setopt(easy, CURLOPT_POSTFIELDS, post->body.data() != nullptr ? post->body.data() : "");
@@ -165,7 +173,7 @@ HttpResult HttpClient::Perform(std::string_view url, const HttpSink* sink, const
     curl_easy_setopt(easy, CURLOPT_TIMEOUT_MS, static_cast<long>(options_.total_timeout.count()));
     curl_easy_setopt(easy, CURLOPT_USERAGENT, options_.user_agent.c_str());
     if (options_.decode_content) curl_easy_setopt(easy, CURLOPT_ACCEPT_ENCODING, "");
-    curl_easy_setopt(easy, CURLOPT_HTTPHEADER, post == nullptr ? handles_->headers : extra.list);
+    curl_easy_setopt(easy, CURLOPT_HTTPHEADER, headers == nullptr ? handles_->headers : extra.list);
     if (options_.body_limit != kNoHttpBodyLimit) {
         curl_easy_setopt(easy, CURLOPT_MAXFILESIZE_LARGE, static_cast<curl_off_t>(options_.body_limit));
     }

@@ -137,9 +137,30 @@ static int url_type_conforms(const char* path, const char* parent) {
     return result;
 }
 
+static void create_file(const char* directory, const char* name);
+static void remove_file(const char* directory, const char* name);
+
+static void join_path(char out[128], const char* directory, const char* name) {
+    unsigned long n = 0;
+    for (const char* c = directory; *c; c++) out[n++] = *c;
+    out[n++] = '/';
+    for (const char* c = name; *c; c++) out[n++] = *c;
+    out[n] = 0;
+}
+
+// Content types come only for files that exist, as on a Mac.
 int probe_url_content_type_is_a_uttype(void) {
-    return url_type_conforms("/nonexistent/x.PNG", "public.image") &&
-           !url_type_conforms("/nonexistent/x.png", "public.movie") && url_type_conforms("/", "public.folder");
+    char directory[] = "/tmp/nightcap-uttype-XXXXXX";
+    if (!mkdtemp(directory)) return -1;
+    create_file(directory, "x.PNG");
+    char image[128], missing[128];
+    join_path(image, directory, "x.PNG");
+    join_path(missing, directory, "y.png");
+    int ok = url_type_conforms(image, "public.image") && !url_type_conforms(image, "public.movie") &&
+             !url_type_conforms(missing, "public.image") && url_type_conforms("/", "public.folder");
+    remove_file(directory, "x.PNG");
+    rmdir(directory);
+    return ok;
 }
 
 static int is_dynamic(void* type) {
@@ -183,6 +204,8 @@ int probe_translate_shifted_digit(void) { return translate(18, 0x02); }
 int probe_translate_return(void) { return translate(36, 0); }
 int probe_translate_arrow_up(void) { return translate(126, 0); }
 int probe_translate_function_key_types_nothing(void) { return translate(122, 0) == -2; }
+int probe_translate_key(int key) { return translate((unsigned short)key, 0); }
+int probe_translate_shifted_key(int key) { return translate((unsigned short)key, 0x02); }
 
 int probe_translate_rejects_foreign_layout(void) {
     UniChar out[2];

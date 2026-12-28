@@ -69,6 +69,15 @@ int pthread_attr_setdetachstate(pthread_attr_t*, int);
 int pthread_attr_getdetachstate(const pthread_attr_t*, int*);
 int pthread_attr_setstacksize(pthread_attr_t*, size_t);
 int pthread_attr_destroy(pthread_attr_t*);
+int pthread_attr_setinheritsched(pthread_attr_t*, int);
+int pthread_attr_getinheritsched(const pthread_attr_t*, int*);
+int pthread_attr_setscope(pthread_attr_t*, int);
+int pthread_attr_getschedpolicy(const pthread_attr_t*, int*);
+int pthread_setcancelstate(int, int*);
+int pthread_cancel(pthread_t);
+void pthread_testcancel(void);
+int pthread_kill(pthread_t, int);
+int pthread_join(pthread_t, void**);
 int pthread_create(pthread_t*, const pthread_attr_t*, void* (*)(void*), void*);
 int pthread_join(pthread_t, void**);
 int pthread_detach(pthread_t);
@@ -223,6 +232,66 @@ int probe_detach_state(void) {
     pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
     pthread_attr_getdetachstate(&attr, &state);
     return state;
+}
+
+// Hundreds: the default (Darwin's PTHREAD_INHERIT_SCHED is 1). Tens: Linux's 0 is refused. Units: explicit (2) kept.
+int probe_inherit_sched(void) {
+    pthread_attr_t attr;
+    int initial = 0, after = 0;
+    pthread_attr_init(&attr);
+    pthread_attr_getinheritsched(&attr, &initial);
+    const int refused = pthread_attr_setinheritsched(&attr, 0) == 22;
+    pthread_attr_setinheritsched(&attr, 2);
+    pthread_attr_getinheritsched(&attr, &after);
+    pthread_attr_destroy(&attr);
+    return initial * 100 + refused * 10 + after;
+}
+
+// Tens: the state before (Darwin's PTHREAD_CANCEL_ENABLE is 1). Units: a bad state is refused.
+int probe_cancel_state(void) {
+    int old = -1;
+    pthread_setcancelstate(0, &old);
+    const int refused = pthread_setcancelstate(5, 0) == 22;
+    pthread_setcancelstate(old, 0);
+    return old * 10 + refused;
+}
+
+static void* spin_until_canceled(void* unused) {
+    (void)unused;
+    for (;;) pthread_testcancel();
+    return 0;
+}
+
+// What pthread_join hands back for a canceled thread; Darwin's PTHREAD_CANCELED is 1.
+long probe_cancel_join(void) {
+    pthread_t thread;
+    if (pthread_create(&thread, 0, spin_until_canceled, 0) != 0) return -1;
+    if (pthread_cancel(thread) != 0) return -2;
+    void* result = 0;
+    if (pthread_join(thread, &result) != 0) return -3;
+    return (long)result;
+}
+
+// Tens: signal 0 probes the thread. Units: a signal Darwin doesn't have is refused.
+int probe_thread_kill(void) {
+    return (pthread_kill(pthread_self(), 0) == 0) * 10 + (pthread_kill(pthread_self(), 99) == 22);
+}
+
+int pthread_mutexattr_setprotocol(pthread_mutexattr_t*, int);
+
+int probe_scope_policy_protocol(void) {
+    pthread_attr_t attr;
+    pthread_mutexattr_t mutex_attr;
+    int policy = 0, bits = 0;
+    pthread_attr_init(&attr);
+    bits |= (pthread_attr_setscope(&attr, 1) == 0) << 0;
+    bits |= (pthread_attr_setscope(&attr, 2) == 45) << 1;
+    bits |= (pthread_attr_getschedpolicy(&attr, &policy) == 0 && policy == 1) << 2;
+    pthread_attr_destroy(&attr);
+    pthread_mutexattr_init(&mutex_attr);
+    bits |= (pthread_mutexattr_setprotocol(&mutex_attr, 1) == 0) << 3;
+    bits |= (pthread_mutexattr_setprotocol(&mutex_attr, 7) == 22) << 4;
+    return bits;
 }
 
 static void* gs_matches_self(void* unused) {

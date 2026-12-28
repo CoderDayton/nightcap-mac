@@ -13,6 +13,7 @@
 #include <cstring>
 #include <limits>
 #include <mutex>
+#include <span>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -191,12 +192,18 @@ ThreadLocals::ThreadLocals() = default;
 
 // After pthread_key_delete, exiting threads skip the key destructor, so the
 // blocks of threads still alive are freed here.
-ThreadLocals::~ThreadLocals() {
-    for (const auto& image : templates_) {
-        pthread_key_delete(image->key);
-        const std::lock_guard lock(image->mutex);
-        for (std::byte* block : image->live) std::free(block - image->alignment);
-        image->live.clear();
+ThreadLocals::~ThreadLocals() { truncate(0); }
+
+void ThreadLocals::truncate(std::size_t count) {
+    while (templates_.size() > count) {
+        Template& image = *templates_.back();
+        pthread_key_delete(image.key);
+        {
+            const std::lock_guard lock(image.mutex);
+            for (std::byte* block : image.live) std::free(block - image.alignment);
+            image.live.clear();
+        }
+        templates_.pop_back();
     }
 }
 
@@ -231,19 +238,26 @@ Result<void> ThreadLocals::register_image(const macho::Image& image, const Segme
         if (!mapping.contains(mapping.live(start), entry->size)) return fail("thread-local template is not mapped");
     }
     entry->alignment = alignment;
-    if (pthread_key_create(&entry->key, &Template::thread_exited) != 0) return fail("pthread_key_create failed");
 
+    // Every check comes before the key and the first write, so a failure leaves nothing behind.
+    std::vector<std::span<Descriptor>> tables;
     for (const macho::Section* section : descriptors) {
         if (section->size % sizeof(Descriptor) != 0) return fail("__thread_vars size is not a multiple of 24");
         const std::uintptr_t first = mapping.live(section->address);
         if (!mapping.contains(first, static_cast<std::size_t>(section->size))) {
             return fail("__thread_vars is not mapped");
         }
-        auto* items = reinterpret_cast<Descriptor*>(first);
-        for (std::size_t i = 0; i < section->size / sizeof(Descriptor); ++i) {
+        const std::span items(reinterpret_cast<Descriptor*>(first), section->size / sizeof(Descriptor));
+        for (std::size_t i = 0; i < items.size(); ++i) {
             if (items[i].offset >= std::max<std::size_t>(entry->size, 1)) {
                 return fail("thread-local descriptor " + std::to_string(i) + " points past the template");
             }
+        }
+        tables.push_back(items);
+    }
+    if (pthread_key_create(&entry->key, &Template::thread_exited) != 0) return fail("pthread_key_create failed");
+    for (const std::span<Descriptor> items : tables) {
+        for (std::size_t i = 0; i < items.size(); ++i) {
             items[i].thunk = reinterpret_cast<std::uint64_t>(&nightcap_tlv_get_addr);
             items[i].key = reinterpret_cast<std::uint64_t>(static_cast<TlvKey*>(entry.get()));
         }

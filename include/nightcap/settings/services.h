@@ -25,6 +25,10 @@ struct CachePaths {
     std::filesystem::path roblox_data;
     std::filesystem::path roblox_temporary;
     std::filesystem::path lock_file;
+    // Studio's own downloads; empty for none.
+    std::filesystem::path studio_temporary = {};
+    // Studio keeps some files in roblox_data too, without taking lock_file; empty to not look.
+    std::filesystem::path studio_lock = {};
 };
 
 enum class CacheClearStatus { kCleared, kInUse, kClearing };

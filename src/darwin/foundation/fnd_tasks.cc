@@ -10,6 +10,7 @@
 #include <atomic>
 #include <filesystem>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -42,6 +43,15 @@ bool relaunch_taken(const std::string& path, const std::vector<std::string>& arg
         handler = g_relaunch_handler;
     }
     return handler(arguments);
+}
+
+// The Mac's `open <file>` and `open -R <file>`, which this desktop has no program for.
+std::optional<bool> opened_by_desktop(const std::string& path, const std::vector<std::string>& arguments) {
+    const FileHandler handler = file_handler();
+    if (handler == nullptr || path != "/usr/bin/open") return std::nullopt;
+    const bool show = arguments.size() == 2 && arguments[0] == "-R";
+    if ((!show && arguments.size() != 1) || !arguments.back().starts_with('/')) return std::nullopt;
+    return handler(show ? FileRequest::kShowInFolder : FileRequest::kOpen, arguments.back());
 }
 
 Id retained(Id object) { return object != nullptr ? objc::retain(object) : nullptr; }
@@ -109,8 +119,11 @@ bool task_start(Id self, std::string& problem) {
     if (const auto* args = array_items(t.arguments)) {
         for (Id a : *args) request.arguments.push_back(utf8_of(a));
     }
-    if (relaunch_taken(t.path, std::vector<std::string>(request.arguments.begin() + 1, request.arguments.end()))) {
-        t.status = 0;
+    const std::vector<std::string> arguments(request.arguments.begin() + 1, request.arguments.end());
+    std::optional<bool> done = opened_by_desktop(t.path, arguments);
+    if (!done && relaunch_taken(t.path, arguments)) done = true;
+    if (done) {
+        t.status = *done ? 0 : 1;
         t.reason = 1;
         if (t.handler != nullptr) call_block<void, Id>(t.handler, self);
         return true;
@@ -419,6 +432,7 @@ Id apple_events_shared(Class cls, Sel) {
     return instance;
 }
 void apple_events_set_handler(Id, Sel, Id, Sel, std::uint32_t, std::uint32_t) {}
+void apple_events_remove_handler(Id, Sel, std::uint32_t, std::uint32_t) {}
 Id apple_events_current(Id, Sel) { return nullptr; }
 
 Id scheduler_init(Id self, Sel, Id) { return self; }
@@ -486,6 +500,7 @@ void define_tasks() {
     g_apple_events = Builder("NSAppleEventManager", root)
                          .cmethod("sharedAppleEventManager", apple_events_shared)
                          .method("setEventHandler:andSelector:forEventClass:andEventID:", apple_events_set_handler)
+                         .method("removeEventHandlerForEventClass:andEventID:", apple_events_remove_handler)
                          .method("currentAppleEvent", apple_events_current)
                          .finish();
     g_scheduler = Builder("NSBackgroundActivityScheduler", root)

@@ -268,6 +268,10 @@ bool ShootSettings(const QString& out, const QString& theme) {
         }
         QMetaObject::invokeMethod(window, "show", Q_ARG(QString, QString()));
         themes->chooseAccent(QString());
+        backend.setSide(QStringLiteral("studio"));
+        // Here, not with the other Studio shots: only this window follows palette changes.
+        ok = !shoot(QStringLiteral("studio-accent")).isNull() && ok;
+        backend.setSide(QStringLiteral("player"));
         window->setProperty("page", 0);
     }
     return ShootPopups(backend, window, out, theme) && ok;
@@ -327,12 +331,22 @@ bool ShootLauncher(const QString& out, const QString& theme) {
         updater,
         "#!/bin/sh\n"
         "case \"$*\" in *\"--product nightcap\"*) cat \"$(dirname \"$0\")/nightcap-latest.json\"; exit 0;; esac\n"
+        // Studio's download runs until its answer says it is current.
+        "case \"$*\" in\n"
+        "'assess --product studio'*) cat \"$(dirname \"$0\")/studio-assess\"; exit 0;;\n"
+        "'update --product studio'*) /usr/bin/python3 -I -c 'import os, socket\n"
+        "s = socket.socket(fileno=int(os.environ[\"NIGHTCAP_UPDATE_PROGRESS_FD\"]))\n"
+        "s.send(b\"PDownloading RobloxStudioApp.zip... 161 of 384 MiB at 18.4 MiB/s\")\n"
+        "s.send(b\"%42\")'\n"
+        "while ! grep -q ^current \"$(dirname \"$0\")/studio-assess\"; do sleep 0.1; done; exit 0;;\n"
+        "esac\n"
         "[ \"$1\" = assess ] && [ -e \"$(dirname \"$0\")/assess\" ] && "
         "{ cat \"$(dirname \"$0\")/assess\"; exit 0; }\n"
         "[ \"$1\" = assess ] && [ ! -e '" +
             installed.string() +
             "' ] && "
             "{ echo 'missing - 0.749.0.1 size=160396112'; exit 0; }\n"
+            "[ \"$1\" = assess ] && { echo 'current 0.748.0.1 0.748.0.1'; exit 0; }\n"
             "/usr/bin/python3 -I -c 'import os, socket\n"
             "s = socket.socket(fileno=int(os.environ[\"NIGHTCAP_UPDATE_PROGRESS_FD\"]))\n"
             "s.send(b\"PDownloading RobloxPlayer.zip... 47 of 112 MiB at 18.4 MiB/s\")\n"
@@ -384,6 +398,106 @@ bool ShootLauncher(const QString& out, const QString& theme) {
                 Save(window,
                      QStringLiteral("%1/%2-%3x%4-%5.png").arg(out, theme).arg(size.width).arg(size.height).arg(view)) &&
                 ok;
+        }
+    }
+    // The Studio side: not installed, its app menu open, then installed.
+    {
+        QObject* menu = window->findChild<QObject*>(QStringLiteral("appMenu"));
+        const auto studio_shot = [&](const char* name) {
+            for (const Size& size : {kSizes[0], kSizes[1]}) {
+                window->resize(size.width, size.height);
+                Settle(&backend);
+                QTest::qWait(400);
+                ok = Save(window, QStringLiteral("%1/%2-%3x%4-%5.png")
+                                      .arg(out, theme)
+                                      .arg(size.width)
+                                      .arg(size.height)
+                                      .arg(QString::fromLatin1(name))) &&
+                     ok;
+            }
+        };
+        window->setProperty("view", QStringLiteral("home"));
+        backend.setSide(QStringLiteral("studio"));
+        studio_shot("studio-missing");
+        if (menu == nullptr) {
+            std::fprintf(stderr, "[shots] no app menu\n");
+            ok = false;
+        } else {
+            QMetaObject::invokeMethod(menu, "open");
+            studio_shot("studio-menu");
+            QMetaObject::invokeMethod(menu, "close");
+        }
+        const std::filesystem::path studio_answer = root / "bin" / "studio-assess";
+        test_support::WriteFile(studio_answer, "current 0.751.0.7511598 0.751.0.7511598\n");
+        test_support::WriteFile(root / "data" / "studio" / "current.json",
+                                R"({"version_name":"0.751.0.7511598","client_version":"version-f8"})");
+        backend.studio()->updates()->load();
+        studio_shot("studio-ready");
+        // Two experiences have a picture; the rest get the launcher's own.
+        std::filesystem::create_directories(root / "thumbnails" / "studio");
+        const std::uint32_t colours[] = {0xff2f6fd6u, 0xff2f9e6au, 0xff8a4fd0u, 0xffd0803au};
+        for (int universe = 1; universe <= 2; ++universe) {
+            QImage picture(480, 270, QImage::Format_ARGB32_Premultiplied);
+            picture.fill(Qt::transparent);
+            QPainter paint(&picture);
+            paint.setRenderHint(QPainter::Antialiasing);
+            QLinearGradient fill(0, 0, 480, 270);
+            fill.setColorAt(0, QColor::fromRgba(colours[universe - 1]));
+            fill.setColorAt(1, QColor(20, 20, 40));
+            paint.setPen(Qt::NoPen);
+            paint.setBrush(fill);
+            paint.drawRoundedRect(picture.rect(), 16, 16);
+            paint.end();
+            picture.save(QString::fromStdString(
+                (root / "thumbnails" / "studio" / ("experience-" + std::to_string(universe) + ".png")).string()));
+        }
+        SeedStudioFiles(root, 2);
+        SeedExperiences(*backend.experiences(), 5);
+        window->setProperty("view", QStringLiteral("experiences"));
+        studio_shot("studio-experiences");
+        QObject* sheet = window->findChild<QObject*>(QStringLiteral("experienceSheet"));
+        ok = sheet != nullptr &&
+             QMetaObject::invokeMethod(
+                 sheet, "show", Q_ARG(QVariant, QVariant(backend.experiences()->details(QStringLiteral("2"))))) &&
+             ok;
+        studio_shot("studio-experience-info");
+        if (sheet != nullptr) QMetaObject::invokeMethod(sheet, "close");
+        window->setProperty("view", QStringLiteral("home"));
+        studio_shot("studio-home-recent");
+        test_support::WriteFile(root / "home" / ".claude.json", "{\"mcpServers\": {\"robloxstudio\": {}}}");
+        window->setProperty("view", QStringLiteral("aitools"));
+        studio_shot("studio-ai-tools");
+        QMetaObject::invokeMethod(window, "goTo", Q_ARG(int, PageIndex(backend, QStringLiteral("graphics"))));
+        studio_shot("studio-graphics");
+        window->setProperty("view", QStringLiteral("home"));
+        // Set off by hand, so the shot shows the update before anything installs it.
+        SettingItem* automatic = backend.config()->item(QStringLiteral("updates.automatic"));
+        ok = automatic != nullptr && automatic->set(false) && ok;
+        test_support::WriteFile(studio_answer, "available 0.751.0.7511598 0.752.0.7520321\n");
+        backend.studio()->updates()->Assess(false);
+        studio_shot("studio-update");
+        window->setProperty("view", QStringLiteral("servers"));
+        studio_shot("studio-update-dock");
+        backend.studio()->updates()->check();
+        QMetaObject::invokeMethod(window, "revealCard", Q_ARG(QString, QStringLiteral("updates")));
+        studio_shot("studio-updates-card");
+        window->setProperty("view", QStringLiteral("servers"));
+        backend.studio()->updates()->download();
+        studio_shot("studio-downloading");
+        window->setProperty("view", QStringLiteral("home"));
+        studio_shot("studio-downloading-home");
+        test_support::WriteFile(studio_answer, "current 0.752.0.7520321 0.752.0.7520321\n");
+        ok = QTest::qWaitFor([&] { return !backend.studio()->updates()->downloading(); }, 5000) && ok;
+        ok = automatic != nullptr && automatic->set(true) && ok;
+        QMetaObject::invokeMethod(window, "reveal", Q_ARG(int, PageIndex(backend, QStringLiteral("system"))),
+                                  Q_ARG(QString, QStringLiteral("app_icon")), Q_ARG(QString, QString()));
+        studio_shot("studio-system");
+        QMetaObject::invokeMethod(window, "show", Q_ARG(QString, QStringLiteral("home")));
+        backend.setSide(QStringLiteral("player"));
+        if (menu != nullptr) {
+            QMetaObject::invokeMethod(menu, "open");
+            studio_shot("player-menu");
+            QMetaObject::invokeMethod(menu, "close");
         }
     }
     SettingItem* title_bar = backend.config()->item(QStringLiteral("launcher.system_title_bar"));
@@ -485,7 +599,7 @@ bool ShootLauncher(const QString& out, const QString& theme) {
         std::filesystem::remove(assess);
         automatic->reset();
     }
-    // Nightcap 0.2.0 is out: the banner and the dock say so.
+    // Nightcap 0.2.0 is out: the banner says so, on Home and over a page that starts below it.
     nightcap_answer("0.2.0", true);
     backend.nightcapUpdates()->set_updater(updater);
     backend.nightcapUpdates()->check();
@@ -500,6 +614,10 @@ bool ShootLauncher(const QString& out, const QString& theme) {
         const QString shot =
             QStringLiteral("%1/%2-%3x%4-nightcap-update").arg(out, theme).arg(kSizes[1].width).arg(kSizes[1].height);
         ok = Save(window, shot + QStringLiteral(".png")) && ok;
+        window->setProperty("view", QString());
+        Settle(&backend);
+        QTest::qWait(300);
+        ok = Save(window, shot + QStringLiteral("-page.png")) && ok;
     }
     const auto dock_shot = [&](const char* name) {
         window->setProperty("view", QStringLiteral("home"));
@@ -513,7 +631,7 @@ bool ShootLauncher(const QString& out, const QString& theme) {
                               .arg(QString::fromLatin1(name))) &&
              ok;
     };
-    // The check fails: the dock's second line says so.
+    // The check fails: the banner stays as it was.
     std::filesystem::remove(nightcap_latest);
     backend.nightcapUpdates()->check();
     if (!QTest::qWaitFor([&backend] { return !backend.nightcapUpdates()->error().isEmpty(); }, 5000)) {
@@ -522,7 +640,7 @@ bool ShootLauncher(const QString& out, const QString& theme) {
     } else {
         dock_shot("nightcap-check-failed");
     }
-    // 0.2.0 can install, and automatic updates (on by default) install it: the dock asks for a restart. That lasts
+    // 0.2.0 can install, and automatic updates (on by default) install it: the banner asks for a restart. That lasts
     // until Nightcap restarts, so it comes last.
     nightcap_answer("0.2.0", true, true);
     backend.nightcapUpdates()->check();

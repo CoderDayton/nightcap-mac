@@ -54,7 +54,7 @@ void StorageController::clear() {
                 message_ = tr("Cleared %1 of Roblox cache").arg(Size(result->bytes));
                 bytes_ = 0;
             } else {
-                error_ = tr("Close Nightcap, or wait for the other clear to finish, then try again.");
+                error_ = tr("Close Roblox and Roblox Studio, or wait for the other clear to finish, then try again.");
             }
             emit changed();
             if (!error_.isEmpty()) measure();

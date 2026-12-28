@@ -25,6 +25,7 @@
 #include <mutex>
 #include <optional>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <unistd.h>
@@ -57,6 +58,7 @@
 #include "nightcap/config/client_settings.h"
 #include "nightcap/config/config_file.h"
 #include "nightcap/config/load.h"
+#include "nightcap/instance/app_cache.h"
 #include "nightcap/instance/channel.h"
 #include "nightcap/instance/instance_dir.h"
 #include "nightcap/instance/instance_lock.h"
@@ -67,6 +69,9 @@
 #include "nightcap/runtime/paths.h"
 #include "nightcap/desktop/app_menu.h"
 #include "nightcap/desktop/dialog.h"
+#ifdef NIGHTCAP_HAS_PLATFORM
+#include "nightcap/platform/application.h"
+#endif
 #include "nightcap/diagnostics/session_log.h"
 #include "nightcap/diagnostics/support_bundle.h"
 #include "nightcap/graphics/custom_font.h"
@@ -79,6 +84,7 @@
 #include "nightcap/runtime/launch_options.h"
 #include "nightcap/runtime/macho_program.h"
 #include "cookie_storage.h"
+#include "studio_mcp.h"
 #ifdef NIGHTCAP_HAS_VR
 #include "vr_flags.h"
 #endif
@@ -99,6 +105,7 @@
 #ifdef NIGHTCAP_HAS_DESKTOP_GIO
 #include "nightcap/desktop/appearance.h"
 #include "nightcap/desktop/browser.h"
+#include "nightcap/desktop/files.h"
 #include "nightcap/desktop/notification.h"
 #endif
 #ifdef NIGHTCAP_HAS_NETWORK_GIO
@@ -202,9 +209,23 @@ nightcap::Result<void> spawn_with_cpus_before_limit(const nightcap::instance::La
     return started;
 }
 
+#ifdef NIGHTCAP_HAS_DESKTOP_GIO
+bool hand_file_to_desktop(nightcap::darwin::FileRequest request, const std::string& path) {
+    switch (request) {
+    case nightcap::darwin::FileRequest::kOpen: return nightcap::desktop::OpenLocalFile(path);
+    case nightcap::darwin::FileRequest::kShowInFolder: return nightcap::desktop::ShowInFolder(path);
+    case nightcap::darwin::FileRequest::kTrash: return nightcap::desktop::MoveToTrash(path);
+    }
+    return false;
+}
+#endif
+
 std::optional<std::size_t> ask_alert(const nightcap::darwin::AlertRequest& alert) {
     if (!g_alert_dialogs) return std::nullopt;
     return g_alert_dialogs->Ask(alert.message, alert.informative, alert.buttons);
+}
+std::optional<std::string> ask_color(const std::string& color, const std::stop_token& stop) {
+    return g_alert_dialogs->PickColor(color, stop);
 }
 
 std::string self_program() {
@@ -212,6 +233,23 @@ std::string self_program() {
     return self != nullptr && self[0] == '/' && access(self, X_OK) == 0
                ? std::string(self)
                : std::filesystem::read_symlink("/proc/self/exe").string();
+}
+
+std::filesystem::path studio_mcp_launcher(const nightcap::runtime::Paths& paths) {
+    return paths.data_root() / "studio" / "StudioMCP";
+}
+
+void write_studio_mcp_launcher(const nightcap::runtime::Environment& environment,
+                               const nightcap::runtime::Paths& paths) {
+    std::vector<std::string> command{self_program()};
+    if (const auto flatpak = environment.Get("FLATPAK_ID"); flatpak && !flatpak->empty()) {
+        command = {"flatpak", "run", *flatpak};
+    } else if (const auto appimage = nightcap::desktop::running_appimage(environment); !appimage.empty()) {
+        command = {appimage.string()};
+    }
+    if (const auto written = nightcap::run::WriteStudioMcpLauncher(studio_mcp_launcher(paths), command); !written) {
+        std::fprintf(stderr, "nightcap: Studio's MCP launcher: %s\n", written.error().message.c_str());
+    }
 }
 
 std::vector<std::string> take_launch_links() {
@@ -398,7 +436,7 @@ void install_crash_report() {
     struct sigaction action{};
     action.sa_sigaction = on_crash;
     action.sa_flags = SA_SIGINFO | SA_ONSTACK;
-    for (int sig : {SIGSEGV, SIGBUS, SIGILL, SIGFPE}) sigaction(sig, &action, nullptr);
+    for (int sig : {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP}) sigaction(sig, &action, nullptr);
     struct sigaction aborted{};
     aborted.sa_sigaction = on_abort;
     aborted.sa_flags = SA_SIGINFO | SA_ONSTACK;
@@ -416,6 +454,7 @@ void stop_play_clock();
 
 void on_client_exit(int status) {
     nightcap::run::flush_cookie_storage();
+    nightcap::darwin::flush_user_defaults();
     stop_play_clock();
     // A crash in the client's exit handlers comes after the player quit.
     if (g_support_watch) nightcap::diagnostics::SupportWatch::ReportQuitting();
@@ -453,7 +492,8 @@ std::optional<nightcap::diagnostics::SupportWatch> start_support_watch(const nig
 struct Session {
     nightcap::instance::InstanceLock lock;
     // Keeps Settings from clearing the client's cache under it.
-    nightcap::runtime::RobloxDataLock data_lock;
+    // The game's alone; Studio runs beside it without one.
+    std::optional<nightcap::runtime::RobloxDataLock> data_lock;
     nightcap::diagnostics::SessionLog log;
     nightcap::config::Settings settings;
     // What config.yaml itself said at launch, without the environment's overrides.
@@ -983,9 +1023,10 @@ bool any_screen_can_do_vrr() {
 // Config, instance lock, network setup and session log, in that order, so a
 // second launch hands its link over without touching files the running one
 // uses, and leaves no log behind. Returns nothing when the launch must stop.
+// `link` is the place file to open when `studio` is set.
 std::optional<Session> start_session(const nightcap::runtime::Environment& environment,
                                      const nightcap::runtime::Paths& paths, bool* headless, const std::string& link,
-                                     bool* forwarded) {
+                                     bool* forwarded, bool studio) {
     const nightcap::config::BootstrapResult bootstrapped =
         nightcap::config::EnsureConfigFile(paths.config_file(), paths.config_file_0x());
     if (!bootstrapped) {
@@ -999,22 +1040,44 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
         return std::nullopt;
     }
     nightcap::config::Settings settings = config.settings;
+    // The saved settings are the Player's; Studio keeps only how to connect and where sign-ins live.
+    if (studio) {
+        settings = {};
+        settings.network = config.settings.network;
+        settings.auth = config.settings.auth;
+        settings.studio = config.settings.studio;
+        settings.window.high_dpi = true;
+    }
 
     // The updater's test launch runs beside the user's session, on its own lock.
     (void)nightcap::runtime::Paths::EnsureDirectory(paths.state_root());
     const bool canary = nightcap::runtime::enabled(environment, "NIGHTCAP_ISOLATED_CANARY");
-    const auto dir =
-        canary ? nightcap::instance::InstanceDir::at(paths.state_root() / "canary") : instance_dir_for(paths);
+    // Studio runs beside the Player, on its own lock, and never takes the Player's links.
+    const auto dir = canary   ? nightcap::instance::InstanceDir::at(paths.state_root() / "canary")
+                     : studio ? nightcap::instance::InstanceDir::at(paths.state_root() / "studio")
+                              : instance_dir_for(paths);
     if (!dir) {
         std::fprintf(stderr, "nightcap: %s\n", dir.error().message.c_str());
         return std::nullopt;
     }
-    auto lock = nightcap::instance::InstanceLock::acquire(dir->lock_path());
+    const bool hands_place = studio && !canary && !link.empty();
+    // A cache clear holds Studio's lock for as long as it runs.
+    constexpr std::chrono::seconds kCacheClear{5};
+    auto lock = nightcap::instance::InstanceLock::acquire_within(
+        dir->lock_path(), studio && !canary && !hands_place ? kCacheClear : std::chrono::seconds(0));
+    if (lock && !lock->owned() && hands_place) {
+        if (nightcap::instance::send_place(*dir, link, kCacheClear)) {
+            std::fputs("nightcap: handed the place to the running Studio\n", stderr);
+            *forwarded = true;
+            return std::nullopt;
+        }
+        lock = nightcap::instance::InstanceLock::acquire_within(dir->lock_path(), kCacheClear);
+    }
     if (!lock) {
         std::fprintf(stderr, "nightcap: %s\n", lock.error().message.c_str());
         return std::nullopt;
     }
-    if (!lock->owned() && !link.empty() && !canary) {
+    if (!lock->owned() && !link.empty() && !canary && !studio) {
         const nightcap::Result<void> sent = nightcap::instance::send_link(*dir, link);
         if (!sent) {
             std::fprintf(stderr, "nightcap: could not hand the link to the running Nightcap: %s\n",
@@ -1064,6 +1127,7 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
         nightcap::instance::ChannelOptions channel_options;
         channel_options.on_quit = quit_app;
         channel_options.on_restart = restart_self;
+        if (studio) channel_options.opens = nightcap::instance::is_roblox_place_path;
         auto started = nightcap::instance::Channel::start(
             *dir, std::move(channel_options), link.empty() ? std::nullopt : std::optional<std::string>(link));
         if (started) {
@@ -1077,12 +1141,15 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
     if (!channel && !link.empty()) g_unbrokered_links.push_back(link);
 
     const std::filesystem::path data_lock_path = nightcap::runtime::RobloxDataLockPath(paths);
-    auto data_lock = nightcap::runtime::AcquireRobloxDataLock(data_lock_path, std::chrono::milliseconds(0));
-    if (data_lock && !data_lock->has_value()) {
-        std::fputs("[nightcap] waiting for the Roblox cache clear to finish\n", stderr);
-        data_lock = nightcap::runtime::AcquireRobloxDataLock(data_lock_path, std::chrono::seconds(30));
+    nightcap::Result<std::optional<nightcap::runtime::RobloxDataLock>> data_lock{std::nullopt};
+    if (!studio) {
+        data_lock = nightcap::runtime::AcquireRobloxDataLock(data_lock_path, std::chrono::milliseconds(0));
+        if (data_lock && !data_lock->has_value()) {
+            std::fputs("[nightcap] waiting for the Roblox cache clear to finish\n", stderr);
+            data_lock = nightcap::runtime::AcquireRobloxDataLock(data_lock_path, std::chrono::seconds(30));
+        }
     }
-    if (!data_lock || !data_lock->has_value()) {
+    if (!studio && (!data_lock || !data_lock->has_value())) {
         std::fprintf(stderr, "nightcap: Roblox data is in use%s\n",
                      data_lock ? " by another Nightcap or a cache clear" : (": " + data_lock.error().message).c_str());
         (void)nightcap::desktop::ShowFailureDialog(environment,
@@ -1091,8 +1158,11 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
         return std::nullopt;
     }
 
-    const bool opengl_by_flag = !*headless && nightcap::run::follow_opengl_flag(environment, paths);
-    auto log = nightcap::diagnostics::SessionLog::Start(environment, paths, {self_program()});
+    const bool opengl_by_flag = !studio && !*headless && nightcap::run::follow_opengl_flag(environment, paths);
+    nightcap::diagnostics::SessionLogOptions log_options{self_program()};
+    // Studio's are apart, so its sessions never push the Player's out.
+    if (studio) log_options.logs_root = paths.state_root() / "studio" / "logs";
+    auto log = nightcap::diagnostics::SessionLog::Start(environment, paths, log_options);
     if (opengl_by_flag) std::fputs("[nightcap] FFlagDebugGraphicsPreferOpenGL is on: drawing with OpenGL\n", stderr);
     if (!*headless) nightcap::run::fall_back_to_opengl(environment);
     if (log) {
@@ -1113,7 +1183,7 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
     }
     return Session{
         std::move(*lock),
-        std::move(**data_lock),
+        std::move(*data_lock),
         std::move(log),
         std::move(settings),
         std::move(launch.file),
@@ -1121,15 +1191,19 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
         {}};
 }
 
-void use_roblox_temporary_directory(const nightcap::runtime::Paths& paths, const Session* session) {
-    const std::filesystem::path directory = nightcap::runtime::RobloxTemporaryRoot(paths);
+void use_roblox_temporary_directory(const nightcap::runtime::Paths& paths, bool studio, bool child) {
+    if (child) {
+        // A child has its parent's.
+        const auto parent = nightcap::instance::InstanceDir::from_environment();
+        studio = parent && parent->path() == paths.state_root() / "studio";
+    }
+    const std::filesystem::path directory =
+        studio ? nightcap::runtime::StudioTemporaryRoot(paths) : nightcap::runtime::RobloxTemporaryRoot(paths);
     if (const auto made = nightcap::runtime::EnsurePrivateDirectory(directory); !made) {
         std::fprintf(stderr, "[nightcap] Roblox keeps its downloads in /tmp: %s\n", made.error().message.c_str());
         return;
     }
-    if (session != nullptr) {
-        nightcap::runtime::RemoveEmptyContentProviders(session->data_lock, directory / "Roblox");
-    }
+    if (!child) nightcap::runtime::RemoveEmptyContentProviders(directory / "Roblox");
     nightcap::darwin::set_temporary_directory(directory);
 }
 
@@ -1203,19 +1277,6 @@ void sync_theme(const nightcap::runtime::Paths& paths, nightcap::config::Theme s
                  dark ? "dark" : "light");
 }
 
-// Desktops that read mimeinfo.cache learn of a new link handler from it. Run
-// from the host's own folders: the AppImage's copy of PATH leads into it.
-void refresh_app_cache(const std::filesystem::path& applications) {
-    for (const char* dir : {"/usr/local/bin", "/usr/bin", "/bin"}) {
-        const std::filesystem::path program = std::filesystem::path(dir) / "update-desktop-database";
-        if (::access(program.c_str(), X_OK) != 0) continue;
-        const nightcap::Result<void> started = nightcap::instance::spawn_detached(
-            {program, {program.string(), "-q", applications.string()}, {"PATH=/usr/local/bin:/usr/bin:/bin"}, {}});
-        if (!started) std::fprintf(stderr, "[appimage] %s\n", started.error().message.c_str());
-        return;
-    }
-}
-
 int set_up_desktop(const nightcap::runtime::Environment& environment, const nightcap::runtime::Paths& paths,
                    const nightcap::runtime::CommandLineOptions& command) {
     namespace desktop = nightcap::desktop;
@@ -1237,7 +1298,8 @@ int set_up_desktop(const nightcap::runtime::Environment& environment, const nigh
         return 1;
     }
     for (const std::string& warning : done->warnings) std::fprintf(stderr, "nightcap: %s\n", warning.c_str());
-    if (done->change != desktop::AppMenuChange::kNone) refresh_app_cache(places.entry.parent_path());
+    if (done->change != desktop::AppMenuChange::kNone)
+        nightcap::instance::refresh_app_cache(places.entry.parent_path());
     if (command.add_to_app_menu) std::puts("Nightcap is in the app menu");
     if (command.open_roblox_links) std::puts("Roblox links from the website open Nightcap");
     return 0;
@@ -1276,7 +1338,8 @@ void sync_app_menu(const nightcap::runtime::Environment& environment, const nigh
     }
     for (const std::string& warning : updated->warnings) std::fprintf(stderr, "[appimage] %s\n", warning.c_str());
     if (updated->took_links) std::fputs("[appimage] Roblox links now open this AppImage\n", stderr);
-    if (updated->change != desktop::AppMenuChange::kNone) refresh_app_cache(places.entry.parent_path());
+    if (updated->change != desktop::AppMenuChange::kNone)
+        nightcap::instance::refresh_app_cache(places.entry.parent_path());
     switch (updated->change) {
     case desktop::AppMenuChange::kAdded: std::fprintf(stderr, "[appimage] added to the app menu\n"); break;
     case desktop::AppMenuChange::kUpdated:
@@ -1285,6 +1348,21 @@ void sync_app_menu(const nightcap::runtime::Environment& environment, const nigh
     case desktop::AppMenuChange::kRemoved: std::fprintf(stderr, "[appimage] removed the app menu entry\n"); break;
     case desktop::AppMenuChange::kNone: break;
     }
+}
+
+// Starts SDL; 0 when the rate is unknown.
+double primary_screen_hz() {
+#ifdef NIGHTCAP_HAS_SDL
+    if (const auto started = nightcap::platform::StartSdlApplication(); !started) {
+        std::fprintf(stderr, "[nightcap] frame-rate cap: %s\n", started.error().message.c_str());
+        return 0;
+    }
+    const double hz = nightcap::platform::QuerySdlDisplayRefreshCapabilities(SDL_GetPrimaryDisplay()).current_hz;
+    std::fprintf(stderr, "[nightcap] frame-rate cap: the primary screen runs at %.2f Hz\n", hz);
+    return hz;
+#else
+    return 0;
+#endif
 }
 
 // The client reads its FFlags and assets from its bundle; Nightcap's are laid
@@ -1324,14 +1402,8 @@ bool prepare_client_files(const nightcap::runtime::Environment& environment, con
     if (vrr && !vrr_screen)
         std::fprintf(stderr, "[nightcap] frame-rate cap: VRR is set, but no connected screen supports it\n");
     // The client reads its cap before it opens a window, so SDL has to start here.
-    if ((rate.mode == nightcap::perf::FrameRate::Mode::kDisplay || vrr_screen) && !headless) {
-        if (const auto started = nightcap::platform::StartSdlApplication(); !started) {
-            std::fprintf(stderr, "[nightcap] frame-rate cap: %s\n", started.error().message.c_str());
-        } else {
-            display_hz = nightcap::platform::QuerySdlDisplayRefreshCapabilities(SDL_GetPrimaryDisplay()).current_hz;
-            std::fprintf(stderr, "[nightcap] frame-rate cap: the primary screen runs at %.2f Hz\n", display_hz);
-        }
-    }
+    if ((rate.mode == nightcap::perf::FrameRate::Mode::kDisplay || vrr_screen) && !headless)
+        display_hz = primary_screen_hz();
 #endif
     if (const std::optional<int> cap = nightcap::perf::saved_settings_cap(rate, display_hz)) {
         if (const auto written =
@@ -1410,6 +1482,27 @@ std::filesystem::path installed_client(const nightcap::runtime::Environment& env
                      *updated ? "" : ", and nightcap-updater was not found to install one");
     }
     return executable;
+}
+
+// The launcher and nightcap-updater update Studio; a start never does.
+std::filesystem::path installed_studio(const nightcap::runtime::Paths& paths) {
+    std::filesystem::path executable = nightcap::update::active_studio_executable(paths);
+    if (executable.empty()) {
+        std::fputs(
+            "nightcap: Roblox Studio isn't installed; install it from the launcher or with "
+            "nightcap-updater update --product studio\n",
+            stderr);
+    } else {
+        nightcap::runtime::MarkMachOPrograms(executable.parent_path());
+    }
+    return executable;
+}
+
+std::filesystem::path installed_system_root() {
+    const char* root = std::getenv("NIGHTCAP_SYSTEM_ROOT");
+    if (root != nullptr && root[0] != '\0') return root;
+    const std::filesystem::path installed_root = nightcap::runtime::InstalledSystemRoot();
+    return installed_root.empty() ? std::filesystem::path(NIGHTCAP_DEFAULT_SYSTEM_ROOT) : installed_root;
 }
 #endif
 
@@ -1673,6 +1766,7 @@ int main(int argc, char** argv, char** envp) {
         return 0;
     case nightcap::runtime::CommandMode::kLauncher: return open_launcher(environment, paths, command.launcher_page);
     case nightcap::runtime::CommandMode::kDesktopSetup: return set_up_desktop(environment, paths, command);
+    case nightcap::runtime::CommandMode::kStudioMcp:
     case nightcap::runtime::CommandMode::kRun: break;
     }
     if (opens_launcher(command, environment, paths)) {
@@ -1681,7 +1775,7 @@ int main(int argc, char** argv, char** envp) {
 #ifdef NIGHTCAP_HAS_UPDATER
     // Roblox updates only in the launcher, which runs this start once it's done; with no launcher, it updates here.
     bool update_here = false;
-    if (command.executable_index < 0 && !command.child &&
+    if (command.executable_index < 0 && !command.child && !command.studio &&
         !nightcap::runtime::enabled(environment, "NIGHTCAP_ISOLATED_CANARY") &&
         !nightcap::runtime::enabled(environment, nightcap::runtime::kFromLauncherVariable) && !game_running(paths) &&
         nightcap::update::check_startup_roblox(environment, paths) == nightcap::update::StartupRoblox::kUpdate) {
@@ -1697,13 +1791,54 @@ int main(int argc, char** argv, char** envp) {
         update_here = true;
     }
 #endif
-    if (!command.child) {
+    // Roblox Studio gets Nightcap's process setup but none of what exists for playing.
+    const bool studio =
+        command.studio || (command.executable_index >= 0 &&
+                           std::filesystem::path(argv[command.executable_index]).filename() == "RobloxStudio");
+    // launch.* is the game's; Studio keeps none of it.
+    if (!command.child && !studio) {
         // Before the join link is cleared from argv and before Roblox loads.
         restart_with_local_proxy(environment, paths, argv);
         if (const std::optional<int> status = run_launch_options(environment, paths, argc, argv)) return *status;
     }
+    if (studio && !command.child && command.mode == nightcap::runtime::CommandMode::kRun) {
+        write_studio_mcp_launcher(environment, paths);
+    }
+    // A place is the last argument. Kept, a restart would hand it to the Studio that is closing.
+    if (!command.place.empty()) g_this_launch.arguments.pop_back();
+    // Only Nightcap's own: a program's arguments may hold the same words.
+    if (command.place_id > 0) {
+        for (const char* option : {"--place-id", "--universe-id"}) {
+            const auto found = std::ranges::find(g_this_launch.arguments, option);
+            if (found != g_this_launch.arguments.end()) g_this_launch.arguments.erase(found, found + 2);
+        }
+    }
     // A restart drops the link; without --play the bare command would open the launcher.
     if (g_this_launch.arguments.size() == 1) g_this_launch.arguments.emplace_back("--play");
+    // Studio keeps a Mac home, web profile and logs of its own: config.yaml is all it shares with the Player.
+    if (studio || command.mode == nightcap::runtime::CommandMode::kStudioMcp) {
+        const std::filesystem::path home = nightcap::runtime::StudioHome(paths);
+        if (const nightcap::Result<void> made = nightcap::runtime::Paths::EnsureDirectory(home); !made) {
+            std::fprintf(stderr, "nightcap: %s\n", made.error().message.c_str());
+            return 1;
+        }
+        nightcap::darwin::set_home_directory(home);
+        ::setenv(nightcap::runtime::kStudioWebProfileVariable, "1", 1);
+    } else {
+        // A Player opened from Studio inherits it.
+        ::unsetenv(nightcap::runtime::kStudioWebProfileVariable);
+    }
+    if (command.mode == nightcap::runtime::CommandMode::kStudioMcp) {
+#ifdef NIGHTCAP_HAS_UPDATER
+        const std::filesystem::path executable = installed_studio(paths);
+        if (executable.empty()) return 1;
+        return nightcap::run::RunStudioMcp(executable, installed_system_root(),
+                                           std::span(argv + 2, static_cast<std::size_t>(argc - 2)));
+#else
+        std::fputs("nightcap: --studio-mcp needs a build with the updater\n", stderr);
+        return 1;
+#endif
+    }
     nightcap::runtime::ScrubCommandLineLaunchArguments(command, argc, argv);
     std::string apply_error;
     if (!nightcap::runtime::ApplyCommandLineEnvironment(command, &apply_error)) {
@@ -1717,7 +1852,7 @@ int main(int argc, char** argv, char** envp) {
     const bool child = command.child;
     options.unbound_calls_return_zero = command.continue_unbound;
     if (!command.system_root.empty()) options.system_root = command.system_root;
-    const std::string& link = command.link;
+    const std::string& link = studio ? command.place : command.link;
     const bool installed = command.executable_index < 0;
     const int first = installed ? argc : command.executable_index;
 #ifndef NIGHTCAP_HAS_UPDATER
@@ -1727,6 +1862,19 @@ int main(int argc, char** argv, char** envp) {
     }
 #endif
     std::filesystem::path executable = installed ? std::filesystem::path{} : argv[first];
+    // The Player leaves its sign-in in the keychain for Studio; separate keychains keep the two signed in apart.
+    if (studio) nightcap::darwin::set_keychain_name("studio");
+    // Qt places Studio's windows by the real displays; the Player keeps the single display it has always seen.
+    if (studio) nightcap::darwin::use_host_displays(true);
+#ifdef NIGHTCAP_HAS_DESKTOP_GIO
+    if (studio) {
+        nightcap::darwin::appkit::read_cursor_theme_with(nightcap::desktop::ReadDesktopCursorTheme);
+        nightcap::darwin::appkit::read_double_click_time_with(nightcap::desktop::ReadDesktopDoubleClickTime);
+    }
+#endif
+#ifdef NIGHTCAP_HAS_PLATFORM
+    if (studio) nightcap::platform::UseStudioIdentity();
+#endif
 
     std::optional<Session> session;
     ExitReport exit_report;
@@ -1749,33 +1897,24 @@ int main(int argc, char** argv, char** envp) {
         report_launch_policy(launch_policy);
     } else {
         bool forwarded = false;
-        session = start_session(environment, paths, &headless, link, &forwarded);
+        session = start_session(environment, paths, &headless, link, &forwarded, studio);
         if (!session) return forwarded ? 0 : 1;
         // While this process has one thread, and after the session log takes stderr.
         nightcap::darwin::prepare_metal_drivers();
-        sync_app_menu(environment, paths, session->settings, headless);
+        if (!studio) sync_app_menu(environment, paths, session->settings, headless);
         session->support_watch = start_support_watch(session->log, headless);
         report_launch_policy(launch_policy);
         if (!start_performance(session->settings, performance)) return 1;
-        nightcap::darwin::set_open_url_source(take_launch_links);
+        (studio ? nightcap::darwin::set_open_file_source : nightcap::darwin::set_open_url_source)(take_launch_links);
         nightcap::darwin::set_opened_link_observer(note_opened_link);
     }
 #ifdef NIGHTCAP_HAS_UPDATER
     if (installed) {
-        executable = installed_client(environment, paths, update_here);
+        executable = studio ? installed_studio(paths) : installed_client(environment, paths, update_here);
         if (executable.empty()) return 1;
         // The client calls into frameworks Nightcap has not finished.
         options.unbound_calls_return_zero = true;
-        if (!options.system_root) {
-            const char* root = std::getenv("NIGHTCAP_SYSTEM_ROOT");
-            if (root != nullptr && root[0] != '\0') {
-                options.system_root = root;
-            } else {
-                const std::filesystem::path installed_root = nightcap::runtime::InstalledSystemRoot();
-                options.system_root =
-                    installed_root.empty() ? std::filesystem::path(NIGHTCAP_DEFAULT_SYSTEM_ROOT) : installed_root;
-            }
-        }
+        if (!options.system_root) options.system_root = installed_system_root();
     }
 #endif
 
@@ -1791,8 +1930,9 @@ int main(int argc, char** argv, char** envp) {
         nightcap::darwin::set_mach_session(dir->path(), child);
     }
 
-    use_roblox_temporary_directory(paths, session ? &*session : nullptr);
+    use_roblox_temporary_directory(paths, studio, child);
     options.unbound_data = [](std::string_view symbol) { return nightcap::darwin::missing_class_address(symbol); };
+    if (studio) options.replacements = nightcap::darwin::appkit::studio_replacements();
     nightcap::darwin::attach_thread();
     nightcap::darwin::AudioDevices audio;
     if (session) audio = {session->settings.audio.output_device, session->settings.audio.input_device};
@@ -1811,11 +1951,18 @@ int main(int argc, char** argv, char** envp) {
     linker.add_host_library(nightcap::darwin::make_metal());
     linker.add_host_library(nightcap::darwin::make_corehaptics());
     linker.add_host_library(nightcap::darwin::make_gamecontroller());
+    linker.add_host_library(nightcap::darwin::make_cfnetwork());
+    linker.add_host_library(nightcap::darwin::make_diskarbitration());
+    linker.add_host_library(nightcap::darwin::make_gss());
+    linker.add_host_library(nightcap::darwin::make_imageio());
+    linker.add_host_library(nightcap::darwin::make_libxml2());
     linker.add_host_library(nightcap::darwin::make_corefoundation());
     linker.add_host_library(nightcap::darwin::make_appkit());
     linker.add_host_library(nightcap::darwin::make_quartzcore());
     linker.add_host_library(nightcap::darwin::make_carbon());
+    linker.add_host_library(nightcap::darwin::make_applicationservices());
     linker.add_host_library(nightcap::darwin::make_coregraphics());
+    linker.add_host_library(nightcap::darwin::make_colorsync());
     linker.add_host_library(nightcap::darwin::make_iokit());
     const std::uint64_t video_memory = nightcap::perf::texture_budget_bytes(nightcap::perf::host_memory_bytes());
     nightcap::darwin::set_video_memory_size(video_memory);
@@ -1827,6 +1974,7 @@ int main(int argc, char** argv, char** envp) {
     linker.add_host_library(nightcap::darwin::make_coretext());
     linker.add_host_library(nightcap::darwin::make_coreaudio());
     linker.add_host_library(nightcap::darwin::make_audiotoolbox());
+    linker.add_host_library(nightcap::darwin::make_audiounit());
     linker.add_host_library(nightcap::darwin::make_corevideo());
     linker.add_host_library(nightcap::darwin::make_iosurface());
     linker.add_host_library(nightcap::darwin::make_coremedia());
@@ -1835,15 +1983,17 @@ int main(int argc, char** argv, char** envp) {
     linker.add_host_library(nightcap::darwin::make_systemconfiguration());
     linker.add_host_library(nightcap::darwin::make_network());
     linker.add_host_library(nightcap::darwin::make_uniformtypeidentifiers());
-    linker.add_host_library(nightcap::darwin::make_imageio());
     linker.add_host_library(nightcap::darwin::make_coreservices());
     linker.add_host_library(nightcap::darwin::make_libbsm());
+    linker.add_host_library(nightcap::darwin::make_libz());
     linker.add_host_library(nightcap::darwin::make_libresolv());
+    linker.add_host_library(nightcap::darwin::make_libiconv());
     if (!headless) {
-        // A child's windows are not the game's, so only the session keeps geometry.
+        // A child's windows are not the game's, and Studio remembers its own, so only the Player's session keeps geometry.
         std::filesystem::path window_state;
-        if (!child) window_state = paths.state_root() / "window-state.json";
-        nightcap::darwin::set_appkit_backend(nightcap::darwin::appkit::make_sdl_backend(window_state));
+        if (!child && !studio) window_state = paths.state_root() / "window-state.json";
+        nightcap::darwin::set_appkit_backend(
+            nightcap::darwin::appkit::make_sdl_backend(window_state, paths.cache_root() / "studio/window-colors"));
     }
     if (session && session->settings.input.controller_deadzone > 0) {
         nightcap::darwin::set_stick_deadzone(session->settings.input.controller_deadzone / 100.0);
@@ -1858,7 +2008,7 @@ int main(int argc, char** argv, char** envp) {
     std::fprintf(stderr, "[nightcap] %zu unbound imports, %zu weak imports bound to 0\n",
                  linker.unbound_imports().size(), linker.weak_null_imports().size());
     nightcap::darwin::set_loaded_images(linker.images());
-    if (session && session->settings.vr.mode != nightcap::config::VrMode::kOff) {
+    if (session && !studio && session->settings.vr.mode != nightcap::config::VrMode::kOff) {
         std::fputs("[vr] VR is off in this version; starting on the desktop\n", stderr);
     }
     nightcap::darwin::set_linker(&linker);
@@ -1870,15 +2020,28 @@ int main(int argc, char** argv, char** envp) {
     if (bundle.extension() == ".app") {
         nightcap::darwin::set_main_bundle_path(bundle.string());
         // Nightcap owns client updates; without its updater the client never replaces its own bundle.
-        nightcap::darwin::set_hidden_files(
-            {(bundle / "Contents/MacOS/RobloxPlayerInstaller.app/Contents/MacOS/RobloxPlayerInstaller").string()});
+        if (!studio) {
+            nightcap::darwin::set_hidden_files(
+                {(bundle / "Contents/MacOS/RobloxPlayerInstaller.app/Contents/MacOS/RobloxPlayerInstaller").string()});
+        }
     }
-    if (session)
+    if (session && !studio)
         nightcap::darwin::set_relaunch_handler(std::filesystem::absolute(executable).string(), keep_relaunch_link);
+    // Studio restarts, and opens test servers and clients, by starting itself as a child, which needs the sign-in too.
+    if (studio) {
+        const std::filesystem::path auth = paths.data_root() / "studio" / "auth";
+        nightcap::run::install_cookie_storage(environment, auth / "roblox.cookies.json", auth / "roblox.cookie", true);
+        if (child) {
+            nightcap::darwin::set_exit_observer([](int) {
+                nightcap::run::flush_cookie_storage();
+                nightcap::darwin::flush_user_defaults();
+            });
+        }
+    }
     if (session) {
-        nightcap::run::install_cookie_storage(environment, paths);
+        if (!studio) nightcap::run::install_cookie_storage(environment, paths);
         // The client's AppStorage, as it finds it: Library under its HOME.
-        if (const char* home = std::getenv("HOME"); home != nullptr && home[0] == '/') {
+        if (const char* home = std::getenv("HOME"); !studio && home != nullptr && home[0] == '/') {
             nightcap::run::restart_on_account_change(
                 std::filesystem::path(home) / "Library/Roblox/LocalStorage/appStorage.json", [] {
                     // The new process must read the sign-in the client just saved.
@@ -1888,16 +2051,46 @@ int main(int argc, char** argv, char** envp) {
         }
         nightcap::darwin::set_exit_observer(on_client_exit);
         if (!headless) g_alert_dialogs = nightcap::desktop::DialogHelper::Find(environment);
-        if (g_alert_dialogs) nightcap::darwin::set_alert_handler(ask_alert);
+        if (g_alert_dialogs) {
+            nightcap::darwin::set_alert_handler(ask_alert);
+            nightcap::darwin::set_color_handler(ask_color);
+        }
     }
 #ifdef NIGHTCAP_HAS_DESKTOP_GIO
     if (session && !headless) {
         nightcap::darwin::set_notification_handler(nightcap::desktop::ShowDesktopNotification);
         nightcap::darwin::set_browser_handler(nightcap::desktop::OpenInDesktopBrowser);
+        if (studio) nightcap::darwin::set_file_handler(hand_file_to_desktop);
     }
 #endif
-    if (session && !prepare_client_files(environment, paths, *session, bundle, headless)) return 1;
-    if (session) {
+    if (session && !studio && !prepare_client_files(environment, paths, *session, bundle, headless)) return 1;
+    if (studio) {
+        const std::filesystem::path file = studio_mcp_launcher(paths);
+        if (const auto launcher = nightcap::run::StudioMcpLauncherPath(file)) {
+            nightcap::darwin::set_helper_launcher(*launcher);
+            nightcap::darwin::overlay_file(*launcher, file);
+        }
+    }
+    if (session && studio) {
+        const std::filesystem::path file = paths.state_root() / "studio" / "ClientAppSettings.json";
+        const nightcap::runtime::TextRead saved_settings =
+            nightcap::runtime::ReadTextFile(std::filesystem::path(nightcap::darwin::home_directory()) /
+                                                "Library/Roblox/GlobalBasicSettings_13_Studio.xml",
+                                            true, 1 << 20);
+        std::optional<long long> saved_cap;
+        if (saved_settings) saved_cap = nightcap::perf::ParseSavedGraphics(saved_settings.text).frame_rate_cap;
+        const double hz = headless ? 0 : primary_screen_hz();
+        const std::optional<int> chosen = nightcap::perf::saved_settings_cap(
+            nightcap::config::ToFrameRate(session->settings.studio.frame_rate_limit), hz);
+        const std::string flags = nightcap::run::StudioLaunchFlags(hz, saved_cap, chosen);
+        std::string error;
+        if (nightcap::config::WriteClientSettingsFile(file, flags, &error)) {
+            nightcap::darwin::overlay_file(bundle / "Contents/MacOS/ClientSettings/ClientAppSettings.json", file);
+        } else {
+            std::fprintf(stderr, "nightcap: Studio FFlags: %s\n", error.c_str());
+        }
+    }
+    if (session && !studio) {
         const nightcap::config::GraphicsSettings& graphics = session->settings.graphics;
         nightcap::darwin::set_metal_gpu(graphics.gpu);
         // A scaled world without an upscaler is only the client's blurry stretch.
@@ -1949,8 +2142,8 @@ int main(int argc, char** argv, char** envp) {
                                               bundle / "Contents/Resources/shaders/shaders_metal_osx.pack");
         }
     }
-    if (session) watch_game(session->settings, paths, bundle, headless, game_watch);
-    if (session) {
+    if (session && !studio) watch_game(session->settings, paths, bundle, headless, game_watch);
+    if (session && !studio) {
         auto started =
             nightcap::session::LiveConfig::Start(paths.config_file(), session->settings, session->file_settings,
                                                  [&performance, &game_watch](const nightcap::config::Settings& before,
@@ -1973,6 +2166,14 @@ int main(int argc, char** argv, char** envp) {
     std::string executable_arg = executable.string();
     std::vector<char*> args(argv + first, argv + argc);
     if (installed) args.push_back(executable_arg.data());
+    // A published place goes to Studio as Studio passes one to another copy of itself.
+    std::vector<std::string> task;
+    if (command.place_id > 0) {
+        task = {"-task",       "EditPlace",
+                "-placeId",    std::to_string(command.place_id),
+                "-universeId", std::to_string(command.universe_id)};
+    }
+    for (std::string& argument : task) args.push_back(argument.data());
     args.push_back(nullptr);
     const int count = static_cast<int>(args.size()) - 1;
     // start_session's setenv calls may have moved the block main was given.
@@ -1990,6 +2191,10 @@ int main(int argc, char** argv, char** envp) {
     std::string path_arg = "executable_path=" + executable.string();
     char* apple[] = {path_arg.data(), nullptr};
     const int status = reinterpret_cast<MainFn>(*entry)(count, args.data(), envp, apple);
+    if (studio) {
+        nightcap::run::flush_cookie_storage();
+        nightcap::darwin::flush_user_defaults();
+    }
     std::fflush(nullptr);
     exit_report.status = status;
     return status;

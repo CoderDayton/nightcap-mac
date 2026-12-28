@@ -19,11 +19,28 @@ struct MouseLock {
     bool center = false;
     bool current_position = false;
     std::uint64_t place_warps = 0;
+    // The lock also holds a focused window that isn't the game's.
+    bool any_window = false;
 };
 
 using MouseLockQueryCallback = bool (*)(void* context, MouseLock* lock);
 
-enum class CursorShape : std::uint8_t { kHidden, kArrow, kPointer, kText, kCustom };
+enum class CursorShape : std::uint8_t {
+    kHidden,
+    kArrow,
+    kPointer,
+    kText,
+    kCustom,
+    kCrosshair,
+    kResizeEastWest,
+    kResizeNorthSouth,
+    kResizeNeSw,
+    kResizeNwSe,
+    kNotAllowed,
+    kMove,
+    kOpenHand,
+    kClosedHand,
+};
 
 using CursorImagePtr = std::shared_ptr<const CursorImage>;
 

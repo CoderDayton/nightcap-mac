@@ -13,8 +13,12 @@ set(icon_header "${PROJECT_BINARY_DIR}/generated/platform/window_icon_png.h")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${icon_png}")
 file(READ "${icon_png}" icon_hex HEX)
 string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," icon_bytes "${icon_hex}")
+set(studio_png "${PROJECT_SOURCE_DIR}/packaging/icons/hicolor/48x48/apps/io.github.CoderDayton.nightcap-mac-studio.png")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${studio_png}")
+file(READ "${studio_png}" studio_hex HEX)
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," studio_bytes "${studio_hex}")
 file(CONFIGURE OUTPUT "${icon_header}" CONTENT
-  "inline constexpr unsigned char kWindowIconPng[] = {${icon_bytes}};\n")
+  "inline constexpr unsigned char kWindowIconPng[] = {${icon_bytes}};\ninline constexpr unsigned char kStudioIconPng[] = {${studio_bytes}};\n")
 
 add_library(nightcap_platform STATIC
   mac_keys.cc

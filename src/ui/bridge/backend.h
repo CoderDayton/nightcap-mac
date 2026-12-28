@@ -14,7 +14,6 @@
 #include <functional>
 #include <memory>
 #include <optional>
-#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -40,9 +39,13 @@
 #include "bridge/record_list.h"
 #include "bridge/restart_controller.h"
 #include "bridge/search_index.h"
+#include "bridge/experiences_controller.h"
 #include "bridge/servers_controller.h"
 #include "bridge/theme_controller.h"
 #include "bridge/storage_controller.h"
+#include "bridge/studio_controller.h"
+#include "bridge/studio_mcp_controller.h"
+#include "bridge/studio_menu_controller.h"
 #include "bridge/updates_controller.h"
 #include "bridge/worker.h"
 #include "nightcap/runtime/env.h"
@@ -87,7 +90,16 @@ struct BackendOptions {
     bool appimage = false;
     std::filesystem::path app_menu_entry;
     std::filesystem::path appimage_icon;
+    std::filesystem::path studio_menu_entry;
+    std::filesystem::path appimage_studio_icon;
     LinkPlaces links;
+    desktop::StudioEntryPlaces studio_entry;
+    StudioMcpSetup studio_mcp;
+    // Studio's preferences, which hold what it opened lately, and where the paths in them really are.
+    std::filesystem::path studio_preferences;
+    std::vector<std::pair<std::string, std::filesystem::path>> studio_path_prefixes;
+    std::filesystem::path home;
+    std::function<void(const std::filesystem::path&)> refresh_app_cache;
     std::optional<std::filesystem::path> updater;
     std::optional<instance::InstanceDir> running;
     std::filesystem::path game_program;
@@ -127,12 +139,19 @@ class Backend : public QObject {
     Q_PROPERTY(nightcap::ui::NightcapUpdatesController* nightcapUpdates READ nightcapUpdates CONSTANT)
     Q_PROPERTY(nightcap::ui::RestartController* restart READ restart CONSTANT)
     Q_PROPERTY(nightcap::ui::LaunchController* launch READ launch CONSTANT)
+    Q_PROPERTY(nightcap::ui::StudioController* studio READ studio CONSTANT)
+    // "player" or "studio": which app the launcher shows, kept across starts.
+    Q_PROPERTY(QString side READ side WRITE setSide NOTIFY sideChanged)
     Q_PROPERTY(nightcap::ui::ServersController* servers READ servers CONSTANT)
+    Q_PROPERTY(nightcap::ui::ExperiencesController* experiences READ experiences CONSTANT)
     Q_PROPERTY(nightcap::ui::SearchIndex* search READ search CONSTANT)
     Q_PROPERTY(nightcap::ui::PresencePreview* presence READ presence CONSTANT)
     Q_PROPERTY(nightcap::ui::AppInfo* app READ app CONSTANT)
     Q_PROPERTY(nightcap::ui::AppIconController* appIcon READ appIcon CONSTANT)
+    Q_PROPERTY(nightcap::ui::AppIconController* studioIcon READ studioIcon CONSTANT)
     Q_PROPERTY(nightcap::ui::LinksController* links READ links CONSTANT)
+    Q_PROPERTY(nightcap::ui::StudioMenuController* studioMenu READ studioMenu CONSTANT)
+    Q_PROPERTY(nightcap::ui::StudioMcpController* studioMcp READ studioMcp CONSTANT)
     Q_PROPERTY(nightcap::ui::LaunchOptionsController* launchOptions READ launchOptions CONSTANT)
     Q_PROPERTY(nightcap::ui::ThemeController* theme READ theme CONSTANT)
     Q_PROPERTY(nightcap::ui::BackgroundController* background READ background CONSTANT)
@@ -143,7 +162,6 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantMap reopened READ reopened CONSTANT)
     Q_PROPERTY(nightcap::ui::Desktop* desktop READ desktop CONSTANT)
     Q_PROPERTY(bool pendingJoin READ pendingJoin NOTIFY joinChanged)
-    Q_PROPERTY(bool robloxWaits READ robloxWaits NOTIFY robloxWaitsChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(bool statusUndo READ statusUndo NOTIFY statusChanged)
     Q_PROPERTY(int statusSerial READ statusSerial NOTIFY statusChanged)
@@ -164,12 +182,19 @@ public:
     NightcapUpdatesController* nightcapUpdates() const { return nightcap_updates_; }
     RestartController* restart() const { return restart_; }
     LaunchController* launch() const { return launch_; }
+    StudioController* studio() const { return studio_; }
+    QString side() const { return side_; }
+    void setSide(const QString& side);
     ServersController* servers() const { return servers_; }
+    ExperiencesController* experiences() const { return experiences_; }
     SearchIndex* search() const { return search_; }
     PresencePreview* presence() const { return presence_; }
     AppInfo* app() const { return app_; }
     AppIconController* appIcon() const { return app_icon_; }
+    AppIconController* studioIcon() const { return studio_icon_; }
     LinksController* links() const { return links_; }
+    StudioMenuController* studioMenu() const { return studio_menu_; }
+    StudioMcpController* studioMcp() const { return studio_mcp_; }
     LaunchOptionsController* launchOptions() const { return launch_options_; }
     ThemeController* theme() const { return theme_; }
     BackgroundController* background() const { return background_; }
@@ -189,10 +214,6 @@ public:
     bool statusUndo() const { return status_undo_; }
     int statusSerial() const { return status_serial_; }
     bool pendingJoin() const { return !pending_join_.empty(); }
-    // A Roblox that came out during a game, left for Download because the installed one still joins.
-    bool robloxWaits() const {
-        return known_at_game_end_ && *known_at_game_end_ != updates_->newest() && !updates_->required();
-    }
     // A start from a second launcher, or the game, that waits for a Roblox update.
     void SetPendingJoin(std::vector<std::string> arguments);
 
@@ -210,7 +231,7 @@ signals:
     void statusChanged();
     void desktopBlurChanged();
     void joinChanged();
-    void robloxWaitsChanged();
+    void sideChanged();
     void clearCacheRequested();
     // The game window showed after Play: "keep", "minimize" or "close", from launcher.after_play.
     void gameShown(const QString& after_play);
@@ -224,6 +245,7 @@ private:
     QString Stored(const char* key) const;
     bool StoredBool(const char* key) const;
     void AutoUpdate();
+    bool TryUpdateStudio();
     bool TryInstallNightcap();
     void JoinIfReady();
     void OnGameShown();
@@ -249,12 +271,18 @@ private:
     NightcapUpdatesController* nightcap_updates_;
     RestartController* restart_;
     LaunchController* launch_;
+    StudioController* studio_;
+    QString side_ = QStringLiteral("player");
     ServersController* servers_;
+    ExperiencesController* experiences_;
     SearchIndex* search_;
     PresencePreview* presence_;
     AppInfo* app_;
     AppIconController* app_icon_;
+    AppIconController* studio_icon_;
     LinksController* links_;
+    StudioMenuController* studio_menu_;
+    StudioMcpController* studio_mcp_;
     LaunchOptionsController* launch_options_;
     ThemeController* theme_;
     BackgroundController* background_;
@@ -267,10 +295,7 @@ private:
     std::vector<std::string> pending_join_;
     // Waits for the game to close before installing anything.
     bool waiting_for_game_ = false;
-    // Each automatic install runs once per newest build, so a failed one isn't retried in a loop.
-    std::set<QString> roblox_tried_;
-    // The newest Roblox known when the first game closed.
-    std::optional<QString> known_at_game_end_;
+    bool waiting_for_studio_ = false;
     bool nightcap_tried_ = false;
     std::function<bool()> blur_check_ = &DesktopBlur::Available;
     bool desktop_blur_ = DesktopBlur::Available();

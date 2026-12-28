@@ -141,6 +141,18 @@ TEST_F(UpdatesBridgeTest, AnAutomaticDownloadTellsTheUpdater) {
     EXPECT_NE(text.find("update\n"), std::string::npos) << text;
 }
 
+TEST_F(UpdatesBridgeTest, StudioIsNamedInWhatItSays) {
+    Installed();
+    UpdatesController updates(root() / "data", Updater("available 0.748.0.1 0.749.0.2"), &worker_, nullptr,
+                              settings::RobloxApp::kStudio);
+    updates.load();
+    ASSERT_TRUE(Settled(updates));
+    EXPECT_EQ(updates.installed(), QStringLiteral("Roblox Studio 0.748.0.1"));
+    updates.check();
+    ASSERT_TRUE(Settled(updates));
+    EXPECT_EQ(updates.message(), QStringLiteral("Roblox Studio 0.749.0.2 is out"));
+}
+
 TEST_F(UpdatesBridgeTest, AFailedCheckShowsTheReason) {
     UpdatesController& updates = Make(Updater("garbage"));
     updates.check();

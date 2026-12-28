@@ -8,6 +8,9 @@
 
 namespace nightcap::settings {
 
+// Which of the launcher's sides shows something: the ones whose app reads it.
+enum class Side { kBoth, kPlayer, kStudio };
+
 struct Row {
     std::span<const std::string_view> keys;
     std::string_view label{};
@@ -21,6 +24,8 @@ struct Row {
     bool appimage_only = false;
     // A subheading inside the card, shown above this row when it differs from the row before.
     std::string_view section{};
+    Side side = Side::kBoth;
+    std::string_view studio_hint{};
 };
 
 enum class GroupKind {
@@ -52,6 +57,9 @@ struct Group {
     GroupKind kind = GroupKind::kSettings;
     // A heading shown above this card when it differs from the card before.
     std::string_view section{};
+    Side side = Side::kBoth;
+    // In place of `description` on Studio's side, when set.
+    std::string_view studio_description{};
 };
 
 enum class PageKind { kSettings, kFlags };
@@ -65,6 +73,9 @@ struct Page {
     PageKind kind = PageKind::kSettings;
     // The sidebar heading this page sits under; pages of one section are adjacent.
     std::string_view section{};
+    // In place of `section` and `subtitle` on Studio's side, when set.
+    std::string_view studio_section{};
+    std::string_view studio_subtitle{};
 };
 
 std::span<const Page> Layout();

@@ -23,6 +23,7 @@
 #include <utility>
 #include <vector>
 
+#include "libsystem/client_heap.h"
 #include "objc/objc_runtime.h"
 
 #if NIGHTCAP_HAVE_METAL
@@ -34,8 +35,6 @@
 #endif
 
 namespace nightcap::darwin {
-
-bool client_heap(std::size_t* commit, std::size_t* peak_commit);
 
 namespace {
 

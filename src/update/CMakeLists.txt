@@ -62,6 +62,7 @@ add_library(nightcap_update STATIC
   roblox/unpack.cc
   roblox/canary.cc
   roblox/provider.cc
+  roblox/studio_product.cc
   nightcap/install_method.cc
   nightcap/release.cc
   nightcap/product.cc)

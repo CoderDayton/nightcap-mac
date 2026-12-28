@@ -24,6 +24,7 @@ struct UnpackRequest {
     std::optional<std::string> expected_executable_sha256;
     std::string source = "roblox";
     bool listed = false;
+    const ClientKind* kind = &kPlayerClient;
 };
 
 Result<PayloadMetadata> UnpackClientArchive(const UnpackRequest& request);

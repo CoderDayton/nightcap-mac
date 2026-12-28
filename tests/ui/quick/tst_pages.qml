@@ -802,6 +802,140 @@ TestCase {
         verify(!servers.visible)
     }
 
+    // --settings opens a settings page on the Studio side too.
+    function test_settings_start_on_a_studio_page() {
+        const side = window.side
+        harness.backend.side = "studio"
+        const fresh = createTemporaryObject(mainComponent, testCase, {startPage: "settings"})
+        harness.settle()
+        harness.backend.side = side
+        compare(fresh.view, "")
+        compare(harness.backend.pages.value(fresh.page, "pageId"), "graphics")
+    }
+
+    function test_studio_graphics_holds_only_what_studio_reads() {
+        const side = window.side
+        window.switchSide("studio")
+        const board = boardOf("graphics")
+        tryVerify(() => slotOf(board, "frame_rate") !== null && slotOf(board, "performance") !== null, 2000)
+        for (const card of ["upscaling", "anti_aliasing", "bloom", "gpu"])
+            tryVerify(() => slotOf(board, card) === null, 2000, card)
+        compare(harness.unnamed(window.contentItem).join(", "), "")
+        window.switchSide("player")
+        tryVerify(() => slotOf(board, "upscaling") !== null && slotOf(board, "gpu") !== null, 2000)
+        window.switchSide(side)
+        harness.settle()
+    }
+
+    function test_studio_has_an_app_menu_switch() {
+        const side = window.side
+        window.switchSide("studio")
+        window.revealCard("app_icon")
+        harness.settle()
+        const toggle = findChild(window.contentItem, "studioInAppMenu")
+        verify(toggle !== null && toggle.visible)
+        verify(!harness.backend.studioMenu.shown)
+        toggle.flipped(true)
+        verify(harness.backend.studioMenu.shown)
+        compare(toggle.on, true)
+        toggle.flipped(false)
+        verify(!harness.backend.studioMenu.shown)
+        window.switchSide(side)
+        harness.settle()
+    }
+
+    function test_ai_tools_is_a_studio_page() {
+        const side = window.side
+        window.switchSide("studio")
+        window.show("aitools")
+        harness.settle()
+        const page = findChild(window.contentItem, "aiToolsPage")
+        verify(page !== null && page.visible)
+        verify(findChild(window.contentItem, "aiToolsNav").visible)
+        compare(harness.unnamed(window.contentItem).join(", "), "")
+        const json = findChild(page, "mcpJson")
+        mouseDrag(json, 1, 1, json.width - 2, json.height - 2)
+        verify(json.selectedText.indexOf("robloxstudio") >= 0, "a drag selects the JSON")
+        window.switchSide("player")
+        compare(window.view, "home")
+        verify(!findChild(window.contentItem, "aiToolsNav").visible)
+        window.switchSide(side)
+        harness.settle()
+    }
+
+    function test_experiences_lists_yours_and_your_groups_and_launches() {
+        const side = window.side
+        harness.recordLaunches(true)
+        harness.offerStudio("current 0.751.0.1 0.751.0.1")
+        window.switchSide("studio")
+        window.show("experiences")
+        harness.settle()
+        const page = findChild(window.contentItem, "experiencesPage")
+        verify(page !== null && page.visible)
+        verify(findChild(window.contentItem, "experiencesNav").visible)
+        const published = findChild(page, "publishedGrid")
+        const files = findChild(page, "fileGrid")
+        tryCompare(published.records, "count", 3)
+        tryCompare(files.records, "count", 1)
+        compare(harness.unnamed(window.contentItem).join(", "), "")
+
+        const launch = findChild(published, "launchExperience")
+        tryVerify(() => launch.enabled)
+        mouseClick(launch)
+        tryVerify(() => harness.launched() === "--studio --place-id 10 --universe-id 1", 5000, harness.launched())
+
+        // A click on a card opens what is known about it; the public one has numbers.
+        const sheet = findChild(page, "experienceSheet")
+        sheet.show(page.experiences.details("2"))
+        tryVerify(() => sheet.opened)
+        compare(sheet.info.stats.length, 6)
+        compare(harness.unnamed(window.contentItem).join(", "), "")
+        sheet.close()
+        tryVerify(() => !sheet.visible)
+        mouseClick(findChild(published, "experienceName"))
+        tryVerify(() => sheet.opened)
+        compare(sheet.info.key, "1")
+        compare(sheet.info.stats.length, 0)
+        sheet.close()
+        tryVerify(() => !sheet.visible)
+
+        // Home lists the same file and published place under Jump back in, newest first.
+        compare(page.experiences.recent.count, 2)
+        window.show("home")
+        const home = findChild(window.contentItem, "home")
+        tryVerify(() => findChild(home, "studioJumpBack").visible)
+        tryVerify(() => findChild(home, "recentExperience") !== null)
+        compare(findChild(home, "recentExperience").name, "Obby prototype.rbxl")
+        window.show("experiences")
+        harness.settle()
+
+        const owner = findChild(page, "experienceOwner")
+        compare(owner.options.length, 3)
+        compare(owner.current, "-1")
+        owner.picked("7")
+        tryCompare(published.records, "count", 1)
+        compare(findChild(published, "experienceName").text, "Group Arena")
+
+        // A running Studio takes a place file, not a published place.
+        harness.openStudio()
+        const file = findChild(files, "launchExperience")
+        tryVerify(() => file.enabled, 8000)
+        verify(!findChild(published, "launchExperience").enabled)
+        verify(findChild(page, "closeStudioNote").visible)
+        mouseClick(file)
+        tryVerify(() => harness.launched().endsWith("Obby prototype.rbxl"), 5000, harness.launched())
+
+        owner.picked("-1")
+        harness.closeStudio()
+        harness.removeStudio()
+        harness.recordLaunches(false)
+        window.switchSide("player")
+        compare(window.view, "home")
+        verify(!findChild(window.contentItem, "experiencesNav").visible)
+        window.switchSide(side)
+        harness.settle()
+    }
+
     function test_servers_has_a_join_field() {
         window.show("servers")
         harness.settle()
@@ -887,11 +1021,38 @@ TestCase {
         compare(findChild(banner, "bannerButton").primary, false, "Play is the only accent button")
         wait(50)
         compare(logo.mapToItem(window.contentItem, 0, 0).y, before.y)
-        window.show("servers")
-        verify(!banner.visible)
-        window.show("home")
         harness.offerNightcap("9.9.9", false)
         tryVerify(() => !banner.visible, 5000)
+    }
+
+    // Every page but Home starts below the banner, and the dock leaves Nightcap's updates to it.
+    function test_the_banner_is_on_every_page_and_the_only_place() {
+        const banner = findChild(window.contentItem, "updateBanner")
+        const dock = findChild(window.contentItem, "dock")
+        const side = window.side
+        window.show("servers")
+        harness.settle()
+        const servers = findChild(window.contentItem, "servers")
+        const top = () => servers.mapToItem(window.contentItem, 0, 0).y
+        const before = top()
+        const line = dock.line(dock.view)
+        harness.offerNightcap("9.9.9", true)
+        tryVerify(() => banner.visible, 5000)
+        compare(findChild(banner, "bannerHeadline").text, "Nightcap 9.9.9 is out")
+        tryVerify(() => top() === before + banner.height, 2000)
+        compare(dock.line(dock.view), line, "the dock says nothing of it")
+        window.goTo(0)
+        verify(banner.visible)
+        window.switchSide("studio")
+        window.show("home")
+        verify(banner.visible)
+        compare(findChild(banner, "bannerHeadline").text, "Nightcap 9.9.9 is out")
+        window.switchSide(side)
+        window.show("servers")
+        harness.offerNightcap("9.9.9", false)
+        tryVerify(() => !banner.visible, 5000)
+        tryVerify(() => top() === before, 2000)
+        window.show("home")
     }
 
     function test_a_failed_check_is_not_a_failed_update() {
@@ -903,7 +1064,6 @@ TestCase {
         const nightcap = window.backend.nightcapUpdates
         tryVerify(() => !nightcap.checking && nightcap.error !== "", 5000)
         compare(findChild(banner, "bannerDetail").text, "You have " + nightcap.version)
-        verify(findChild(window.contentItem, "dockDetail").text !== "Nightcap update failed")
         nightcap.dismiss()
         harness.offerNightcap("9.9.9", false)
         tryVerify(() => !banner.visible, 5000)
@@ -919,10 +1079,52 @@ TestCase {
     }
 
     // The status's second line is the same with the pointer on it or away; ready puts both versions there.
+    function test_the_switch_status_fits_beside_the_drawing() {
+        const dock = findChild(window.contentItem, "dock")
+        const headline = findChild(dock, "dockHeadline")
+        const side = window.side
+        const width = window.width
+        window.width = 1100
+        window.switchSide("studio")
+        harness.openStudio()
+        try {
+            tryCompare(headline, "text", "Running · Studio 0.751", 5000)
+            compare(dock.sideWidth, Style.px(248))
+            // The room it gets, as whether the words fit depends on the system's font.
+            tryVerify(() => headline.width >= Style.px(127))
+        } finally {
+            harness.closeStudio()
+            window.switchSide(side)
+            window.width = width
+        }
+    }
+
+    function test_the_switch_shows_each_app_its_own_drawing() {
+        const dock = findChild(window.contentItem, "dock")
+        const button = findChild(dock, "dockArt")
+        compare(button.side, window.side)
+        tryCompare(button, "status", Image.Ready)
+        const menu = findChild(dock, "appMenu")
+        menu.open()
+        try {
+            tryVerify(() => menu.opened)
+            for (const app of ["player", "studio"]) {
+                const row = findChild(menu.contentItem, app === "player" ? "pickPlayer" : "pickStudio")
+                verify(row !== null, app)
+                const art = findChild(row, "pickArt")
+                tryCompare(art, "status", Image.Ready)
+                verify(String(art.source).endsWith(app === "player" ? "/logo.svg" : "/selected.svg"), art.source)
+            }
+        } finally {
+            menu.close()
+            tryVerify(() => !menu.visible)
+        }
+    }
+
     function test_the_status_line_does_not_change_on_hover() {
         const dock = findChild(window.contentItem, "dock")
-        const status = findChild(dock, "dockStatus")
-        const detail = findChild(dock, "dockDetail")
+        const status = findChild(dock, "appSwitch")
+        const detail = findChild(dock, "dockHeadline")
         verify(detail !== null)
         mouseMove(window.contentItem, 0, 0)
         const away = detail.text
@@ -931,6 +1133,90 @@ TestCase {
         compare(detail.text, away)
         compare(dock.showVersions, undefined, "no hover-only versions")
         mouseMove(window.contentItem, 0, 0)
+    }
+
+    function test_the_dock_shows_studio_running_until_it_closes() {
+        const side = window.side
+        const dock = findChild(window.contentItem, "dock")
+        const headline = findChild(dock, "dockHeadline")
+        const launch = findChild(dock, "launchStudio")
+        window.switchSide("studio")
+        harness.openStudio()
+        try {
+            tryCompare(headline, "text", "Running · Studio 0.751", 5000)
+            verify(!launch.enabled, "a second Studio would quit at once")
+            harness.closeStudio()
+            // Nothing tells the launcher, so it has to notice by itself.
+            tryCompare(headline, "text", "Ready · Studio 0.751", 5000)
+            verify(launch.enabled)
+        } finally {
+            harness.closeStudio()
+            harness.removeStudio()
+            window.switchSide(side)
+        }
+        tryVerify(() => harness.backend.studio.installed === "", 5000)
+    }
+
+    function test_a_newer_studio_shows_in_the_dock_and_on_its_home() {
+        const side = window.side
+        const dock = findChild(window.contentItem, "dock")
+        const headline = findChild(dock, "dockHeadline")
+        const banner = findChild(window.contentItem, "updateBanner")
+        window.switchSide("studio")
+        window.show("home")
+        harness.offerStudio("available 0.751.0.1 0.751.0.2")
+        try {
+            tryCompare(headline, "text", "New Studio is out · 0.751.0.2, you have 0.751.0.1", 5000)
+            verify(findChild(dock, "downloadNow").visible)
+            verify(findChild(dock, "launchStudio").enabled, "the installed one still starts")
+            compare(findChild(banner, "bannerHeadline").text, "Roblox Studio 0.751.0.2 is out")
+            window.switchSide("player")
+            verify(findChild(banner, "bannerHeadline").text.indexOf("Studio") < 0)
+        } finally {
+            harness.offerStudio("current 0.751.0.2 0.751.0.2")
+            tryCompare(harness.backend.studio.updates, "newer", "", 5000)
+            harness.removeStudio()
+            window.switchSide(side)
+        }
+        tryVerify(() => harness.backend.studio.installed === "", 5000)
+    }
+
+    function test_a_damaged_studio_offers_its_download() {
+        const side = window.side
+        const dock = findChild(window.contentItem, "dock")
+        window.switchSide("studio")
+        harness.offerStudio("missing - 0.751.0.1")
+        try {
+            tryCompare(findChild(dock, "dockHeadline"), "text", "Studio's files are damaged · Download it again", 5000)
+            verify(findChild(dock, "downloadNow").visible)
+        } finally {
+            harness.offerStudio("current 0.751.0.1 0.751.0.1")
+            tryCompare(harness.backend.studio.updates, "required", false, 5000)
+            harness.removeStudio()
+            window.switchSide(side)
+        }
+        tryVerify(() => harness.backend.studio.installed === "", 5000)
+    }
+
+    // Closing the launcher ends the updater it started.
+    function test_closing_asks_while_studio_installs() {
+        const fresh = createTemporaryObject(mainComponent, testCase)
+        harness.settle()
+        harness.installStudio()
+        verify(harness.backend.studio.updates.downloading)
+        try {
+            verify(!fresh.canReopen)
+            fresh.close()
+            verify(fresh.visible)
+            const ask = findChild(fresh, "updatingGuard")
+            verify(ask !== null)
+            tryVerify(() => ask.visible, 2000)
+            verify(ask.text.indexOf("Roblox Studio") >= 0, ask.text)
+            ask.close()
+        } finally {
+            harness.finishStudio()
+        }
+        tryVerify(() => !harness.backend.studio.updates.downloading, 5000)
     }
 
     function test_unsaved_flags_hold_the_page() {
@@ -948,6 +1234,10 @@ TestCase {
         compare(window.page, flagsPage)
         window.show("home")
         compare(window.view, "")
+        const side = window.side
+        window.switchSide("studio")
+        compare(window.side, side)
+        compare(window.page, flagsPage)
         fflags.discard()
         verify(!fflags.dirty)
         window.goTo(0)

@@ -9,7 +9,7 @@ add_library(nightcap_client_patches STATIC
 target_include_directories(nightcap_client_patches PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(nightcap_client_patches PRIVATE nlohmann_json::nlohmann_json Nightcap::CompileOptions)
 
-add_executable(nightcap main.cc account_switch.cc client_flags.cc cookie_storage.cc)
+add_executable(nightcap main.cc account_switch.cc client_flags.cc cookie_storage.cc studio_mcp.cc)
 target_link_libraries(nightcap PRIVATE
   nightcap_client_patches
   Nightcap::Darwin
@@ -41,6 +41,10 @@ endif()
 # A plain nightcap opens the launcher only when nightcap_launcher has its window, not only the dialogs.
 if(TARGET nightcap_launcher AND NIGHTCAP_UI_SETTINGS)
   target_compile_definitions(nightcap PRIVATE NIGHTCAP_HAS_LAUNCHER)
+endif()
+if(TARGET Nightcap::Platform)
+  target_link_libraries(nightcap PRIVATE Nightcap::Platform)
+  target_compile_definitions(nightcap PRIVATE NIGHTCAP_HAS_PLATFORM)
 endif()
 if(TARGET Nightcap::VulkanGpus)
   target_link_libraries(nightcap PRIVATE Nightcap::VulkanGpus)

@@ -12,6 +12,7 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <utility>
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
@@ -352,6 +353,21 @@ bool class_add_method(Class cls, Sel sel, Imp imp, const char* types) {
     const bool added = info_of(cls)->methods.try_emplace(sel, MethodEntry{sel, types, imp}).second;
     if (added) flush_caches();
     return added;
+}
+
+Imp class_replace_method(Class cls, Sel sel, Imp imp, const char* types) {
+    const std::lock_guard guard(g_lock);
+    auto [it, added] = info_of(cls)->methods.try_emplace(sel, MethodEntry{sel, types, imp});
+    const Imp previous = added ? nullptr : std::exchange(it->second.imp, imp);
+    flush_caches();
+    return previous;
+}
+
+Imp method_set_imp(const MethodEntry* method, Imp imp) {
+    const std::lock_guard guard(g_lock);
+    const Imp previous = std::exchange(const_cast<MethodEntry*>(method)->imp, imp);
+    flush_caches();
+    return previous;
 }
 
 Class class_allocate_pair(Class superclass, const char* name, std::size_t extra) {

@@ -16,6 +16,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <chrono>
 #include <climits>
@@ -43,6 +44,7 @@ constexpr std::size_t kMaxQueuedControls = 256;
 constexpr std::size_t kMaxQueuedControlBytes = 4u << 20;
 constexpr auto kCloseGrace = std::chrono::seconds(2);
 constexpr auto kTerminateGrace = std::chrono::seconds(2);
+constexpr int kDisplayFd = kChannelFd + 1;
 
 std::string error_text(int error) { return std::strerror(error); }
 
@@ -244,16 +246,23 @@ public:
     ~FileActions() {
         if (ready_) ::posix_spawn_file_actions_destroy(&actions_);
     }
-    bool prepare(int request, int channel) {
+    // `display` is -1 or above 4, where nothing is put before it is copied.
+    bool prepare(int request, int channel, int display) {
+        const bool panel = display >= 0;
         return ready_ && ::posix_spawn_file_actions_adddup2(&actions_, request, 0) == 0 &&
                ::posix_spawn_file_actions_adddup2(&actions_, channel, 3) == 0 &&
-               ::posix_spawn_file_actions_addclosefrom_np(&actions_, 4) == 0 &&
-               ::posix_spawn_file_actions_adddup2(&actions_, 3, kChannelFd) == 0 &&
-               ::posix_spawn_file_actions_addclose(&actions_, 3) == 0;
+               (!panel || ::posix_spawn_file_actions_adddup2(&actions_, display, 4) == 0) &&
+               ::posix_spawn_file_actions_addclosefrom_np(&actions_, panel ? 5 : 4) == 0 && move(3, kChannelFd) &&
+               (!panel || move(4, kDisplayFd));
     }
     const posix_spawn_file_actions_t* get() const { return &actions_; }
 
 private:
+    bool move(int from, int to) {
+        return ::posix_spawn_file_actions_adddup2(&actions_, from, to) == 0 &&
+               ::posix_spawn_file_actions_addclose(&actions_, from) == 0;
+    }
+
     posix_spawn_file_actions_t actions_{};
     bool ready_ = false;
 };
@@ -292,6 +301,24 @@ Result<fs::path> resolve_helper(const fs::path& helper) {
     return fs::path(resolved);
 }
 
+// A panel's display takes pictures in shared memory only, so everything that would draw on the GPU is off.
+void use_panel_display(std::vector<char*>& environment) {
+    static std::string values[] = {
+        "WAYLAND_SOCKET=" + std::to_string(kDisplayFd), "GDK_BACKEND=wayland", "GSK_RENDERER=cairo",
+        "GDK_DISABLE=gl,vulkan,dmabuf"};
+    constexpr std::string_view kDropped[] = {"WAYLAND_DISPLAY=", "DISPLAY=", "WEBKIT_DISABLE_COMPOSITING_MODE="};
+    const auto replaced = [&](const char* entry) {
+        if (entry == nullptr) return true;
+        const std::string_view text(entry);
+        const std::string_view name = text.substr(0, text.find('=') + 1);
+        return std::ranges::contains(kDropped, name) ||
+               std::ranges::any_of(values, [&](const std::string& value) { return value.starts_with(name); });
+    };
+    std::erase_if(environment, replaced);
+    for (std::string& value : values) environment.push_back(value.data());
+    environment.push_back(nullptr);
+}
+
 bool add_watch(int epoll, int fd) {
     epoll_event event{};
     event.events = EPOLLIN;
@@ -310,7 +337,7 @@ std::optional<fs::path> find_helper(const runtime::Environment& environment) {
     return *resolved;
 }
 
-Result<std::unique_ptr<Helper>> launch(const fs::path& helper, HelperStart start) {
+Result<std::unique_ptr<Helper>> launch(const fs::path& helper, HelperStart start, UniqueFd display) {
     Result<std::string> url = normalize_host_url(start.url);
     if (!url) {
         wipe(start.sign_in_value);
@@ -334,18 +361,23 @@ Result<std::unique_ptr<Helper>> launch(const fs::path& helper, HelperStart start
     if (ours.get() < 0 || theirs.get() < 0 || ::fcntl(ours.get(), F_SETFL, O_NONBLOCK) != 0) {
         return fail("cannot prepare private webview control channel");
     }
+    const bool panel = display.get() >= 0;
+    if (panel) display = UniqueFd(::fcntl(display.get(), F_DUPFD_CLOEXEC, 5));
+    if (panel && display.get() < 0) return fail("cannot prepare a panel's display");
     FileActions actions;
     SpawnAttributes attributes;
-    if (!actions.prepare(memfd->get(), theirs.get()) || !attributes.prepare()) {
+    if (!actions.prepare(memfd->get(), theirs.get(), display.get()) || !attributes.prepare()) {
         return fail("cannot initialize webview helper process: " + error_text(errno));
     }
     std::string path = program.string();
     char* argv[] = {path.data(), nullptr};
     std::vector<char*> envp = runtime::HelperEnvironment(environ);
+    if (panel) use_panel_display(envp);
     pid_t pid = -1;
     const int spawned = ::posix_spawn(&pid, path.c_str(), actions.get(), attributes.get(), argv, envp.data());
     if (spawned != 0) return fail("cannot start webview helper: " + error_text(spawned));
     theirs = UniqueFd();
+    display = UniqueFd();
     *memfd = UniqueFd();
     UniqueFd pidfd(static_cast<int>(::syscall(SYS_pidfd_open, pid, 0)));
     if (pidfd.get() >= 0) (void)::fcntl(pidfd.get(), F_SETFD, FD_CLOEXEC);

@@ -74,6 +74,14 @@ TEST_F(RobloxUpdatesTest, CheckFailureCarriesTheUpdatersReason) {
     EXPECT_FALSE(CheckLatestRoblox(scratch_.path() / "missing"));
 }
 
+TEST_F(RobloxUpdatesTest, AssessNamesStudio) {
+    const fs::path updater =
+        Script("[ \"$*\" = 'assess --product studio --offline' ] && echo 'available 0.749.0.1 0.750.0.1'\n");
+    const Result<RobloxAssessment> studio = AssessInstalledRoblox(updater, false, {}, RobloxApp::kStudio);
+    ASSERT_TRUE(studio) << studio.error().message;
+    EXPECT_EQ(studio->newest, "0.750.0.1");
+}
+
 TEST_F(RobloxUpdatesTest, AssessReadsTheStateOnlineOrOffline) {
     const fs::path updater = Script(
         "[ \"$1\" = assess ] || exit 9\n"

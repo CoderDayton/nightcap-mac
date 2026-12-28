@@ -22,6 +22,7 @@ TEST(MacKeysTest, MapsScancodesToMacVirtualKeys) {
     EXPECT_EQ(MacKeyCode(SDL_SCANCODE_KP_9), 0x5CU);
     EXPECT_EQ(MacKeyCode(SDL_SCANCODE_UP), 0x7EU);
     EXPECT_EQ(MacKeyCode(SDL_SCANCODE_LGUI), 0x37U);
+    EXPECT_EQ(MacKeyCode(SDL_SCANCODE_NONUSBACKSLASH), 0x0AU);
     EXPECT_EQ(MacKeyCode(SDL_SCANCODE_PRINTSCREEN), kNoMacKey);
 }
 
@@ -35,6 +36,13 @@ TEST(MacKeysTest, CtrlVPastesOnlyIntoAFocusedTextBox) {
     EXPECT_FALSE(PastesIntoTextBox(SDL_SCANCODE_C, SDL_KMOD_LCTRL, true));
 }
 
+TEST(MacKeysTest, KeyLevelsAreWhatTheLayoutTypes) {
+    EXPECT_EQ(KeyLevelsOf(0x00), (std::array<std::uint32_t, 4>{'a', 'A', 0, 0}));
+    EXPECT_EQ(KeyLevelsOf(0x12), (std::array<std::uint32_t, 4>{'1', '!', 0, 0}));
+    for (const std::uint32_t key : {0x24u, 0x7Au, 0x37u, kNoMacKey})
+        EXPECT_EQ(KeyLevelsOf(key), (std::array<std::uint32_t, 4>{})) << key;
+}
+
 TEST(MacKeysTest, MapsModifiersToEventFlags) {
     EXPECT_EQ(MacModifierFlags(SDL_KMOD_NONE), 0U);
     EXPECT_EQ(MacModifierFlags(SDL_KMOD_RSHIFT | SDL_KMOD_LCTRL), kMacFlagShift | kMacFlagControl);
@@ -42,6 +50,31 @@ TEST(MacKeysTest, MapsModifiersToEventFlags) {
               kMacFlagOption | kMacFlagCommand | kMacFlagCapsLock);
     EXPECT_TRUE(IsModifierScancode(SDL_SCANCODE_RALT));
     EXPECT_FALSE(IsModifierScancode(SDL_SCANCODE_CAPSLOCK));
+}
+
+TEST(MacKeysTest, StudioKnowsARightHandModifierByItsExactFlags) {
+    EXPECT_EQ(StudioModifierKeyFlags(SDL_KMOD_RSHIFT), 0x20104U);
+    EXPECT_EQ(StudioModifierKeyFlags(SDL_KMOD_RCTRL), 0x42100U);
+    EXPECT_EQ(StudioModifierKeyFlags(SDL_KMOD_RALT), 0x80140U);
+    EXPECT_EQ(StudioModifierKeyFlags(SDL_KMOD_LCTRL), 0x100100U);
+    EXPECT_EQ(StudioModifierKeyFlags(SDL_KMOD_NONE), 0x100U);
+}
+
+TEST(MacKeysTest, AModifiersOwnFlagsTurnBackIntoThoseOfOtherEvents) {
+    EXPECT_EQ(WithoutKeySides(StudioModifierKeyFlags(SDL_KMOD_RSHIFT)), kMacFlagShift);
+    EXPECT_EQ(WithoutKeySides(StudioModifierKeyFlags(SDL_KMOD_RCTRL)), kMacFlagCommand);
+    EXPECT_EQ(WithoutKeySides(StudioModifierKeyFlags(SDL_KMOD_RALT)), kMacFlagOption);
+    EXPECT_EQ(WithoutKeySides(StudioModifierKeyFlags(SDL_KMOD_MODE)), kMacFlagRightOption);
+    EXPECT_EQ(WithoutKeySides(kMacFlagOption | kMacFlagRightOption), kMacFlagOption | kMacFlagRightOption);
+    EXPECT_EQ(WithoutKeySides(kMacFlagControl), kMacFlagControl);
+}
+
+TEST(MacKeysTest, AltGrsOwnEventCanCountAsRightOption) {
+    EXPECT_EQ(WithAltGrAsOption(StudioModifierKeyFlags(SDL_KMOD_MODE)), StudioModifierKeyFlags(SDL_KMOD_RALT));
+    EXPECT_EQ(WithAltGrAsOption(StudioModifierKeyFlags(SDL_KMOD_MODE | SDL_KMOD_LSHIFT)),
+              StudioModifierKeyFlags(SDL_KMOD_RALT | SDL_KMOD_LSHIFT));
+    EXPECT_EQ(WithAltGrAsOption(StudioModifierKeyFlags(SDL_KMOD_LSHIFT)), StudioModifierKeyFlags(SDL_KMOD_LSHIFT));
+    EXPECT_EQ(WithAltGrAsOption(kMacFlagRightOption), kMacFlagRightOption) << "a key typed with AltGr held";
 }
 
 TEST(MacKeysTest, EncodesPrintableKeysAsUtf8) {

@@ -359,6 +359,19 @@ std::uint64_t table_fast(Id self, Sel, FastState* out, Id* buffer, std::uint64_t
     return n;
 }
 
+// Missing keys map to NSNull, as key-value coding does.
+Id dict_values_for_keys(Id self, Sel, Id keys) {
+    std::vector<std::pair<Id, Id>> entries;
+    const auto count = keys != nullptr ? msg<std::uint64_t>(keys, "count") : 0;
+    for (std::uint64_t i = 0; i < count; ++i) {
+        Id key = msg(keys, "objectAtIndex:", i);
+        Id value = dict_get(self, nullptr, key);
+        entries.emplace_back(key, value != nullptr ? value : cmsg(g_classes.null, "null"));
+    }
+    return dictionary_from(entries);
+}
+Id dict_file_type(Id self, Sel) { return dict_get(self, nullptr, constant_string("NSFileType")); }
+
 }  // namespace
 
 Id new_dictionary_from(const std::vector<std::pair<Id, Id>>& entries) {
@@ -386,6 +399,8 @@ void define_dictionaries() {
                                .method("objectForKey:", dict_get)
                                .method("objectForKeyedSubscript:", dict_get)
                                .method("valueForKey:", dict_get)
+                               .method("dictionaryWithValuesForKeys:", dict_values_for_keys)
+                               .method("fileType", dict_file_type)
                                .method("allKeys", dict_all_keys)
                                .method("allValues", dict_all_values)
                                .method("keyEnumerator", dict_key_enumerator)

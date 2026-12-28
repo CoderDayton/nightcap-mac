@@ -378,6 +378,17 @@ inline constexpr int DARWIN_IP_ADD_MEMBERSHIP = 12;
 inline constexpr int DARWIN_IP_DROP_MEMBERSHIP = 13;
 inline constexpr int DARWIN_IP_BOUND_IF = 25;
 
+inline constexpr int DARWIN_IPC_RMID = 0;
+inline constexpr int DARWIN_IPC_SET = 1;
+inline constexpr int DARWIN_IPC_STAT = 2;
+inline constexpr int DARWIN_GETNCNT = 3;
+inline constexpr int DARWIN_GETPID = 4;
+inline constexpr int DARWIN_GETVAL = 5;
+inline constexpr int DARWIN_GETALL = 6;
+inline constexpr int DARWIN_GETZCNT = 7;
+inline constexpr int DARWIN_SETVAL = 8;
+inline constexpr int DARWIN_SETALL = 9;
+
 inline constexpr int DARWIN_IPV6_V6ONLY = 27;
 inline constexpr int DARWIN_IPV6_UNICAST_HOPS = 4;
 inline constexpr int DARWIN_IPV6_MULTICAST_IF = 9;
@@ -575,6 +586,10 @@ inline constexpr int DARWIN_THREAD_BASIC_INFO = 3;
 inline constexpr int DARWIN_THREAD_BASIC_INFO_COUNT = 10;
 inline constexpr int DARWIN_THREAD_IDENTIFIER_INFO = 4;
 inline constexpr int DARWIN_THREAD_IDENTIFIER_INFO_COUNT = 6;
+inline constexpr int DARWIN_THREAD_EXTENDED_INFO = 5;
+inline constexpr int DARWIN_THREAD_EXTENDED_INFO_COUNT = 28;
+inline constexpr int DARWIN_THREAD_PRECEDENCE_POLICY = 3;
+inline constexpr int DARWIN_THREAD_PRECEDENCE_POLICY_COUNT = 1;
 inline constexpr int DARWIN_HOST_BASIC_INFO = 1;
 inline constexpr int DARWIN_HOST_BASIC_INFO_COUNT = 12;
 inline constexpr int DARWIN_HOST_VM_INFO = 2;
@@ -2198,6 +2213,75 @@ static_assert(offsetof(rusage, ru_nsignals) == 120);
 static_assert(offsetof(rusage, ru_nvcsw) == 128);
 static_assert(offsetof(rusage, ru_nivcsw) == 136);
 
+#pragma pack(push, 4)
+struct ipc_perm {
+  std::uint32_t uid;
+  std::uint32_t gid;
+  std::uint32_t cuid;
+  std::uint32_t cgid;
+  std::uint16_t mode;
+  std::uint16_t _seq;
+  std::int32_t _key;
+};
+#pragma pack(pop)
+static_assert(sizeof(ipc_perm) == 24);
+static_assert(alignof(ipc_perm) == 4);
+static_assert(offsetof(ipc_perm, uid) == 0);
+static_assert(offsetof(ipc_perm, gid) == 4);
+static_assert(offsetof(ipc_perm, cuid) == 8);
+static_assert(offsetof(ipc_perm, cgid) == 12);
+static_assert(offsetof(ipc_perm, mode) == 16);
+static_assert(offsetof(ipc_perm, _seq) == 18);
+static_assert(offsetof(ipc_perm, _key) == 20);
+
+#pragma pack(push, 4)
+struct semid_ds {
+  ipc_perm sem_perm;
+  std::int32_t sem_base;
+  std::uint16_t sem_nsems;
+  std::int64_t sem_otime;
+  std::int32_t sem_pad1;
+  std::int64_t sem_ctime;
+  std::int32_t sem_pad2;
+  std::int32_t sem_pad3[4];
+};
+#pragma pack(pop)
+static_assert(sizeof(semid_ds) == 72);
+static_assert(alignof(semid_ds) == 4);
+static_assert(offsetof(semid_ds, sem_perm) == 0);
+static_assert(offsetof(semid_ds, sem_base) == 24);
+static_assert(offsetof(semid_ds, sem_nsems) == 28);
+static_assert(offsetof(semid_ds, sem_otime) == 32);
+static_assert(offsetof(semid_ds, sem_pad1) == 40);
+static_assert(offsetof(semid_ds, sem_ctime) == 44);
+static_assert(offsetof(semid_ds, sem_pad2) == 52);
+static_assert(offsetof(semid_ds, sem_pad3) == 56);
+
+#pragma pack(push, 4)
+struct shmid_ds {
+  ipc_perm shm_perm;
+  std::uint64_t shm_segsz;
+  std::int32_t shm_lpid;
+  std::int32_t shm_cpid;
+  std::uint16_t shm_nattch;
+  std::int64_t shm_atime;
+  std::int64_t shm_dtime;
+  std::int64_t shm_ctime;
+  void* shm_internal;
+};
+#pragma pack(pop)
+static_assert(sizeof(shmid_ds) == 76);
+static_assert(alignof(shmid_ds) == 4);
+static_assert(offsetof(shmid_ds, shm_perm) == 0);
+static_assert(offsetof(shmid_ds, shm_segsz) == 24);
+static_assert(offsetof(shmid_ds, shm_lpid) == 32);
+static_assert(offsetof(shmid_ds, shm_cpid) == 36);
+static_assert(offsetof(shmid_ds, shm_nattch) == 40);
+static_assert(offsetof(shmid_ds, shm_atime) == 44);
+static_assert(offsetof(shmid_ds, shm_dtime) == 52);
+static_assert(offsetof(shmid_ds, shm_ctime) == 60);
+static_assert(offsetof(shmid_ds, shm_internal) == 68);
+
 struct time_value {
   std::int32_t seconds;
   std::int32_t microseconds;
@@ -2414,6 +2498,33 @@ static_assert(alignof(thread_identifier_info) == 8);
 static_assert(offsetof(thread_identifier_info, thread_id) == 0);
 static_assert(offsetof(thread_identifier_info, thread_handle) == 8);
 static_assert(offsetof(thread_identifier_info, dispatch_qaddr) == 16);
+
+struct thread_extended_info {
+  std::uint64_t pth_user_time;
+  std::uint64_t pth_system_time;
+  std::int32_t pth_cpu_usage;
+  std::int32_t pth_policy;
+  std::int32_t pth_run_state;
+  std::int32_t pth_flags;
+  std::int32_t pth_sleep_time;
+  std::int32_t pth_curpri;
+  std::int32_t pth_priority;
+  std::int32_t pth_maxpriority;
+  char pth_name[64];
+};
+static_assert(sizeof(thread_extended_info) == 112);
+static_assert(alignof(thread_extended_info) == 8);
+static_assert(offsetof(thread_extended_info, pth_user_time) == 0);
+static_assert(offsetof(thread_extended_info, pth_system_time) == 8);
+static_assert(offsetof(thread_extended_info, pth_cpu_usage) == 16);
+static_assert(offsetof(thread_extended_info, pth_policy) == 20);
+static_assert(offsetof(thread_extended_info, pth_run_state) == 24);
+static_assert(offsetof(thread_extended_info, pth_flags) == 28);
+static_assert(offsetof(thread_extended_info, pth_sleep_time) == 32);
+static_assert(offsetof(thread_extended_info, pth_curpri) == 36);
+static_assert(offsetof(thread_extended_info, pth_priority) == 40);
+static_assert(offsetof(thread_extended_info, pth_maxpriority) == 44);
+static_assert(offsetof(thread_extended_info, pth_name) == 48);
 
 #pragma pack(push, 4)
 struct host_basic_info {

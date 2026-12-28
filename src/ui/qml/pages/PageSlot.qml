@@ -13,6 +13,9 @@ Loader {
     required property string glyph
     required property string kind
     required property RecordList cards
+    required property string studioSubtitle
+    required property RecordList studioCards
+    property bool studio: false
     required property int index
     property Backend backend: null
     property int current: 0
@@ -54,9 +57,9 @@ Loader {
             backend: slot.backend
             pageId: slot.pageId
             title: slot.title
-            subtitle: slot.subtitle
+            subtitle: slot.studio ? slot.studioSubtitle : slot.subtitle
             glyph: slot.glyph
-            cards: slot.cards
+            cards: slot.studio ? slot.studioCards : slot.cards
         }
     }
 }

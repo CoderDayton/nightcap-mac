@@ -15,6 +15,9 @@ struct SDL_Window;
 
 namespace nightcap::window {
 
+// Where the hand cursors ask for the desktop's theme, the first time one shows.
+void ReadCursorThemeWith(CursorTheme (*read)());
+
 class SdlCursorCache final {
 public:
     static constexpr std::size_t kCustomLimit = 16;
@@ -37,9 +40,37 @@ private:
     SDL_Cursor* System(CursorShape shape);
     SDL_Cursor* Build(const CursorImagePtr& image);
 
-    std::array<SDL_Cursor*, 3> system_{};
+    std::array<SDL_Cursor*, static_cast<std::size_t>(CursorShape::kClosedHand) + 1> system_{};
     std::vector<Custom> custom_;
     SDL_Cursor* in_use_ = nullptr;
+};
+
+// The cursor over a window the grab policy doesn't drive. Restore puts back what was there before.
+class OutsideCursor final {
+public:
+    void Show(CursorShape shape, const CursorImagePtr& image, bool hidden);
+    void Restore();
+
+private:
+    SdlCursorCache cache_;
+    SDL_Cursor* before_ = nullptr;
+    bool was_visible_ = true;
+    bool shown_ = false;
+};
+
+// The client's mouse lock over such a window: the pointer stays where it was and only its motion is reported.
+class OutsideLock final {
+public:
+    // `window` is the one to hold, null for none. Called before each event pump.
+    void Follow(SDL_Window* window, bool xwayland);
+    // SDL moves its own copy of the pointer with the motion, and ends relative mode at that copy. Called after a pump.
+    void Pin();
+    void Release();
+    SDL_Window* window() const { return window_; }
+
+private:
+    SDL_Window* window_ = nullptr;
+    WindowPoint anchor_;
 };
 
 class SdlMouse final : public MouseDevice {

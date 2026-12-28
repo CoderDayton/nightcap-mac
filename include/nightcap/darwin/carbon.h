@@ -15,4 +15,13 @@ inline constexpr std::string_view kCarbonInstallName = "/System/Library/Framewor
 // globals. The keyboard is always a US ANSI one with English input.
 loader::HostLibrary make_carbon();
 
+// The x, y, width and height of an HIShape the Carbon theme calls made; false for anything else.
+bool hi_shape_bounds(const void* shape, double bounds[4]);
+
+inline constexpr std::string_view kApplicationServicesInstallName =
+    "/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices";
+
+// The Pasteboard API. The clipboard's plain-text flavors are the host clipboard.
+loader::HostLibrary make_applicationservices();
+
 }  // namespace nightcap::darwin

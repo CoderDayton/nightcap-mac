@@ -64,6 +64,8 @@ void register_memory(loader::HostLibrary& library) {
     define(library, "_munmap", &ErrnoCall<&::munmap>::call);
     define(library, "_mprotect", &ErrnoCall<&::mprotect>::call);
     define(library, "_madvise", &darwin_madvise);
+    // libsyscall's alias of madvise: same advice values, -1 and errno on failure.
+    define(library, "_posix_madvise", &darwin_madvise);
     define(library, "_msync", &darwin_msync);
     define(library, "_mlock", &ErrnoCall<&::mlock>::call);
     define(library, "_munlock", &ErrnoCall<&::munlock>::call);

@@ -284,6 +284,28 @@ TEST_F(DarwinEvent, CloseDropsKnotes) {
     EXPECT_EQ(error(), abi::DARWIN_EBADF);
 }
 
+TEST_F(DarwinEvent, ACopyOfAKqueueIsTheSameKqueue) {
+    int fds[2];
+    ASSERT_EQ(::pipe2(fds, O_CLOEXEC | O_NONBLOCK), 0);
+    const int first = kqueue();
+    const int copy = fn<int (*)(int)>("_probe_copy_fd")(first);
+    ASSERT_GE(copy, 0);
+    const Kevent add = change(static_cast<std::uint64_t>(fds[0]), abi::DARWIN_EVFILT_READ, abi::DARWIN_EV_ADD);
+    ASSERT_EQ(kevent(copy, &add, 1, nullptr, 0, &kZero), 0);
+    ASSERT_EQ(::write(fds[1], "z", 1), 1);
+    Kevent out[2]{};
+    EXPECT_EQ(kevent(first, nullptr, 0, out, 2, &kZero), 1);
+
+    ASSERT_EQ(darwin_close(first), 0);
+    EXPECT_EQ(kevent(copy, nullptr, 0, out, 2, &kZero), 1) << "it outlives the descriptor it was made with";
+    const int still_open = ::dup(fds[0]);
+    EXPECT_EQ(darwin_close(fds[0]), 0);
+    EXPECT_EQ(kevent(copy, nullptr, 0, out, 2, &kZero), 0) << "and still hears of closed descriptors";
+    EXPECT_EQ(darwin_close(copy), 0);
+    ::close(still_open);
+    ::close(fds[1]);
+}
+
 // A closed kqueue's descriptor number is reused by the next kqueue.
 TEST_F(DarwinEvent, CloseFindsKnotesOfAReusedKqueueNumber) {
     int fds[2];
@@ -334,6 +356,38 @@ TEST_F(DarwinEvent, NamedSemaphores) {
     EXPECT_EQ(error(), abi::DARWIN_ENAMETOOLONG);
     EXPECT_EQ(fn<int (*)(void*)>("_probe_sem_post")(kSemFailed), -1);
     EXPECT_EQ(error(), abi::DARWIN_EBADF);
+}
+
+TEST_F(DarwinEvent, SharedMemoryOpensByName) {
+    using Open = int (*)(const char*, int, unsigned);
+    const auto open = fn<Open>("_probe_shm_open");
+    const auto unlink = fn<int (*)(const char*)>("_probe_shm_unlink");
+    const std::string name = "/nightcap-shm-" + std::to_string(::getpid());
+    constexpr int kReadWrite = 2;  // O_RDWR, the same on Darwin
+    const int create = kReadWrite | abi::DARWIN_O_CREAT | abi::DARWIN_O_EXCL;
+
+    const int fd = open(name.c_str(), create, 0600);
+    ASSERT_GE(fd, 0) << error();
+    EXPECT_EQ(open(name.c_str(), create, 0600), -1);
+    EXPECT_EQ(error(), abi::DARWIN_EEXIST);
+    ASSERT_EQ(::ftruncate(fd, 4096), 0);
+    ASSERT_EQ(::pwrite(fd, "shared", 6, 0), 6);
+
+    const int other = open(name.c_str(), kReadWrite, 0);
+    ASSERT_GE(other, 0) << error();
+    char back[7] = {};
+    EXPECT_EQ(::pread(other, back, 6, 0), 6);
+    EXPECT_STREQ(back, "shared");
+    ::close(other);
+    ::close(fd);
+
+    EXPECT_EQ(unlink(name.c_str()), 0);
+    EXPECT_EQ(open(name.c_str(), kReadWrite, 0), -1);
+    EXPECT_EQ(error(), abi::DARWIN_ENOENT);
+    EXPECT_EQ(unlink(name.c_str()), -1);
+    EXPECT_EQ(error(), abi::DARWIN_ENOENT);
+    EXPECT_EQ(open("/nightcap-a-name-longer-than-31-chars", create, 0600), -1);
+    EXPECT_EQ(error(), abi::DARWIN_ENAMETOOLONG);
 }
 
 TEST_F(DarwinEvent, TermiosRoundTripOnAPty) {

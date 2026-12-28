@@ -148,6 +148,7 @@ typedef struct {
 @property NSUInteger pixelFormat;
 @property NSSize drawableSize;
 @property BOOL framebufferOnly;
+@property(getter=isOpaque) BOOL opaque;
 - (id<CAMetalDrawable>)nextDrawable;
 @end
 
@@ -156,6 +157,9 @@ typedef struct {
 - (void)setLayer:(id)layer;
 - (void)setWantsLayer:(BOOL)wants;
 - (id)layer;
+- (void)addSubview:(id)view;
+- (void)removeFromSuperview;
+- (void)setHidden:(BOOL)hidden;
 @end
 
 @interface NSApplication : NSObject
@@ -170,6 +174,7 @@ static void pump_events(void) {
 @interface NSWindow : NSObject
 - (id)initWithContentRect:(NSRect)rect styleMask:(NSUInteger)style backing:(NSUInteger)backing defer:(BOOL)defer;
 - (void)setContentView:(id)view;
+- (id)contentView;
 - (void)close;
 - (void)makeKeyAndOrderFront:(id)sender;
 - (void)setContentSize:(NSSize)size;
@@ -522,6 +527,8 @@ int probe_blit_buffers(void) {
 static NSWindow* g_window;
 static CAMetalLayer* g_layer;
 
+int probe_new_layer_is_opaque(void) { return [[CAMetalLayer layer] isOpaque]; }
+
 // A window whose content view hosts a Metal layer, as the client makes it.
 int probe_layer_setup(void) {
     g_window = [[NSWindow alloc] initWithContentRect:(NSRect) { {100, 100}, {640, 360} }
@@ -582,6 +589,60 @@ void* probe_window_target(void) {
     t.usage = 1 | 4;
     t.storageMode = 2;
     return [device() newTextureWithDescriptor:t];
+}
+
+static NSView* g_panel;
+static CAMetalLayer* g_panel_layer;
+
+static int present_one(CAMetalLayer* layer) {
+    pump_events();
+    id<CAMetalDrawable> drawable = [layer nextDrawable];
+    if (drawable == nil) return 0;
+    id<MTLCommandBuffer> commands = [queue() commandBuffer];
+    [[commands renderCommandEncoderWithDescriptor:clear_pass([drawable texture], 0.7, 0.3, 0.1)] endEncoding];
+    [commands presentDrawable:drawable];
+    [commands commit];
+    return 1;
+}
+
+// A second layered view over the left half of the window, as Studio's panels sit over its content view.
+int probe_panel_setup(void) {
+    g_panel = [[NSView alloc] initWithFrame:(NSRect){{0, 0}, {320, 360}}];
+    [g_panel setLayer:[CAMetalLayer layer]];
+    [g_panel setWantsLayer:YES];
+    [(NSView*)[g_window contentView] addSubview:g_panel];
+    g_panel_layer = [g_panel layer];
+    g_panel_layer.device = device();
+    g_panel_layer.pixelFormat = 80;
+    g_panel_layer.drawableSize = (NSSize){320, 360};
+    // The panel first, so the content view's surface is made after it and starts on top.
+    return present_one(g_layer) && present_one(g_panel_layer) && present_one(g_layer);
+}
+
+void* probe_content_layer(void) { return g_layer; }
+void* probe_panel_layer(void) { return g_panel_layer; }
+void probe_panel_hide(int hidden) {
+    [g_panel setHidden:hidden != 0];
+    pump_events();
+}
+void probe_panel_remove(void) {
+    [g_panel removeFromSuperview];
+    pump_events();
+}
+
+// The view in a second window, and the window it was made in closed, as when Studio undocks a panel.
+void probe_layer_change_window(void) {
+    NSWindow* next = [[NSWindow alloc] initWithContentRect:(NSRect) { {200, 200}, {640, 360} }
+                                                 styleMask:15
+                                                   backing:2
+                                                     defer:NO];
+    id view = [g_window contentView];
+    [g_window setContentView:nil];
+    [next setContentView:view];
+    [next makeKeyAndOrderFront:nil];
+    [g_window close];
+    g_window = next;
+    pump_events();
 }
 
 // A drawable taken before its window closes can still be presented without
@@ -794,6 +855,7 @@ typedef struct {
 - (void)setVertexBuffer:(id)buffer offset:(NSUInteger)offset atIndex:(NSUInteger)index;
 - (void)setFragmentBuffer:(id)buffer offset:(NSUInteger)offset atIndex:(NSUInteger)index;
 - (void)setFragmentBufferOffset:(NSUInteger)offset atIndex:(NSUInteger)index;
+- (void)setFragmentTexture:(id)texture atIndex:(NSUInteger)index;
 - (void)setFragmentSamplerState:(id)sampler atIndex:(NSUInteger)index;
 - (void)setViewport:(MTLViewport)viewport;
 - (void)setScissorRect:(MTLScissorRect)rect;

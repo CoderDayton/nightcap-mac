@@ -148,6 +148,75 @@ TEST_F(DarwinDl, AddressesNameTheirImageAndSymbol) {
     EXPECT_EQ(addr(&local, &host), 0) << "the stack belongs to no image";
 }
 
+constexpr int kNoDelete = 0x80;  // Qt opens every plugin with it
+
+// dlopen of a library the program never linked, on a linker with the Objective-C runtime attached.
+class DarwinDlRuntime : public DarwinDl {
+protected:
+    static void SetUpTestSuite() { linker_ = load_probe("dl_probe", {}, true); }
+    static unsigned image_count() { return probe<unsigned (*)()>(linker_, "_probe_image_count")(); }
+    static std::string plugin(const char* name) {
+        return std::string(NIGHTCAP_DARWIN_FIXTURE_DIR) + "/plugins/" + name;
+    }
+};
+
+TEST_F(DarwinDlRuntime, LoadsALibraryNothingLinked) {
+    const std::string path = plugin("libplugin_dep.dylib");
+    const unsigned before = image_count();
+    EXPECT_EQ(open(path.c_str(), kLazy | kNoLoad), nullptr) << "RTLD_NOLOAD never loads";
+    EXPECT_NE(error(), nullptr);
+
+    void* const handle = open(path.c_str(), kLazy | kLocal | kNoDelete);
+    ASSERT_NE(handle, nullptr) << error();
+    const auto value = reinterpret_cast<int (*)()>(sym(handle, "plugin_dep_value"));
+    ASSERT_NE(value, nullptr) << error();
+    EXPECT_EQ(value(), 100);
+    EXPECT_EQ(image_count(), before + 1) << "dyld's image list includes it";
+    EXPECT_EQ(open(path.c_str(), kLazy), handle) << "loaded once, one handle";
+    EXPECT_EQ(open(path.c_str(), kLazy | kNoLoad), handle);
+}
+
+TEST_F(DarwinDlRuntime, RegistersTheObjcClassesOfALaterImage) {
+    void* const handle = open(plugin("libplugin_objc.dylib").c_str(), kLazy | kLocal | kNoDelete);
+    ASSERT_NE(handle, nullptr) << error();
+    const auto answer = reinterpret_cast<int (*)()>(sym(handle, "plugin_objc_answer"));
+    ASSERT_NE(answer, nullptr) << error();
+    EXPECT_EQ(answer(), 41);
+}
+
+TEST_F(DarwinDlRuntime, LocalStaysOutOfGlobalLookupsUntilOpenedGlobal) {
+    const std::string path = plugin("libplugin_local.dylib");
+    void* const handle = open(path.c_str(), kLazy | kLocal);
+    ASSERT_NE(handle, nullptr) << error();
+    EXPECT_NE(sym(handle, "plugin_local_value"), nullptr) << "its own handle still finds it";
+    EXPECT_EQ(sym(kDefault, "plugin_local_value"), nullptr) << "RTLD_LOCAL hides it from everything else";
+    EXPECT_NE(error(), nullptr);
+
+    EXPECT_EQ(open(path.c_str(), kLazy), handle) << "RTLD_GLOBAL is the default and promotes it";
+    EXPECT_NE(sym(kDefault, "plugin_local_value"), nullptr);
+}
+
+TEST_F(DarwinDlRuntime, AFailedInitializerStillListsTheImage) {
+    const std::string path = plugin("libplugin_badinit.dylib");
+    const unsigned before = image_count();
+    EXPECT_EQ(open(path.c_str(), kLazy), nullptr);
+    const char* const text = error();
+    ASSERT_NE(text, nullptr);
+    EXPECT_NE(std::string(text).find("__mod_init_func"), std::string::npos) << text;
+    // It stays loaded, as dyld leaves it, so dyld's list must name it.
+    EXPECT_EQ(image_count(), before + 1);
+    EXPECT_NE(open(path.c_str(), kLazy | kNoLoad), nullptr);
+}
+
+TEST_F(DarwinDlRuntime, ANonLibraryFailsAndSaysWhy) {
+    const unsigned before = image_count();
+    EXPECT_EQ(open((std::string(NIGHTCAP_DARWIN_FIXTURE_DIR) + "/string_probe").c_str(), kLazy), nullptr);
+    const char* const text = error();
+    ASSERT_NE(text, nullptr);
+    EXPECT_NE(std::string(text).find("not a dylib or bundle"), std::string::npos) << text;
+    EXPECT_EQ(image_count(), before);
+}
+
 }  // namespace
 }  // namespace nightcap::darwin
 

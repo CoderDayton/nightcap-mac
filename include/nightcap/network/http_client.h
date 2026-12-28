@@ -76,6 +76,9 @@ public:
 
     HttpResult Get(std::string_view url, const std::atomic<bool>* cancel = nullptr);
     HttpResult Get(std::string_view url, const HttpSink& sink, const std::atomic<bool>* cancel = nullptr);
+    // Headers for this request only, wiped as a post's are.
+    HttpResult Get(std::string_view url, const std::vector<std::string>& headers,
+                   const std::atomic<bool>* cancel = nullptr);
     HttpResult Post(std::string_view url, const HttpPost& post, const HttpSink* sink = nullptr,
                     const std::atomic<bool>* cancel = nullptr);
 
@@ -85,7 +88,7 @@ private:
     struct Handles;
 
     HttpResult Perform(std::string_view url, const HttpSink* sink, const std::atomic<bool>* cancel,
-                       const HttpPost* post = nullptr);
+                       const HttpPost* post = nullptr, const std::vector<std::string>* headers = nullptr);
 
     HttpOptions options_;
     std::mutex lock_;

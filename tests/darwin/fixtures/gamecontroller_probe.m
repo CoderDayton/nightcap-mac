@@ -112,6 +112,9 @@ typedef long NSInteger;
 - (GCControllerAxisInput*)xAxis;
 - (GCControllerAxisInput*)yAxis;
 - (GCControllerButtonInput*)up;
+- (GCControllerButtonInput*)down;
+- (GCControllerButtonInput*)left;
+- (GCControllerButtonInput*)right;
 - (void)setValueChangedHandler:(void (^)(id pad, float x, float y))handler;
 @end
 

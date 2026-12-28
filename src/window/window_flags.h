@@ -8,6 +8,9 @@
 namespace nightcap::window {
 
 enum class Surface { kNone, kOpenGl, kVulkan };
+// A window attached to another: a menu, a tooltip the pointer passes through, or a panel its maker puts on screen with
+// `graphics::AttachedWindow`. None takes the keyboard.
+enum class Popup { kNone, kMenu, kTooltip, kPanel };
 
 struct WindowLook {
     Surface surface = Surface::kOpenGl;
@@ -16,6 +19,7 @@ struct WindowLook {
     bool resizable = false;
     bool borderless = false;
     bool fullscreen = false;
+    Popup popup = Popup::kNone;
 };
 
 SDL_WindowFlags WindowFlagsFor(const WindowLook& look);

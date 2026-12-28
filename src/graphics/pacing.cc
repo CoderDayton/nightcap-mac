@@ -17,6 +17,8 @@
 #include <string_view>
 #include <vector>
 
+#include "nightcap/perf/trace.h"
+
 namespace nightcap::graphics::pacing {
 namespace {
 
@@ -311,7 +313,10 @@ thread_local std::array<Item, 64> t_items{};
 thread_local std::size_t t_next_item = 0;
 
 void MainItem(const char* name, std::uint64_t start_ns, std::uint64_t end_ns) {
+    constexpr std::uint64_t kTracedNs = 200'000;
     t_items[t_next_item++ % t_items.size()] = {name, start_ns, end_ns};
+    if (perf::TraceWriter* const trace = perf::ActiveProfileTrace(); trace != nullptr && end_ns - start_ns >= kTracedNs)
+        trace->Slice(name, "main thread", start_ns, end_ns);
     Report& r = Shared();
     const std::lock_guard guard(r.lock);
     r.main_items[name].Add(static_cast<double>(end_ns - start_ns));

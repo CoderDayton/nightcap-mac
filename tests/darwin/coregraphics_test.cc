@@ -48,6 +48,7 @@ protected:
 };
 
 TEST_F(DarwinCoreGraphics, ReportsOneDisplay) { EXPECT_EQ(call("_probe_display"), 31); }
+TEST_F(DarwinCoreGraphics, MainDisplayIsOnlineAwakeAndHasARefreshRate) { EXPECT_EQ(call("_probe_display_state"), 63); }
 
 class TwoDisplays : public appkit::HeadlessBackend {
 public:
@@ -71,6 +72,18 @@ TEST_F(DarwinCoreGraphics, ScreenSizeIsEachDisplayAtDesktopDpi) {
 }
 
 TEST_F(DarwinCoreGraphics, EventsCanBeCreatedPostedAndReleased) { EXPECT_EQ(call("_probe_event"), 1); }
+
+TEST_F(DarwinCoreGraphics, PathsKeepTheirElementsAndBounds) { EXPECT_EQ(call("_probe_path"), 7); }
+TEST_F(DarwinCoreGraphics, AffineTransformsComposeInCgOrder) { EXPECT_EQ(call("_probe_affine"), 3); }
+
+#if NIGHTCAP_TEST_CG_DRAWS
+TEST_F(DarwinCoreGraphics, BitmapContextsDrawFromTheBottomLeft) { EXPECT_EQ(call("_probe_fill_flipped"), 15); }
+TEST_F(DarwinCoreGraphics, NonCairoFormatsAreConvertedBothWays) { EXPECT_EQ(call("_probe_fill_converted"), 3); }
+TEST_F(DarwinCoreGraphics, ClipsEndWithTheirGraphicsState) { EXPECT_EQ(call("_probe_clip"), 7); }
+TEST_F(DarwinCoreGraphics, SourceInLeavesWhatTheShapeDoesNotCover) { EXPECT_EQ(call("_probe_fill_source_in"), 3); }
+TEST_F(DarwinCoreGraphics, AStrokeInSourceInLeavesTheRest) { EXPECT_EQ(call("_probe_stroke_source_in"), 3); }
+TEST_F(DarwinCoreGraphics, ImagesDrawTopRowUp) { EXPECT_EQ(call("_probe_draw_image"), 3); }
+#endif
 
 }  // namespace
 }  // namespace nightcap::darwin

@@ -17,7 +17,7 @@ using PlatformEventPayload =
     std::variant<QuitEvent, WindowResizedEvent, WindowMovedEvent, WindowMinimizedEvent, WindowFocusEvent, KeyEvent,
                  TextInputEvent, TextEditingEvent, MouseMotionEvent, MouseButtonEvent, MouseWheelEvent,
                  GamepadConnectionEvent, GamepadAxisEvent, GamepadButtonEvent, AudioDevicesChangedEvent,
-                 PointerCrossingEvent>;
+                 PointerCrossingEvent, DropEvent, KeyboardLayoutChangedEvent>;
 
 struct PlatformEvent {
     std::uint64_t timestamp_ns = 0;

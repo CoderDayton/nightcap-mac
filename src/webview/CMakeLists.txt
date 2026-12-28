@@ -20,7 +20,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   find_package(Threads REQUIRED)
   add_library(nightcap_webview_host STATIC
     host.cc
-    channel.cc)
+    channel.cc
+    panel/display.cc
+    panel/keymap.cc
+    panel/requests.cc
+    panel/surface.cc
+    panel/transfers.cc
+    panel/wire.cc)
   add_library(Nightcap::WebViewHost ALIAS nightcap_webview_host)
   target_include_directories(nightcap_webview_host
     PUBLIC "${PROJECT_SOURCE_DIR}/include"
@@ -47,6 +53,7 @@ if(NOT NIGHTCAP_WEBVIEW STREQUAL "OFF" AND TARGET Nightcap::WebViewHost)
     add_executable(nightcap_webview_helper
       helper/main.cc
       helper/surface.cc
+      helper/panel_input.cc
       helper/session.cc
       helper/policy.cc
       helper/bridge.cc

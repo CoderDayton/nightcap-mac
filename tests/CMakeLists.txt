@@ -28,11 +28,15 @@ target_include_directories(loader_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
 
 add_executable(darwin_test
   darwin/cxx_test.cc
+  darwin/zlib_test.cc
+  darwin/libxml2_test.cc
+  darwin/system_libs_test.cc
   darwin/dispatch_test.cc
   darwin/core_pinning_test.cc
   darwin/appkit_test.cc
   darwin/carbon_test.cc
   darwin/coregraphics_test.cc
+  darwin/coretext_test.cc
   darwin/iokit_test.cc
   darwin/devices_test.cc
   darwin/security_test.cc
@@ -45,6 +49,10 @@ add_executable(darwin_test
   darwin/metal_test.cc
   darwin/opengl_test.cc
   darwin/coreservices_test.cc
+  darwin/bundle_test.cc
+  darwin/url_test.cc
+  darwin/string_test.cc
+  darwin/locale_test.cc
   darwin/foundation_test.cc
   darwin/dl_test.cc
   darwin/event_test.cc
@@ -67,11 +75,24 @@ add_executable(darwin_test
   darwin/spawn_test.cc
   darwin/system_test.cc
   darwin/systemconfiguration_test.cc)
+find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 target_link_libraries(darwin_test PRIVATE
   Nightcap::Darwin
+  OpenSSL::Crypto
   Nightcap::CompileOptions
   GTest::gtest_main)
 target_include_directories(darwin_test PRIVATE "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/darwin")
+if(NIGHTCAP_DARWIN_HAS_CAIRO)
+  target_compile_definitions(darwin_test PRIVATE NIGHTCAP_TEST_CG_DRAWS=1)
+endif()
+if(TARGET Nightcap::WebViewHost)
+  target_sources(darwin_test PRIVATE darwin/web_panel_test.cc)
+  target_include_directories(darwin_test PRIVATE "${PROJECT_SOURCE_DIR}/src/webview" "${CMAKE_CURRENT_SOURCE_DIR}")
+endif()
+if(TARGET Nightcap::Window)
+  target_sources(darwin_test PRIVATE darwin/sdl_backend_test.cc)
+  target_link_libraries(darwin_test PRIVATE SDL3::SDL3)
+endif()
 # The Metal test assembles its shaders with LLVM.
 if(TARGET Nightcap::Metal)
   target_compile_definitions(darwin_test PRIVATE NIGHTCAP_TEST_ASSEMBLES_SHADERS=1)
@@ -106,8 +127,36 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     LINK "${fixture_dir}/libfixture_absolute.dylib"
     OUTPUT "${fixture_dir}/fixture_absolute")
   add_dependencies(macho_fixture_absolute_executable macho_fixture_absolute_dylib)
+  # Libraries loaded while the program runs. plugins/ is on no search path but the plugin's own.
+  nightcap_macho_fixture(macho_fixture_plugin_dep
+    DYLIB INSTALL_NAME @rpath/libplugin_dep.dylib
+    SOURCES macho/fixtures/plugin_dep.c
+    OUTPUT "${fixture_dir}/plugins/libplugin_dep.dylib")
+  nightcap_macho_fixture(macho_fixture_plugin
+    DYLIB INSTALL_NAME @rpath/libplugin.dylib
+    SOURCES macho/fixtures/plugin.c
+    LINK "${fixture_dir}/libfixture.dylib" "${fixture_dir}/plugins/libplugin_dep.dylib"
+    LDFLAGS -rpath @loader_path
+    OUTPUT "${fixture_dir}/plugins/libplugin.dylib")
+  add_dependencies(macho_fixture_plugin macho_fixture_dylib macho_fixture_plugin_dep)
+  nightcap_macho_fixture(macho_fixture_plugin_unbound
+    DYLIB INSTALL_NAME @rpath/libplugin_unbound.dylib
+    SOURCES macho/fixtures/plugin_unbound.c
+    LDFLAGS -undefined dynamic_lookup
+    OUTPUT "${fixture_dir}/plugins/libplugin_unbound.dylib")
+  nightcap_macho_fixture(macho_fixture_gone
+    DYLIB INSTALL_NAME @rpath/libgone.dylib
+    SOURCES macho/fixtures/plugin_dep.c
+    OUTPUT "${fixture_dir}/gone/libgone.dylib")
+  nightcap_macho_fixture(macho_fixture_plugin_broken
+    DYLIB INSTALL_NAME @rpath/libplugin_broken.dylib
+    SOURCES macho/fixtures/plugin_broken.c
+    LINK "${fixture_dir}/gone/libgone.dylib"
+    OUTPUT "${fixture_dir}/plugins/libplugin_broken.dylib")
+  add_dependencies(macho_fixture_plugin_broken macho_fixture_gone)
   add_dependencies(macho_test macho_fixture_executable)
-  add_dependencies(loader_test macho_fixture_executable macho_fixture_absolute_executable)
+  add_dependencies(loader_test macho_fixture_executable macho_fixture_absolute_executable macho_fixture_plugin
+    macho_fixture_plugin_unbound macho_fixture_plugin_broken)
   # Linking against the generated stub makes libSystem binds two-level, as in the client.
   set(libsystem_tbd "${fixture_dir}/libSystem.tbd")
   add_custom_command(
@@ -156,6 +205,31 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     LINK "${libobjc_tbd}" "${libsystem_tbd}"
     OUTPUT "${fixture_dir}/objc_probe")
   add_dependencies(darwin_test darwin_fixture_objc_probe)
+  nightcap_macho_fixture(darwin_fixture_plugin_objc OBJC
+    DYLIB INSTALL_NAME @rpath/libplugin_objc.dylib
+    SOURCES darwin/fixtures/plugin_objc.m
+    LINK "${libobjc_tbd}" "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/plugins/libplugin_objc.dylib")
+  add_dependencies(darwin_test darwin_fixture_plugin_objc macho_fixture_plugin_dep)
+  nightcap_macho_fixture(darwin_fixture_plugin_local
+    DYLIB INSTALL_NAME @rpath/libplugin_local.dylib
+    SOURCES darwin/fixtures/plugin_local.c
+    OUTPUT "${fixture_dir}/plugins/libplugin_local.dylib")
+  nightcap_macho_fixture(darwin_fixture_plugin_badinit
+    DYLIB INSTALL_NAME @rpath/libplugin_badinit.dylib
+    SOURCES darwin/fixtures/plugin_badinit.c
+    OUTPUT "${fixture_dir}/plugins/libplugin_badinit.dylib")
+  add_dependencies(darwin_test darwin_fixture_plugin_local darwin_fixture_plugin_badinit)
+  set(libz_tbd "${fixture_dir}/libz.tbd")
+  file(WRITE "${libz_tbd}"
+    "--- !tapi-tbd\ntbd-version: 4\ntargets: [ x86_64-macos ]\ninstall-name: '/usr/lib/libz.1.dylib'\n"
+    "current-version: 1.2.12\nexports:\n  - targets: [ x86_64-macos ]\n    symbols: [ _compress2, _crc32, _deflate, _deflateEnd, _deflateInit2_, _inflate,\n"
+    "               _inflateEnd, _inflateInit2_, _uncompress ]\n...\n")
+  nightcap_macho_fixture(darwin_fixture_zlib_probe
+    SOURCES darwin/fixtures/zlib_probe.c
+    LINK "${libz_tbd}" "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/zlib_probe")
+  add_dependencies(darwin_test darwin_fixture_zlib_probe)
   set(hostbase_tbd "${fixture_dir}/libhostbase.tbd")
   file(WRITE "${hostbase_tbd}"
     "--- !tapi-tbd\ntbd-version: 4\ntargets: [ x86_64-macos ]\ninstall-name: '/usr/lib/libhostbase.dylib'\n"
@@ -210,9 +284,15 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     COMMAND nightcap-darwin-tbd quartzcore > "${quartzcore_tbd}"
     DEPENDS nightcap-darwin-tbd
     COMMENT "Generating QuartzCore.tbd")
+  set(coregraphics_tbd "${fixture_dir}/CoreGraphics.tbd")
+  add_custom_command(
+    OUTPUT "${coregraphics_tbd}"
+    COMMAND nightcap-darwin-tbd coregraphics > "${coregraphics_tbd}"
+    DEPENDS nightcap-darwin-tbd
+    COMMENT "Generating CoreGraphics.tbd")
   nightcap_macho_fixture(darwin_fixture_appkit_probe OBJC
     SOURCES darwin/fixtures/appkit_probe.m
-    LINK "${appkit_tbd}" "${quartzcore_tbd}" "${foundation_tbd}" "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
+    LINK "${appkit_tbd}" "${coregraphics_tbd}" "${quartzcore_tbd}" "${foundation_tbd}" "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
     OUTPUT "${fixture_dir}/appkit_probe")
   add_dependencies(darwin_test darwin_fixture_appkit_probe)
   set(carbon_tbd "${fixture_dir}/Carbon.tbd")
@@ -237,12 +317,26 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     LINK "${coreservices_tbd}" "${carbon_tbd}" "${foundation_tbd}" "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
     OUTPUT "${fixture_dir}/coreservices_probe")
   add_dependencies(darwin_test darwin_fixture_coreservices_probe)
-  set(coregraphics_tbd "${fixture_dir}/CoreGraphics.tbd")
-  add_custom_command(
-    OUTPUT "${coregraphics_tbd}"
-    COMMAND nightcap-darwin-tbd coregraphics > "${coregraphics_tbd}"
-    DEPENDS nightcap-darwin-tbd
-    COMMENT "Generating CoreGraphics.tbd")
+  nightcap_macho_fixture(darwin_fixture_bundle_probe
+    SOURCES darwin/fixtures/bundle_probe.c
+    LINK "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/bundle_probe")
+  add_dependencies(darwin_test darwin_fixture_bundle_probe)
+  nightcap_macho_fixture(darwin_fixture_url_probe
+    SOURCES darwin/fixtures/url_probe.c
+    LINK "${corefoundation_tbd}" "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/url_probe")
+  add_dependencies(darwin_test darwin_fixture_url_probe)
+  nightcap_macho_fixture(darwin_fixture_string_probe
+    SOURCES darwin/fixtures/string_probe.c
+    LINK "${corefoundation_tbd}" "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/string_probe")
+  add_dependencies(darwin_test darwin_fixture_string_probe)
+  nightcap_macho_fixture(darwin_fixture_locale_probe
+    SOURCES darwin/fixtures/locale_probe.c
+    LINK "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/locale_probe")
+  add_dependencies(darwin_test darwin_fixture_locale_probe)
   nightcap_macho_fixture(darwin_fixture_coregraphics_probe OBJC
     SOURCES darwin/fixtures/coregraphics_probe.m
     LINK "${coregraphics_tbd}" "${foundation_tbd}" "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
@@ -262,6 +356,11 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     LINK "${security_tbd}" "${coretext_tbd}" "${corefoundation_tbd}" "${libsystem_tbd}"
     OUTPUT "${fixture_dir}/security_probe")
   add_dependencies(darwin_test darwin_fixture_security_probe)
+  nightcap_macho_fixture(darwin_fixture_coretext_probe
+    SOURCES darwin/fixtures/coretext_probe.c
+    LINK "${coretext_tbd}" "${coregraphics_tbd}" "${appkit_tbd}" "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/coretext_probe")
+  add_dependencies(darwin_test darwin_fixture_coretext_probe)
   set(coreaudio_tbd "${fixture_dir}/CoreAudio.tbd")
   set(audiotoolbox_tbd "${fixture_dir}/AudioToolbox.tbd")
   foreach(framework coreaudio audiotoolbox)
@@ -345,6 +444,35 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     PASS_REGULAR_EXPRESSION "TMPDIR=[^\n]*/run_tmp/cache/player/\\.\nNSTemporaryDirectory=[^\n]*/run_tmp/cache/player/\\.\n"
     RESOURCE_LOCK nightcap_instance
     ENVIRONMENT "TMPDIR=/tmp;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/run_tmp;NIGHTCAP_CONFIG_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_tmp/config;NIGHTCAP_STATE_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_tmp/state;NIGHTCAP_CACHE_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_tmp/cache")
+  # Studio is known by its program's name.
+  set(studio_fixture "${CMAKE_CURRENT_BINARY_DIR}/run_studio_tmp/RobloxStudio")
+  add_test(NAME nightcap_studio_temporary_directory_is_its_own COMMAND sh -c
+    "mkdir -p '${CMAKE_CURRENT_BINARY_DIR}/run_studio_tmp' && cp '${fixture_dir}/hello' '${studio_fixture}' && exec '$<TARGET_FILE:nightcap>' --headless '${studio_fixture}'")
+  set_tests_properties(nightcap_studio_temporary_directory_is_its_own PROPERTIES
+    PASS_REGULAR_EXPRESSION "TMPDIR=[^\n]*/run_studio_tmp/cache/studio/\\.\nNSTemporaryDirectory=[^\n]*/run_studio_tmp/cache/studio/\\.\n"
+    ENVIRONMENT "TMPDIR=/tmp;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/run_studio_tmp;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/run_studio_tmp/data;NIGHTCAP_CONFIG_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_studio_tmp/config;NIGHTCAP_STATE_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_studio_tmp/state;NIGHTCAP_CACHE_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_studio_tmp/cache")
+  nightcap_macho_fixture(darwin_fixture_studio_restart OBJC
+    SOURCES darwin/fixtures/studio_restart.m
+    LINK "${foundation_tbd}" "${corefoundation_tbd}" "${libobjc_tbd}" "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/studio_restart")
+  set(restart_run "${CMAKE_CURRENT_BINARY_DIR}/run_studio_restart")
+  add_test(NAME nightcap_studio_copies_share_the_sign_in COMMAND sh -c
+    "rm -rf -- '${restart_run}' && mkdir -p '${restart_run}' && cp '${fixture_dir}/studio_restart' '${restart_run}/RobloxStudio' && exec '$<TARGET_FILE:nightcap>' --headless '${restart_run}/RobloxStudio'")
+  set_tests_properties(nightcap_studio_copies_share_the_sign_in PROPERTIES
+    PASS_REGULAR_EXPRESSION "first: sign-in=fake copy=missing later=missing\\..*second: sign-in=fake copy=1 later=1\\."
+    ENVIRONMENT "NIGHTCAP_KEYRING=0;HOME=${restart_run};XDG_CONFIG_HOME=${restart_run}/config;XDG_STATE_HOME=${restart_run}/state;XDG_DATA_HOME=${restart_run}/data;XDG_CACHE_HOME=${restart_run}/cache;NIGHTCAP_CONFIG_ROOT=${restart_run}/config/nightcap;NIGHTCAP_STATE_ROOT=${restart_run}/state/nightcap;NIGHTCAP_CACHE_ROOT=${restart_run}/cache/nightcap")
+  add_dependencies(darwin_test darwin_fixture_studio_restart)
+  nightcap_macho_fixture(darwin_fixture_studio_helper_path
+    SOURCES darwin/fixtures/studio_helper_path.c
+    LINK "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/studio_helper_path")
+  set(helper_run "${CMAKE_CURRENT_BINARY_DIR}/run_studio_helper")
+  add_test(NAME nightcap_studio_names_a_helper_linux_can_run COMMAND sh -c
+    "rm -rf -- '${helper_run}' && mkdir -p '${helper_run}' && cp '${fixture_dir}/studio_helper_path' '${helper_run}/RobloxStudio' && '$<TARGET_FILE:nightcap>' --headless '${helper_run}/RobloxStudio' && test -x '${helper_run}/data/nightcap/studio/StudioMCP' && cat '${helper_run}/data/nightcap/studio/StudioMCP'")
+  set_tests_properties(nightcap_studio_names_a_helper_linux_can_run PROPERTIES
+    PASS_REGULAR_EXPRESSION "helper=${helper_run}/data/nightcap/studio/StudioMCP found=1\nother=${helper_run}/content\n.*exec '$<TARGET_FILE:nightcap>' --studio-mcp"
+    ENVIRONMENT "NIGHTCAP_KEYRING=0;HOME=${helper_run};XDG_CONFIG_HOME=${helper_run}/config;XDG_STATE_HOME=${helper_run}/state;XDG_DATA_HOME=${helper_run}/data;XDG_CACHE_HOME=${helper_run}/cache;NIGHTCAP_CONFIG_ROOT=${helper_run}/config/nightcap;NIGHTCAP_STATE_ROOT=${helper_run}/state/nightcap;NIGHTCAP_CACHE_ROOT=${helper_run}/cache/nightcap")
+  add_dependencies(darwin_test darwin_fixture_studio_helper_path)
   add_library(locale_preload MODULE darwin/locale_preload.cc)
   add_test(NAME nightcap_starts_in_c_locale COMMAND nightcap "${fixture_dir}/hello")
   set_tests_properties(nightcap_starts_in_c_locale PROPERTIES
@@ -352,6 +480,16 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     RESOURCE_LOCK nightcap_instance
     ENVIRONMENT "LD_PRELOAD=$<TARGET_FILE:locale_preload>;LC_ALL=C.UTF-8;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/run_locale;NIGHTCAP_CONFIG_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_locale/config;NIGHTCAP_STATE_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_locale/state;NIGHTCAP_CACHE_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_locale/cache")
   add_dependencies(darwin_test darwin_fixture_hello nightcap)
+  nightcap_macho_fixture(darwin_fixture_trap
+    SOURCES darwin/fixtures/trap.c
+    LINK "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/trap")
+  add_test(NAME nightcap_reports_a_trap COMMAND nightcap --headless "${fixture_dir}/trap")
+  set_tests_properties(nightcap_reports_a_trap PROPERTIES
+    PASS_REGULAR_EXPRESSION "nightcap: signal 5,.*rip 0x[0-9a-f]+  .*failed_check.*frame 0x[0-9a-f]+  .*main"
+    RESOURCE_LOCK nightcap_instance
+    ENVIRONMENT "XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/run_trap/config;XDG_STATE_HOME=${CMAKE_CURRENT_BINARY_DIR}/run_trap/state;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/run_trap/data;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/run_trap/cache;NIGHTCAP_CONFIG_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_trap/config/nightcap;NIGHTCAP_STATE_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_trap/state/nightcap")
+  add_dependencies(darwin_test darwin_fixture_trap)
   nightcap_macho_fixture(darwin_fixture_exit_handler
     SOURCES darwin/fixtures/exit_handler.c
     LINK "${libsystem_tbd}"
@@ -475,7 +613,8 @@ add_executable(session_test
   session/game_status_test.cc
   session/join_log_test.cc
   session/server_history_test.cc
-  session/server_status_test.cc)
+  session/server_status_test.cc
+  session/studio_recent_test.cc)
 target_link_libraries(session_test PRIVATE
   Nightcap::GameSession
   nlohmann_json::nlohmann_json
@@ -565,6 +704,7 @@ gtest_discover_tests(custom_font_test)
 add_executable(desktop_test
   desktop/app_menu_test.cc
   desktop/link_handler_test.cc
+  desktop/studio_entry_test.cc
   desktop/appearance_test.cc
   desktop/browser_test.cc
   desktop/dialog_test.cc
@@ -663,7 +803,7 @@ target_link_libraries(webview_test PRIVATE
 if(TARGET Nightcap::WebViewHost)
   add_executable(webview_fake_helper webview/fake_helper.cc)
   target_link_libraries(webview_fake_helper PRIVATE Nightcap::WebViewCore Nightcap::CompileOptions)
-  target_sources(webview_test PRIVATE webview/host_test.cc)
+  target_sources(webview_test PRIVATE webview/host_test.cc webview/panel_test.cc)
   target_link_libraries(webview_test PRIVATE Nightcap::WebViewHost)
   target_compile_definitions(webview_test PRIVATE NIGHTCAP_WEBVIEW_FAKE_HELPER="$<TARGET_FILE:webview_fake_helper>")
   add_dependencies(webview_test webview_fake_helper)
@@ -731,6 +871,7 @@ if(TARGET Nightcap::WindowSupport)
     window/present_gate_test.cc
     window/steam_overlay_test.cc
     window/stock_cursors_test.cc
+    window/theme_cursor_test.cc
     window/window_flags_test.cc)
   target_link_libraries(window_test PRIVATE
     Nightcap::WindowSupport
@@ -743,7 +884,7 @@ endif()
 
 if(TARGET Nightcap::Graphics)
   find_package(Threads REQUIRED)
-  add_executable(graphics_test graphics/overlay_plan_test.cc graphics/present_mode_policy_test.cc
+  add_executable(graphics_test graphics/damage_test.cc graphics/overlay_plan_test.cc graphics/present_mode_policy_test.cc
     graphics/surface_commits_test.cc)
   target_link_libraries(graphics_test PRIVATE
     Nightcap::Graphics
@@ -959,6 +1100,7 @@ if(TARGET Nightcap::Update)
     update/store_test.cc
     update/roblox_test.cc
     update/flow_test.cc
+    update/studio_test.cc
     update/cli_test.cc
     update/nightcap_install_test.cc
     update/nightcap_release_test.cc

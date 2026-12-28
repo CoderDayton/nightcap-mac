@@ -35,6 +35,11 @@ struct WindowOptions {
     bool resizable = false, borderless = false;
     Surface surface = Surface::kOpenGl;
     bool scratch = false;
+    // The first window open is the game's, with its title, saved place and pointer grab, unless this is false.
+    bool may_be_game = true;
+    // For a popup, the window it is attached to; x and y count from that window's top-left.
+    std::uint32_t parent = 0;
+    Popup popup = Popup::kNone;
 };
 
 namespace host {
@@ -48,7 +53,8 @@ std::uint32_t OpenWindow(const WindowOptions& options);
 void CloseWindow(std::uint32_t window);
 SDL_Window* SdlWindowOf(std::uint32_t window);
 std::uint32_t GameWindowId();
-void RevealWindow(std::uint32_t window, bool visible);
+// The game window waits for its first Roblox frame unless shown `without_frame`.
+void RevealWindow(std::uint32_t window, bool visible, bool without_frame = false);
 bool MakeFullscreen(std::uint32_t window, bool fullscreen);
 
 bool DispatchEvents();

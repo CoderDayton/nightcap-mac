@@ -1,11 +1,14 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <SDL3/SDL_video.h>
 #include <gtest/gtest.h>
 
 #include <cstdlib>
+#include <string_view>
 
 #include "nightcap/darwin/appkit.h"
+#include "nightcap/darwin/coregraphics.h"
 #include "nightcap/darwin/forcefeedback.h"
 #include "nightcap/darwin/foundation.h"
 #include "nightcap/darwin/libsystem.h"
@@ -21,6 +24,7 @@
 #include <vector>
 
 #include "catalog.h"
+#include "darwin/appkit/ak.h"
 #include "graphics/metal.h"
 #include "nightcap/darwin/texture_overrides.h"
 #include "nightcap/graphics/texture_override.h"
@@ -84,6 +88,11 @@ TEST_F(DarwinMetal, NoDeviceUnlessAskedFor) {
     Load(false);
     EXPECT_EQ(call("_probe_has_device"), 0);
     EXPECT_EQ(call("_probe_all_devices"), 0);
+}
+
+TEST_F(DarwinMetal, AMetalLayerStartsOpaque) {
+    Load(false);
+    EXPECT_EQ(call("_probe_new_layer_is_opaque"), 1);
 }
 
 TEST_F(DarwinMetal, DescriptorsWorkWithoutADevice) {
@@ -158,6 +167,96 @@ TEST_F(DarwinMetal, TargetsMadeBeforeTheFirstFrameFollowTheRenderScale) {
     EXPECT_EQ(texture->descriptor().height, 180U);
 }
 #endif
+
+TEST_F(DarwinMetal, AStudioLayerDrawsInTheWindowItsViewMovedTo) {
+    LoadWithGpu();
+    if (IsSkipped()) return;
+    use_host_displays(true);
+    ASSERT_EQ(call("_probe_layer_setup"), 1);
+    const auto frames = probe<int (*)(int)>(linker_, "_probe_layer_frames");
+    const auto move = probe<void (*)()>(linker_, "_probe_layer_change_window");
+    ASSERT_TRUE(frames != nullptr && move != nullptr);
+    EXPECT_EQ(frames(3), 3);
+    move();
+    EXPECT_EQ(frames(3), 3);
+    use_host_displays(false);
+}
+
+TEST_F(DarwinMetal, SplitLayersStackAsTheirViewsAndLeaveWithThem) {
+    LoadWithGpu();
+    if (IsSkipped()) return;
+    ASSERT_EQ(call("_probe_layer_setup"), 1);
+    // Before anything is drawn: a skip with frames still queued exits while they are being presented.
+    if (std::string_view(SDL_GetCurrentVideoDriver()) != "wayland") GTEST_SKIP() << "needs a Wayland window";
+    ASSERT_EQ(call("_probe_panel_setup"), 1);
+    const auto layer = [&](const char* name) { return static_cast<fnd::Id>(probe<void* (*)()>(linker_, name)()); };
+    const fnd::Id content = layer("_probe_content_layer");
+    const fnd::Id panel = layer("_probe_panel_layer");
+    const auto hide = probe<void (*)(int)>(linker_, "_probe_panel_hide");
+    const auto remove = probe<void (*)()>(linker_, "_probe_panel_remove");
+    ASSERT_TRUE(hide != nullptr && remove != nullptr);
+    using Layers = std::vector<fnd::Id>;
+
+    EXPECT_EQ(mtl::layers_over_window(), (Layers{content, panel})) << "a subview's layer is over its parent's";
+    hide(1);
+    EXPECT_EQ(mtl::layers_over_window(), (Layers{content})) << "a hidden view that draws no more";
+    hide(0);
+    EXPECT_EQ(mtl::layers_over_window(), (Layers{content, panel}));
+    remove();
+    EXPECT_EQ(mtl::layers_over_window(), (Layers{content}));
+}
+
+class GreenPage final : public ak::Overlay {
+public:
+    void placed(std::optional<ak::Size>, double) override {}
+    void paint(std::uint32_t* pixels, int width, int, int x, int y, graphics::Box box) override {
+        for (int row = y + box.y0; row < y + box.y1; ++row)
+            std::fill_n(pixels + row * width + x + box.x0, box.x1 - box.x0, 0xff00ff00u);
+    }
+    void pointer_left() override {}
+    void keys_left() override {}
+    void keyboard_layout_changed() override {}
+};
+
+// Studio's Creator Store: a web page over a panel the GPU draws.
+TEST_F(DarwinMetal, APageShowsOverTheLayersItsViewIsOver) {
+    LoadWithGpu();
+    if (IsSkipped()) return;
+    ASSERT_EQ(call("_probe_layer_setup"), 1);
+    // Before anything is drawn: a skip with frames still queued exits while they are being presented.
+    if (std::string_view(SDL_GetCurrentVideoDriver()) != "wayland") GTEST_SKIP() << "needs a Wayland window";
+    ASSERT_EQ(call("_probe_panel_setup"), 1);
+    const auto layer = [&](const char* name) { return static_cast<fnd::Id>(probe<void* (*)()>(linker_, name)()); };
+    const fnd::Id content = layer("_probe_content_layer");
+    const fnd::Id panel = layer("_probe_panel_layer");
+    const auto hide = probe<void (*)(int)>(linker_, "_probe_panel_hide");
+    ASSERT_NE(hide, nullptr);
+    using Shown = std::vector<fnd::Id>;
+
+    fnd::Id page = fnd::msg<fnd::Id, ak::Rect>(fnd::msg(fnd::as_id(objc::class_named("NSView")), "alloc"),
+                                               "initWithFrame:", ak::rect_of(40, 40, 200, 200));
+    fnd::msg<void>(ak::S(ak::S(panel).layer_host).superview, "addSubview:", page);
+    const auto shown = [&] {
+        Shown over = mtl::layers_over_window();
+        std::erase_if(over, [&](fnd::Id id) { return id != content && id != panel && id != page; });
+        return over;
+    };
+    GreenPage green;
+    ak::set_overlay(page, &green);
+    hide(0);
+    hide(0);
+    EXPECT_EQ(shown(), (Shown{content, panel, page}));
+    fnd::msg<void, signed char>(page, "setHidden:", 1);
+    hide(0);
+    EXPECT_EQ(shown(), (Shown{content, panel}));
+    fnd::msg<void, signed char>(page, "setHidden:", 0);
+    hide(0);
+    EXPECT_EQ(shown(), (Shown{content, panel, page}));
+    ak::set_overlay(page, nullptr);
+    EXPECT_EQ(shown(), (Shown{content, panel}));
+    fnd::msg<void>(page, "removeFromSuperview");
+    objc::release(page);
+}
 
 TEST_F(DarwinMetal, TimedPresentsWaitForTheirTimeAndReportWhenTheyWereShown) {
     LoadWithGpu();

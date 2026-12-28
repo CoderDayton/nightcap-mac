@@ -45,7 +45,7 @@ configure_file(cmake/NightcapPackageGenerator.cmake.in "${_extra}/generator.cmak
 set(CPACK_PROJECT_CONFIG_FILE "${_extra}/generator.cmake")
 
 set(CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION
-  "${_share}/applications" "${_share}/metainfo" "${_share}/licenses" "${_share}/icons" "${_share}/icons/hicolor"
+  "${_share}/applications" "${_share}/metainfo" "${_share}/mime" "${_share}/mime/packages" "${_share}/licenses" "${_share}/icons" "${_share}/icons/hicolor"
   "${_share}/icons/hicolor/scalable" "${_share}/icons/hicolor/scalable/apps")
 file(GLOB _icon_sizes RELATIVE "${PROJECT_SOURCE_DIR}/packaging/icons/hicolor"
   "${PROJECT_SOURCE_DIR}/packaging/icons/hicolor/*")

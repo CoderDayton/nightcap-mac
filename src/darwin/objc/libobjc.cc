@@ -126,6 +126,9 @@ void objc_set_property_atomic_copy(Id self, Sel, Id value, std::ptrdiff_t offset
 void objc_set_property_nonatomic_copy(Id self, Sel, Id value, std::ptrdiff_t offset) {
     set_property(self, offset, value, false, true);
 }
+void objc_set_property_nonatomic(Id self, Sel, Id value, std::ptrdiff_t offset) {
+    set_property(self, offset, value, false, false);
+}
 
 // @synchronized.
 
@@ -203,6 +206,12 @@ struct EhType {
 };
 
 void catch_noop() {}
+// The vtable's type_info: a class with no bases, made a libc++ __class_type_info once libc++ loads. libc++abi
+// dynamic_casts a thrown type to test it against a C++ class handler, and a null type_info faults there.
+struct {
+    const void* vtable;
+    const char* name;
+} g_ehtype_class{nullptr, "N9nightcap11objc_ehtypeE"};
 bool catch_can_catch(const EhType* catch_type, const void* thrown_type, void** adjusted);
 void* g_ehtype_vtable[16] = {
     nullptr,
@@ -265,6 +274,7 @@ Sel sel_register_name(const char* name) { return sel_register(name); }
 const char* sel_get_name(Sel sel) { return sel; }
 Class object_get_class(Id object) { return object == nullptr ? nullptr : class_of(object); }
 const char* class_get_name(Class cls) { return cls == nullptr ? "nil" : class_name_of(cls); }
+signed char class_is_meta_class(Class cls) { return cls != nullptr && class_is_meta(cls) ? 1 : 0; }
 Class class_get_superclass(Class cls) { return cls == nullptr ? nullptr : cls->superclass; }
 // objc4 refuses a nil class or ivar in these.
 Id class_create_instance(Class cls, std::size_t extra) {
@@ -283,6 +293,18 @@ bool class_add_ivar_export(Class cls, const char* name, std::size_t size, std::u
 Imp class_get_method_implementation(Class cls, Sel sel) {
     return cls != nullptr && sel != nullptr ? lookup_imp(cls, sel) : nullptr;
 }
+const MethodEntry* class_get_instance_method(Class cls, Sel sel) {
+    return cls != nullptr && sel != nullptr ? class_find_method(cls, sel) : nullptr;
+}
+Imp class_replace_method_export(Class cls, Sel sel, Imp imp, const char* types) {
+    return cls != nullptr && sel != nullptr ? class_replace_method(cls, sel, imp, types) : nullptr;
+}
+Imp method_get_implementation(const MethodEntry* method) { return method != nullptr ? method->imp : nullptr; }
+const char* method_get_type_encoding(const MethodEntry* method) { return method != nullptr ? method->types : nullptr; }
+Imp method_set_implementation(const MethodEntry* method, Imp imp) {
+    return method != nullptr && imp != nullptr ? method_set_imp(method, imp) : nullptr;
+}
+const char* object_get_class_name(Id object) { return object == nullptr ? "nil" : class_name_of(class_of(object)); }
 Ivar* class_get_instance_variable(Class cls, const char* name) {
     return cls != nullptr && name != nullptr ? class_find_ivar(cls, name) : nullptr;
 }
@@ -329,6 +351,7 @@ loader::HostLibrary make_libobjc() {
     define(library, "_objc_setProperty_atomic", &objc_set_property_atomic);
     define(library, "_objc_setProperty_atomic_copy", &objc_set_property_atomic_copy);
     define(library, "_objc_setProperty_nonatomic_copy", &objc_set_property_nonatomic_copy);
+    define(library, "_objc_setProperty_nonatomic", &objc_set_property_nonatomic);
     define(library, "_objc_sync_enter", &objc_sync_enter);
     define(library, "_objc_sync_exit", &objc_sync_exit);
     define(library, "_objc_enumerationMutation", &objc_enumeration_mutation);
@@ -350,6 +373,7 @@ loader::HostLibrary make_libobjc() {
     define(library, "_sel_getName", &sel_get_name);
     define(library, "_object_getClass", &object_get_class);
     define(library, "_class_getName", &class_get_name);
+    define(library, "_class_isMetaClass", &class_is_meta_class);
     define(library, "_class_getSuperclass", &class_get_superclass);
     define(library, "_class_createInstance", &class_create_instance);
     define(library, "_objc_allocateClassPair", &objc_allocate_class_pair);
@@ -358,6 +382,12 @@ loader::HostLibrary make_libobjc() {
     define(library, "_class_addIvar", &class_add_ivar_export);
     define(library, "_class_getMethodImplementation", &class_get_method_implementation);
     define(library, "_class_getInstanceVariable", &class_get_instance_variable);
+    define(library, "_class_getInstanceMethod", &class_get_instance_method);
+    define(library, "_class_replaceMethod", &class_replace_method_export);
+    define(library, "_method_getImplementation", &method_get_implementation);
+    define(library, "_method_getTypeEncoding", &method_get_type_encoding);
+    define(library, "_method_setImplementation", &method_set_implementation);
+    define(library, "_object_getClassName", &object_get_class_name);
     define(library, "_ivar_getOffset", &ivar_get_offset);
     return library;
 }
@@ -381,6 +411,11 @@ void map_images(loader::Linker& linker, std::span<const loader::ImageInfo> image
         }
         if (const auto address = cxx("___gxx_personality_v0")) {
             g_cxx.personality = reinterpret_cast<int (*)(int, int, std::uint64_t, void*, void*)>(*address);
+        }
+        if (const auto address = cxx("__ZTVN10__cxxabiv117__class_type_infoE");
+            address && g_ehtype_vtable[1] == nullptr) {
+            g_ehtype_class.vtable = reinterpret_cast<void* const*>(*address) + 2;
+            g_ehtype_vtable[1] = &g_ehtype_class;
         }
         const auto section = [&](std::uintptr_t header, const char* name) {
             for (const char* segment : {"__DATA", "__DATA_CONST", "__DATA_DIRTY"}) {

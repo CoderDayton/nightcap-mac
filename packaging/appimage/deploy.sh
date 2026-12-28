@@ -150,6 +150,11 @@ env "${settings[@]}" "${packager}" \
   /usr/lib/nightcap /usr/share/nightcap
 restore_install_names
 check_appdir
+# quick-sharun takes one entry and icon, and refuses a second .desktop at the top. Studio's icon sits beside
+# the Player's for the AppImage's menu entry; its entry goes under share/ for Nix, its file type for both.
+install -m 0644 -- "/usr/share/icons/hicolor/scalable/apps/${app_id}-studio.svg" "${appdir}/"
+install -Dm 0644 -- "/usr/share/applications/${app_id}-studio.desktop" -t "${appdir}/share/applications"
+install -Dm 0644 -- "/usr/share/mime/packages/${app_id}-studio.xml" -t "${appdir}/share/mime/packages"
 
 env "${settings[@]}" \
   APPIMAGETOOL="${appimagetool}" \

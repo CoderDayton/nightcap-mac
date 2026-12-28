@@ -17,6 +17,9 @@ struct HeadlessBackend::Impl {
     struct Win {
         int x = 0, y = 0, w = 0, h = 0;
         bool visible = false;
+        bool maximized = false;
+        WindowSpec spec;
+        Looks looks{};
     };
     std::mutex lock;
     std::map<int, Win> windows;
@@ -31,7 +34,7 @@ HeadlessBackend::~HeadlessBackend() = default;
 int HeadlessBackend::create_window(const WindowSpec& spec) {
     const std::lock_guard guard(impl_->lock);
     const int id = impl_->next++;
-    impl_->windows[id] = {spec.x, spec.y, spec.width, spec.height, false};
+    impl_->windows[id] = {.x = spec.x, .y = spec.y, .w = spec.width, .h = spec.height, .spec = spec};
     return id;
 }
 void HeadlessBackend::destroy_window(int window) {
@@ -41,8 +44,43 @@ void HeadlessBackend::destroy_window(int window) {
 void HeadlessBackend::set_title(int, const std::string&) {}
 void HeadlessBackend::set_frame(int window, int x, int y, int width, int height) {
     const std::lock_guard guard(impl_->lock);
-    if (auto it = impl_->windows.find(window); it != impl_->windows.end())
-        it->second = {x, y, width, height, it->second.visible};
+    if (auto it = impl_->windows.find(window); it != impl_->windows.end()) {
+        it->second.x = x, it->second.y = y, it->second.w = width, it->second.h = height;
+    }
+}
+void HeadlessBackend::set_maximized(int window, bool on) {
+    const std::lock_guard guard(impl_->lock);
+    if (auto it = impl_->windows.find(window); it != impl_->windows.end()) it->second.maximized = on;
+}
+bool HeadlessBackend::maximized(int window) {
+    const std::lock_guard guard(impl_->lock);
+    const auto it = impl_->windows.find(window);
+    return it != impl_->windows.end() && it->second.maximized;
+}
+void HeadlessBackend::set_title_bar(int window, std::optional<std::uint32_t> rgb) {
+    const std::lock_guard guard(impl_->lock);
+    if (auto it = impl_->windows.find(window); it != impl_->windows.end()) it->second.looks.title_bar = rgb;
+}
+void HeadlessBackend::set_shadow(int window, bool on) {
+    const std::lock_guard guard(impl_->lock);
+    if (auto it = impl_->windows.find(window); it != impl_->windows.end()) it->second.looks.shadow = on;
+}
+void HeadlessBackend::set_opacity(int window, double opacity) {
+    const std::lock_guard guard(impl_->lock);
+    if (auto it = impl_->windows.find(window); it != impl_->windows.end()) it->second.looks.opacity = opacity;
+}
+void HeadlessBackend::set_size_limits(int window, const SizeLimits& limits) {
+    const std::lock_guard guard(impl_->lock);
+    if (auto it = impl_->windows.find(window); it != impl_->windows.end()) it->second.looks.limits = limits;
+}
+void HeadlessBackend::set_owner(int window, int owner) {
+    const std::lock_guard guard(impl_->lock);
+    if (auto it = impl_->windows.find(window); it != impl_->windows.end()) it->second.looks.owner = owner;
+}
+HeadlessBackend::Looks HeadlessBackend::looks(int window) const {
+    const std::lock_guard guard(impl_->lock);
+    const auto it = impl_->windows.find(window);
+    return it != impl_->windows.end() ? it->second.looks : Looks{};
 }
 void HeadlessBackend::get_frame(int window, int& x, int& y, int& width, int& height) {
     const std::lock_guard guard(impl_->lock);
@@ -61,8 +99,7 @@ void HeadlessBackend::raise(int) {}
 void HeadlessBackend::minimize(int) {}
 void HeadlessBackend::restore(int) {}
 void HeadlessBackend::set_fullscreen(int, bool) {}
-std::vector<Display> HeadlessBackend::displays() { return {Display{0, 0, 1920, 1080, 1, 60, "Headless"}}; }
-void HeadlessBackend::mouse_position(double& x, double& y) { x = y = 0; }
+void HeadlessBackend::mouse_position(double& x, double& y) { x = mouse_x_, y = mouse_y_; }
 
 void HeadlessBackend::poll(int timeout_ms, std::vector<RawEvent>& out) {
     {
@@ -94,6 +131,16 @@ void HeadlessBackend::stop_text_input(int window) {
 HeadlessBackend::TextInputState HeadlessBackend::text_input() const {
     const std::lock_guard guard(impl_->lock);
     return impl_->text;
+}
+std::optional<WindowSpec> HeadlessBackend::opened(int window) const {
+    const std::lock_guard guard(impl_->lock);
+    const auto it = impl_->windows.find(window);
+    return it != impl_->windows.end() ? std::optional(it->second.spec) : std::nullopt;
+}
+bool HeadlessBackend::shown(int window) const {
+    const std::lock_guard guard(impl_->lock);
+    const auto it = impl_->windows.find(window);
+    return it != impl_->windows.end() && it->second.visible;
 }
 void HeadlessBackend::inject(RawEvent event) {
     const std::lock_guard guard(impl_->lock);

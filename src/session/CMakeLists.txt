@@ -16,7 +16,9 @@ add_library(nightcap_session STATIC
   server_history.cc
   server_ping.cc
   server_status.cc
-  session_stats.cc)
+  session_stats.cc
+  studio_experiences.cc
+  studio_recent.cc)
 add_library(Nightcap::GameSession ALIAS nightcap_session)
 target_include_directories(nightcap_session PUBLIC "${PROJECT_SOURCE_DIR}/include")
 target_link_libraries(nightcap_session

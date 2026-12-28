@@ -1,11 +1,19 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <fcntl.h>
 #include <gtest/gtest.h>
+#include <linux/if_tun.h>
+#include <net/if.h>
 #include <netinet/in.h>
+#include <sched.h>
 #include <signal.h>
+#include <sys/ioctl.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <sys/xattr.h>
 #include <unistd.h>
 
 #include <cerrno>
@@ -13,13 +21,17 @@
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <optional>
 #include <string>
 
+#include "darwin/generated/abi.h"
 #include "darwin/libsystem/errno.h"
 #include "nightcap/darwin/libsystem.h"
 #ifdef NIGHTCAP_DARWIN_FIXTURE_DIR
 #include "probe_image.h"
 #endif
+#include "support/scratch.h"
 
 namespace nightcap::darwin {
 namespace {
@@ -70,6 +82,74 @@ TEST(DarwinString, ZeroLengthCallsTakeNullPointers) {
     EXPECT_EQ(host_function<CheckedCopy>(lib, "___memmove_chk")(buffer, nullptr, 0, sizeof buffer), buffer);
     EXPECT_EQ(host_function<void*(void*, int, std::size_t, std::size_t)>(lib, "___memset_chk")(nullptr, 0, 0, 0),
               nullptr);
+}
+
+// Linux answers EINVAL here as it does on a filesystem without the flags; callers fall back on ENOTSUP only.
+TEST(DarwinRename, AFlagTheFilesystemLacksIsNotSupported) {
+    const test_support::ScratchDir scratch;
+    const std::filesystem::path outer = scratch.path() / "outer";
+    std::filesystem::create_directory(outer);
+    const loader::HostLibrary lib = make_libsystem();
+    const auto rename = host_function<int(int, const char*, int, const char*, std::uint32_t)>(lib, "_renameatx_np");
+    EXPECT_EQ(rename(-2, outer.c_str(), -2, (outer / "inner").c_str(), 4), -1);
+    EXPECT_EQ(*host_function<int*()>(lib, "___error")(), 45);
+}
+
+TEST(DarwinClone, AReadOnlyFileKeepsItsAttributesAndMode) {
+    const test_support::ScratchDir scratch;
+    const std::string source = scratch.path() / "source", copy = scratch.path() / "copy";
+    const int fd = open(source.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    ASSERT_GE(fd, 0);
+    const bool tagged = fsetxattr(fd, "user.tag", "a", 1, 0) == 0;
+    ASSERT_EQ(fchmod(fd, 0444), 0);
+    close(fd);
+    if (!tagged) GTEST_SKIP() << "no user attributes here";
+    const loader::HostLibrary lib = make_libsystem();
+    const auto clone = host_function<int(const char*, const char*, std::uint32_t)>(lib, "_clonefile");
+    ASSERT_EQ(clone(source.c_str(), copy.c_str(), 0), 0);
+    char tag = 0;
+    EXPECT_EQ(getxattr(copy.c_str(), "user.tag", &tag, 1), 1);
+    EXPECT_EQ(tag, 'a');
+    struct stat info{};
+    ASSERT_EQ(stat(copy.c_str(), &info), 0);
+    EXPECT_EQ(info.st_mode & 07777, 0444u);
+}
+
+// Studio counts itself offline unless an interface that is up has a link entry. Linux gives a tunnel's link no
+// address, as with WireGuard. The child makes one in its own network namespace.
+TEST(DarwinInterfaces, ATunnelHasALinkEntry) {
+    constexpr int kNoTunnel = 77;
+    const loader::HostLibrary lib = make_libsystem();
+    const auto list = host_function<int(abi::ifaddrs**)>(lib, "_getifaddrs");
+    const pid_t child = fork();
+    ASSERT_GE(child, 0);
+    if (child == 0) {
+        if (unshare(CLONE_NEWUSER | CLONE_NEWNET) != 0) _exit(kNoTunnel);
+        ifreq request{};
+        std::strcpy(request.ifr_name, "tunnel0");
+        request.ifr_flags = IFF_TUN | IFF_NO_PI;
+        const int tunnel = open("/dev/net/tun", O_RDWR | O_CLOEXEC);
+        if (tunnel < 0 || ioctl(tunnel, TUNSETIFF, &request) != 0) _exit(kNoTunnel);
+        const int control = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+        request.ifr_flags = IFF_UP;
+        if (ioctl(control, SIOCSIFFLAGS, &request) != 0) _exit(kNoTunnel);
+        abi::ifaddrs* entries = nullptr;
+        if (list(&entries) != 0) _exit(1);
+        for (const auto* entry = entries; entry != nullptr; entry = static_cast<abi::ifaddrs*>(entry->ifa_next)) {
+            const auto& link = *static_cast<const abi::sockaddr_dl*>(entry->ifa_addr);
+            if (std::strcmp(entry->ifa_name, "tunnel0") != 0 || link.sdl_family != abi::DARWIN_AF_LINK) continue;
+            const bool right = (entry->ifa_flags & 1) != 0 && link.sdl_index == if_nametoindex("tunnel0") &&
+                               link.sdl_type == abi::DARWIN_IFT_OTHER && link.sdl_alen == 0 && link.sdl_nlen == 7 &&
+                               std::memcmp(link.sdl_data, "tunnel0", 7) == 0;
+            _exit(right ? 0 : 2);
+        }
+        _exit(3);
+    }
+    int status = 0;
+    ASSERT_EQ(waitpid(child, &status, 0), child);
+    ASSERT_TRUE(WIFEXITED(status));
+    if (WEXITSTATUS(status) == kNoTunnel) GTEST_SKIP() << "no tunnel can be made here";
+    EXPECT_EQ(WEXITSTATUS(status), 0) << "1: no list, 2: wrong link entry, 3: no link entry";
 }
 
 #ifdef NIGHTCAP_DARWIN_FIXTURE_DIR

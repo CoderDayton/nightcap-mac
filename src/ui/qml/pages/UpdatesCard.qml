@@ -9,6 +9,7 @@ SettingsCard {
     id: card
 
     readonly property UpdatesController updates: card.backend.updates
+    readonly property UpdatesController studio: card.backend.studio.updates
     readonly property NightcapUpdatesController nightcap: card.backend.nightcapUpdates
 
     // Nightcap's own switch, shown below its version so each half reads version, then updates.
@@ -24,6 +25,7 @@ SettingsCard {
 
     Component.onCompleted: {
         card.updates.load()
+        card.studio.load()
         card.nightcap.load()
     }
 
@@ -61,6 +63,37 @@ SettingsCard {
             tone: "bad"
             dismissible: true
             onDismissed: card.updates.dismiss()
+        },
+        SettingRow {
+            objectName: "studioVersion"
+            visible: card.studio.installedName !== ""
+            label: qsTr("Studio version")
+
+            Words {
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignRight
+                text: card.studio.installed
+            }
+            PushButton {
+                text: card.studio.checking ? qsTr("Checking…") : qsTr("Check now")
+                tip: qsTr("Asks Roblox for its newest Studio build for Mac")
+                enabled: card.studio.canCheck
+                onClicked: card.studio.check()
+            }
+        },
+        MessageLine {
+            visible: card.studio.message !== ""
+            text: card.studio.message
+            tone: "good"
+            dismissible: true
+            onDismissed: card.studio.dismiss()
+        },
+        MessageLine {
+            visible: card.studio.error !== ""
+            text: card.studio.error
+            tone: "bad"
+            dismissible: true
+            onDismissed: card.studio.dismiss()
         }
     ]
 

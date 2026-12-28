@@ -12,6 +12,8 @@ add_library(nightcap_darwin STATIC
   libsystem/core_pinning.cc
   libsystem/ctype.cc
   libsystem/dispatch.cc
+  libsystem/atomic.cc
+  libsystem/common_crypto.cc
   libsystem/dl.cc
   libsystem/dyld.cc
   libsystem/errno.cc
@@ -31,6 +33,7 @@ add_library(nightcap_darwin STATIC
   libsystem/memory_report.cc
   libsystem/misc.cc
   libsystem/net.cc
+  libsystem/sockaddr.h
   libsystem/open_flags.h
   libsystem/resource.cc
   libsystem/signal.cc
@@ -41,10 +44,12 @@ add_library(nightcap_darwin STATIC
   libsystem/string.cc
   libsystem/sync.cc
   libsystem/sysctl.cc
+  libsystem/sysv_ipc.cc
   libsystem/system.cc
   libsystem/thread.cc
   libsystem/unix_extras.cc
   libsystem/usr_libs.cc
+  libsystem/libxml2.cc
   mach/ipc.cc
   mach/ipc_exception.cc
   mach/ipc_msg.cc
@@ -72,11 +77,22 @@ add_library(nightcap_darwin STATIC
   objc/objc_object.cc
   objc/objc_runtime.h
   foundation/corefoundation.cc
+  foundation/cf_attributed_string.cc
+  foundation/cf_plist.cc
+  foundation/cf_socket.cc
+  foundation/cf_volumes.cc
   foundation/coreservices.cc
+  foundation/diskarbitration.cc
   foundation/foundation.cc
   foundation/fsevents.cc
   foundation/security.cc
+  foundation/security_system.cc
+  foundation/security_tls.cc
+  foundation/security_x509.cc
+  foundation/security_x509.h
   foundation/systemconfiguration.cc
+  foundation/cfnetwork.cc
+  foundation/gss.cc
   foundation/network.cc
   foundation/uti.h
   foundation/fnd_uttype.cc
@@ -107,16 +123,36 @@ add_library(nightcap_darwin STATIC
   foundation/fnd_missing.cc
   appkit/appkit.cc
   appkit/carbon.cc
+  appkit/keyboard.cc
   appkit/keyboard.h
   appkit/ak_app.cc
   appkit/ak_core.cc
   appkit/ak_gl.cc
   appkit/ak_headless.cc
+  appkit/ak_menu.cc
+  appkit/ak_drag.cc
   appkit/ak_misc.cc
+  appkit/ak_pasteboard.cc
+  appkit/standard_icons.cc
+  appkit/standard_icons.h
+  appkit/ak_print.cc
+  appkit/ak_qt.cc
+  appkit/ak_qt.h
   appkit/ak_nib.cc
   appkit/ak_window.cc
   graphics/coregraphics.cc
-  graphics/coretext.cc
+  graphics/cg.h
+  graphics/cg_geometry.cc
+  graphics/cg_color.cc
+  graphics/image_io.cc
+  graphics/cg_image.cc
+  graphics/cg_context.cc
+  coretext/coretext.cc
+  coretext/ct_line.cc
+  coretext/font_library.cc
+  coretext/font_library.h
+  coretext/graphics_font.cc
+  coretext/text.h
   graphics/corevideo.cc
   graphics/metal.cc
   graphics/metal.h
@@ -133,6 +169,8 @@ add_library(nightcap_darwin STATIC
   input/forcefeedback.cc
   input/gamecontroller.h
   input/iokit.cc
+  webkit/panel.cc
+  webkit/panel.h
   webkit/webkit.cc
   webkit/webkit.h)
 add_library(Nightcap::Darwin ALIAS nightcap_darwin)
@@ -192,6 +230,37 @@ if(TARGET CURL::libcurl)
 endif()
 
 target_link_libraries(nightcap_darwin PRIVATE Nightcap::Auth)
+# /usr/lib/libz.1.dylib passes through to it; Roblox Studio's Qt needs it.
+find_package(ZLIB REQUIRED)
+target_link_libraries(nightcap_darwin PRIVATE ZLIB::ZLIB)
+
+# CommonCrypto's CCCrypt; Security's TLS, certificates and trust.
+find_package(OpenSSL REQUIRED COMPONENTS Crypto SSL)
+target_link_libraries(nightcap_darwin PRIVATE OpenSSL::SSL OpenSSL::Crypto)
+
+# CoreText lists and measures the installed fonts through these; without them it has none.
+find_package(Fontconfig QUIET)
+find_package(Freetype QUIET)
+if(TARGET Fontconfig::Fontconfig AND TARGET Freetype::Freetype)
+  target_link_libraries(nightcap_darwin PRIVATE Fontconfig::Fontconfig Freetype::Freetype)
+  target_compile_definitions(nightcap_darwin PRIVATE NIGHTCAP_HAVE_FONTS=1)
+else()
+  message(STATUS "Nightcap: CoreText needs fontconfig and FreeType; it reports no fonts without them")
+endif()
+
+# CoreGraphics bitmap contexts draw through cairo; without it they keep state and draw nothing.
+find_package(PkgConfig QUIET)
+if(PkgConfig_FOUND)
+  pkg_check_modules(CAIRO QUIET IMPORTED_TARGET cairo)
+endif()
+if(TARGET PkgConfig::CAIRO)
+  target_link_libraries(nightcap_darwin PRIVATE PkgConfig::CAIRO)
+  target_compile_definitions(nightcap_darwin PRIVATE NIGHTCAP_HAVE_CAIRO=1)
+  set(NIGHTCAP_DARWIN_HAS_CAIRO ON CACHE INTERNAL "")
+else()
+  set(NIGHTCAP_DARWIN_HAS_CAIRO OFF CACHE INTERNAL "")
+  message(STATUS "Nightcap: CoreGraphics draws through cairo; its bitmap contexts stay blank without it")
+endif()
 
 # AudioConverter's AAC and VideoToolbox's H.264/HEVC are libavcodec's; without it they fail to open.
 set(NIGHTCAP_FFMPEG AUTO CACHE STRING "libavcodec for AAC, H.264 and HEVC: AUTO uses it when found, ON requires it, OFF skips it")
@@ -226,13 +295,15 @@ endif()
 # context. Without -fexceptions their locals are not destroyed on the way out.
 set(_unwind_through
   objc/libobjc.cc objc/objc_call.cc objc/objc_class.cc objc/objc_forward.cc objc/objc_object.cc
-  appkit/appkit.cc appkit/carbon.cc appkit/ak_app.cc appkit/ak_core.cc appkit/ak_gl.cc appkit/ak_misc.cc appkit/ak_nib.cc
-  graphics/opengl.cc graphics/coregraphics.cc graphics/coretext.cc graphics/corevideo.cc graphics/metal.cc graphics/quartzcore.cc
+  appkit/appkit.cc appkit/carbon.cc appkit/ak_app.cc appkit/ak_core.cc appkit/ak_drag.cc appkit/ak_gl.cc appkit/ak_misc.cc appkit/ak_nib.cc appkit/ak_menu.cc appkit/ak_pasteboard.cc appkit/ak_print.cc appkit/ak_qt.cc
+  graphics/opengl.cc graphics/coregraphics.cc graphics/cg_geometry.cc graphics/cg_context.cc graphics/cg_color.cc coretext/coretext.cc coretext/ct_line.cc coretext/graphics_font.cc graphics/corevideo.cc graphics/metal.cc graphics/quartzcore.cc
   media/coreaudio.cc media/audiounit.cc media/audioconverter.cc media/coremedia.cc media/videotoolbox.cc
-  input/iokit.cc input/forcefeedback.cc webkit/webkit.cc
-  foundation/security.cc foundation/systemconfiguration.cc foundation/network.cc foundation/coreservices.cc foundation/fsevents.cc foundation/fnd_uttype.cc
+  input/iokit.cc input/forcefeedback.cc webkit/panel.cc webkit/webkit.cc
+  foundation/security.cc foundation/security_system.cc foundation/security_tls.cc foundation/security_x509.cc
+  foundation/systemconfiguration.cc foundation/cfnetwork.cc foundation/network.cc foundation/coreservices.cc foundation/fsevents.cc foundation/fnd_uttype.cc
   foundation/fnd_missing.cc foundation/foundation.cc foundation/corefoundation.cc foundation/fnd_bundle.cc foundation/fnd_url.cc foundation/fnd_net.cc foundation/fnd_files.cc foundation/fnd_tasks.cc foundation/fnd_misc.cc foundation/fnd_date_formatter.cc foundation/fnd_kvo.cc foundation/fnd_gamecontroller.cc foundation/fnd_coreml.cc foundation/fnd_capture.cc foundation/fnd_runloop.cc
   foundation/fnd_array.cc foundation/fnd_core.cc foundation/fnd_data.cc
+  foundation/cf_attributed_string.cc foundation/cf_plist.cc foundation/cf_socket.cc foundation/cf_volumes.cc
   foundation/fnd_dictionary.cc foundation/fnd_extra.cc foundation/fnd_string.cc
   foundation/fnd_string_methods.cc foundation/fnd_system.cc foundation/fnd_value.cc)
 set_source_files_properties(${_unwind_through} PROPERTIES COMPILE_OPTIONS "-fno-exceptions;-fasynchronous-unwind-tables")

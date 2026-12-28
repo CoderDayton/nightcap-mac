@@ -10,7 +10,8 @@ What Nightcap stores and what it connects to.
   network, so its crash reports stay in `~/Library/Logs/Roblox/crashes/`.
 - **Roblox updates** are checked with Roblox each time the launcher opens,
   when a game started from it closes, and when the game starts without it.
-  Nothing is checked while you play.
+  Nothing is checked while you play. An installed Roblox Studio is checked when
+  the launcher opens and when Studio closes.
   `updates.automatic: false` keeps the check but waits for you to press
   Download.
 - **Nightcap's own updates** are looked up on GitHub's public releases
@@ -45,8 +46,19 @@ What Nightcap stores and what it connects to.
   no game, so pressing Join on one sends the link's code to Roblox's share-link
   API (`apis.roblox.com`) with your Roblox sign-in, as roblox.com does in a
   browser, then looks up the game on Roblox's public website without it. Both go
-  through your configured proxy. The sign-in is read for that request only. The
-  launcher sends it to these two Roblox services and no other host.
+  through your configured proxy. The sign-in is read for that request only. For
+  this, the launcher sends it to these two Roblox services and no other host.
+- **Studio's Home and Experiences pages** read your experiences and your groups'
+  from Roblox's develop API (`develop.roblox.com`) with Studio's own sign-in,
+  including the published places Studio opened last. Without the sign-in, they
+  look up pictures on Roblox's public website and image CDN, and the player,
+  visit, favorite and vote counts of public experiences. All of it goes through
+  your configured proxy, when either page is shown and when you return to it.
+  Pictures are kept in `~/.cache/nightcap/thumbnails/studio` and fetched again
+  after 7 days. Roblox's last lists and numbers are kept beside them, so the
+  pages have something to show at launch; they are removed once Studio is signed
+  out. Recent places and place files are read from Studio's preferences on this
+  machine.
 - **Server location** in the overlay is off by default. When on, it downloads
   Nightcap's list of measured Roblox servers from GitHub once a day and a
   community list once a week, and finds the server in them, so no address is

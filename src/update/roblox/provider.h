@@ -32,8 +32,40 @@ struct RobloxEnvironment {
     EnvironmentReader environment;
 };
 
-Result<ReleaseInfo> ParseDiscoveryResponse(std::string_view body);
-ReleaseInfo ReleaseFor(const std::string& version_name, const std::string& client_version);
+Result<ReleaseInfo> ParseDiscoveryResponse(std::string_view body, const ClientKind& kind = kPlayerClient);
+ReleaseInfo ReleaseFor(const std::string& version_name, const std::string& client_version,
+                       const ClientKind& kind = kPlayerClient);
+// Asks Roblox for the newest build of `kind`.
+Result<ReleaseInfo> DiscoverRelease(const ClientKind& kind);
+// Downloads a candidate's archive, reporting progress under `label`.
+Result<void> DownloadRelease(RunContext& context, const Candidate& candidate, const Path& destination,
+                             const std::string& label);
+
+// The size of a build's download.
+Result<std::uint64_t> MeasureRelease(const ReleaseInfo& release);
+
+struct Assessment {
+    RobloxState state = RobloxState::kMissing;
+    std::string installed;
+    std::string newest;
+    // Roblox was asked but didn't answer; `newest` is the last build seen.
+    bool stale = false;
+    // The newest build's download, while none is installed and Roblox answered.
+    std::optional<std::uint64_t> download_size;
+};
+struct AssessRequest {
+    // Empty when no runnable build is installed.
+    std::string installed;
+    // Asks Roblox for its newest build; otherwise the last one seen is used.
+    bool online = false;
+    // See AssessRoblox; empty for an app that no version is too old for.
+    std::optional<int> required_after;
+    const ClientKind* kind = &kPlayerClient;
+    const std::function<Result<ReleaseInfo>()>& discover;
+    const std::function<Result<std::uint64_t>(const ReleaseInfo& release)>& measure;
+};
+// Never downloads.
+Assessment AssessStore(const Store& store, const AssessRequest& request);
 
 class RobloxProduct final : public Product {
 public:
@@ -65,16 +97,6 @@ public:
     Result<void> LoadCatalogNow();
     const Catalog& catalog() const { return catalog_; }
     Result<ReleaseInfo> CheckLatest();
-    struct Assessment {
-        RobloxState state = RobloxState::kMissing;
-        std::string installed;
-        std::string newest;
-        // Roblox was asked but didn't answer; `newest` is the last build seen.
-        bool stale = false;
-        // The newest build's download, while none is installed and Roblox answered.
-        std::optional<std::uint64_t> download_size;
-    };
-    // Never downloads. `online` asks Roblox for its newest build; otherwise the last one seen is used.
     Result<Assessment> Assess(const Store& store, bool online);
     Result<PayloadSummary> VerifyCurrent(const Store& store);
     Result<nlohmann::json> Status(const Store& store);

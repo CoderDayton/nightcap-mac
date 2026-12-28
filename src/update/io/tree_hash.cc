@@ -38,8 +38,16 @@ TreeDigest TreeHashBuilder::Finish() {
     return digest;
 }
 
-Result<TreeDigest> HashTree(const Path& directory, unsigned threads) {
+std::string SymlinkDigest(std::string_view target) {
+    Sha256 hash;
+    hash.Update(target);
+    // The prefix keeps a link from hashing like a file, whose digest is bare hex.
+    return "symlink:" + hash.FinishHex();
+}
+
+Result<TreeDigest> HashTree(const Path& directory, unsigned threads, bool allow_symlinks) {
     std::vector<std::pair<std::string, Path>> files;
+    std::vector<FileDigest> links;
     std::error_code error;
     std::filesystem::recursive_directory_iterator it(directory, std::filesystem::directory_options::none, error);
     if (error) return fail("cannot read " + directory.string() + ": " + error.message());
@@ -48,6 +56,13 @@ Result<TreeDigest> HashTree(const Path& directory, unsigned threads) {
         const std::filesystem::file_status status = it->symlink_status(error);
         if (error) return fail("cannot stat " + it->path().string() + ": " + error.message());
         if (std::filesystem::is_directory(status)) continue;
+        if (allow_symlinks && std::filesystem::is_symlink(status)) {
+            const Path target = std::filesystem::read_symlink(it->path(), error);
+            if (error) return fail("cannot read the link " + it->path().string() + ": " + error.message());
+            links.push_back(
+                {it->path().lexically_relative(directory).generic_string(), SymlinkDigest(target.generic_string())});
+            continue;
+        }
         if (!std::filesystem::is_regular_file(status)) {
             return fail("unsupported entry (symbolic link or special file) in the payload: " + it->path().string());
         }
@@ -83,6 +98,7 @@ Result<TreeDigest> HashTree(const Path& directory, unsigned threads) {
 
     TreeHashBuilder builder;
     for (std::size_t i = 0; i < files.size(); ++i) builder.Add(std::move(files[i].first), std::move(digests[i]));
+    for (FileDigest& link : links) builder.Add(std::move(link.path), std::move(link.sha256));
     return builder.Finish();
 }
 

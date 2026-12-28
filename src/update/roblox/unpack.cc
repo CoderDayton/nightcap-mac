@@ -23,7 +23,42 @@
 namespace nightcap::update {
 namespace {
 
-constexpr std::string_view kAppPrefix = "RobloxPlayer.app/";
+constexpr std::size_t kMaximumLinkBytes = 1024;
+
+struct Link {
+    std::string relative;
+    std::string target;
+};
+
+// A Mac framework's links: relative, never upward, and held inside a .framework folder, so they cannot leave it.
+Result<void> CheckFrameworkLink(const std::string& relative, const std::string& target) {
+    const std::string where = "the archive link " + relative + " -> " + target;
+    if (target.size() > kMaximumLinkBytes || !IsSafeArchivePath(target)) {
+        return fail(where + " is not a safe relative path");
+    }
+    for (const Path& part : Path(relative).parent_path()) {
+        if (part.extension() == ".framework") return {};
+    }
+    return fail(where + " is not inside a framework");
+}
+
+Result<void> MakeLink(const Path& app, const Link& link) {
+    const Path destination = app / link.relative;
+    const Path parent = destination.parent_path();
+    NIGHTCAP_TRY_VOID(MakeDirectories(parent, 0755));
+    std::error_code error;
+    const Path resolved = std::filesystem::canonical(parent, error);
+    std::error_code app_error;
+    const Path expected =
+        (std::filesystem::canonical(app, app_error) / Path(link.relative).parent_path()).lexically_normal();
+    if (error || app_error || resolved != expected) {
+        return fail("the archive link " + link.relative + " sits under another link");
+    }
+    if (symlink(link.target.c_str(), destination.c_str()) != 0) {
+        return fail("cannot create the link " + destination.string() + ": " + StrError(errno));
+    }
+    return {};
+}
 
 class Mapping {
 public:
@@ -72,15 +107,34 @@ Result<std::string> ReadMachOUuid(const Path& executable) {
 }
 
 Result<void> ExtractAll(const UnpackRequest& request, TreeHashBuilder* builder) {
-    const Path app = request.target_dir / "RobloxPlayer.app";
+    const ClientKind& kind = *request.kind;
+    const Path app = request.target_dir / kind.app;
+    const std::size_t prefix = kind.app.size() + 1;
     NIGHTCAP_TRY_VOID(MakeDirectories(app, 0755));
     std::size_t index = 0;
-    return ForEachZipEntry(
+    std::vector<Link> links;
+    auto walked = ForEachZipEntry(
         request.archive, kMaximumArchiveEntries, [](const ZipEntry& entry) { return !entry.directory; },
         [&](const ZipEntry& entry, ZipStream* stream) -> Result<void> {
-            const std::string relative = entry.name.substr(std::min(entry.name.size(), kAppPrefix.size()));
+            const std::string relative = entry.name.substr(std::min(entry.name.size(), prefix));
             if (entry.directory) {
                 return MakeDirectories(app / relative, 0755);
+            }
+            if (entry.symlink) {
+                if (entry.uncompressed_size > kMaximumLinkBytes)
+                    return fail("the archive link " + entry.name + " is too long");
+                std::string target;
+                std::array<char, kMaximumLinkBytes + 1> buffer{};
+                while (true) {
+                    NIGHTCAP_TRY(count, stream->Read(buffer.data(), buffer.size()));
+                    if (count == 0) break;
+                    if (target.size() + count > kMaximumLinkBytes)
+                        return fail("the archive link " + entry.name + " is too long");
+                    target.append(buffer.data(), count);
+                }
+                NIGHTCAP_TRY_VOID(CheckFrameworkLink(relative, target));
+                links.push_back({relative, std::move(target)});
+                return {};
             }
             if (FaultAt("extract.file:" + std::to_string(index++)))
                 return fail("injected failure extracting " + entry.name);
@@ -105,16 +159,25 @@ Result<void> ExtractAll(const UnpackRequest& request, TreeHashBuilder* builder) 
             if (fsync(fd) != 0) return fail("cannot sync " + destination.string() + ": " + StrError(errno));
             builder->Add(relative, hash.FinishHex());
             return {};
-        });
+        },
+        kind.framework_links);
+    if (!walked) return walked;
+    // Every real file is written before any link exists, so nothing is ever written through one.
+    for (Link& link : links) {
+        NIGHTCAP_TRY_VOID(MakeLink(app, link));
+        builder->Add(std::move(link.relative), SymlinkDigest(link.target));
+    }
+    return {};
 }
 
 Result<void> Seal(const Path& root) {
     std::vector<Path> directories;
     std::error_code error;
     for (std::filesystem::recursive_directory_iterator it(root, error), end; !error && it != end; it.increment(error)) {
-        if (it->is_directory(error)) {
+        const std::filesystem::file_type type = it->symlink_status(error).type();
+        if (type == std::filesystem::file_type::directory) {
             directories.push_back(it->path());
-        } else if (it->is_regular_file(error) &&
+        } else if (type == std::filesystem::file_type::regular &&
                    chmod(it->path().c_str(), runtime::IsMachOProgram(it->path()) ? 0555 : 0444) != 0) {
             return fail("cannot set the mode of " + it->path().string() + ": " + StrError(errno));
         }
@@ -154,11 +217,13 @@ Result<std::string> PlistString(std::string_view plist, std::string_view key) {
 }
 
 Result<PayloadMetadata> UnpackClientArchive(const UnpackRequest& request) {
-    NIGHTCAP_TRY(entries, ListZipEntries(request.archive, kMaximumArchiveEntries));
+    const ClientKind& kind = *request.kind;
+    const std::string prefix = std::string(kind.app) + "/";
+    NIGHTCAP_TRY(entries, ListZipEntries(request.archive, kMaximumArchiveEntries, kind.framework_links));
     std::uint64_t total = 0;
     for (const ZipEntry& entry : entries) {
-        if (entry.name.rfind(kAppPrefix, 0) != 0 && entry.name + "/" != kAppPrefix) {
-            return fail("the archive entry " + entry.name + " is outside RobloxPlayer.app");
+        if (entry.name.rfind(prefix, 0) != 0 && entry.name + "/" != prefix) {
+            return fail("the archive entry " + entry.name + " is outside " + std::string(kind.app));
         }
         total += entry.uncompressed_size;
         if (total > kMaximumUnpackedBytes) return fail("the archive unpacks to more than 2 GiB");
@@ -167,29 +232,32 @@ Result<PayloadMetadata> UnpackClientArchive(const UnpackRequest& request) {
 
     TreeHashBuilder builder;
     NIGHTCAP_TRY_VOID(ExtractAll(request, &builder));
-    const Path app = request.target_dir / "RobloxPlayer.app";
+    const Path app = request.target_dir / kind.app;
+    const std::string downloaded = "downloaded " + std::string(kind.display);
 
-    NIGHTCAP_TRY_IN(plist, ReadFileBounded(app / "Contents" / "Info.plist", kPayloadMetadataLimit),
-                    std::string("downloaded Roblox"));
-    if (plist.find("<plist") == std::string::npos) return fail("downloaded Roblox: Info.plist is not an XML plist");
+    NIGHTCAP_TRY_IN(plist, ReadFileBounded(app / "Contents" / "Info.plist", kPayloadMetadataLimit), downloaded);
+    if (plist.find("<plist") == std::string::npos) return fail(downloaded + ": Info.plist is not an XML plist");
     NIGHTCAP_TRY(bundle_executable, PlistString(plist, "CFBundleExecutable"));
     NIGHTCAP_TRY(bundle_version, PlistString(plist, "CFBundleShortVersionString"));
-    if (bundle_executable != "RobloxPlayer") return fail("downloaded Roblox does not run RobloxPlayer");
+    if (bundle_executable != kind.executable) {
+        return fail(downloaded + " does not run " + std::string(kind.executable));
+    }
     if (bundle_version != request.expected_version_name) {
-        return fail("downloaded Roblox is not version " + request.expected_version_name);
+        return fail(downloaded + " is not version " + request.expected_version_name);
     }
 
-    const Path executable = app / kExecutableInApp;
+    const std::string executable_in_app = kind.ExecutableInApp();
+    const Path executable = app / executable_in_app;
     NIGHTCAP_TRY(uuid, ReadMachOUuid(executable));
     if (request.expected_uuid && uuid != *request.expected_uuid) {
-        return fail("downloaded Roblox build is not the catalog's build");
+        return fail(downloaded + " build is not the catalog's build");
     }
 
     TreeDigest digest = builder.Finish();
-    const std::string* executable_hash = digest.FindFile(kExecutableInApp);
-    if (executable_hash == nullptr) return fail("the archive has no " + std::string(kExecutableInApp));
+    const std::string* executable_hash = digest.FindFile(executable_in_app);
+    if (executable_hash == nullptr) return fail("the archive has no " + executable_in_app);
     if (request.expected_executable_sha256 && *executable_hash != *request.expected_executable_sha256) {
-        return fail("downloaded Roblox build is not the catalog's build: its executable hash differs");
+        return fail(downloaded + " build is not the catalog's build: its executable hash differs");
     }
 
     PayloadMetadata metadata;
@@ -202,6 +270,7 @@ Result<PayloadMetadata> UnpackClientArchive(const UnpackRequest& request) {
     metadata.source = request.source;
     metadata.imported_at = UtcTimestamp(NowEpoch());
     metadata.compatibility_status = request.listed ? "exact-supported" : "verified-candidate";
+    metadata.client = std::string(kind.channel);
     const std::string bytes = DumpJson(metadata.ToJson());
     metadata.file_sha256 = Sha256Hex(bytes);
     AtomicWriteOptions options;

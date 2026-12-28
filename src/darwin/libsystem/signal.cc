@@ -311,6 +311,18 @@ abi::siginfo info_to_darwin(int sig, const siginfo_t& info) {
     return out;
 }
 
+// P_ALL, P_PID and P_PGID are 0, 1 and 2 on both.
+int darwin_waitid(idtype_t type, id_t id, abi::siginfo* out, int options) {
+    siginfo_t info{};
+    errno = 0;
+    if (::waitid(type, id, &info, generated::wait_to_host(options)) != 0) {
+        store_host_errno();
+        return -1;
+    }
+    if (out != nullptr) *out = info.si_pid != 0 ? info_to_darwin(abi::DARWIN_SIGCHLD, info) : abi::siginfo{};
+    return 0;
+}
+
 using ThreadState = abi::darwin_x86_thread_state64;
 
 struct Register {
@@ -740,8 +752,50 @@ void chain_host_handler(int host_signal) {
     }
 }
 
+namespace {
+
+int darwin_sigemptyset(std::uint32_t* set) {
+    *set = 0;
+    return 0;
+}
+
+int darwin_sigaddset(std::uint32_t* set, int signal) {
+    if (signal < 1 || signal >= abi::DARWIN_NSIG) return darwin_error(abi::DARWIN_EINVAL);
+    *set |= 1U << (signal - 1);
+    return 0;
+}
+
+struct DarwinStack {
+    void* base;
+    std::size_t size;
+    std::int32_t flags;
+};
+
+// SS_ONSTACK is 1 on both; SS_DISABLE is 4 on Darwin and 2 here.
+int darwin_sigaltstack(const DarwinStack* next, DarwinStack* previous) {
+    constexpr std::int32_t kDisable = 4;
+    stack_t wanted{}, before{};
+    if (next != nullptr) {
+        wanted.ss_sp = next->base, wanted.ss_size = next->size;
+        wanted.ss_flags = (next->flags & kDisable) != 0 ? SS_DISABLE : 0;
+    }
+    const int result = host_call([&] { return ::sigaltstack(next != nullptr ? &wanted : nullptr, &before); });
+    if (result == 0 && previous != nullptr) {
+        const std::int32_t flags =
+            (before.ss_flags & SS_ONSTACK) | ((before.ss_flags & SS_DISABLE) != 0 ? kDisable : 0);
+        *previous = {before.ss_sp, before.ss_size, flags};
+    }
+    return result;
+}
+
+}  // namespace
+
 void register_signal(loader::HostLibrary& library) {
+    define(library, "_sigemptyset", &darwin_sigemptyset);
+    define(library, "_sigaddset", &darwin_sigaddset);
+    define(library, "_sigaltstack", &darwin_sigaltstack);
     define(library, "_sigaction", &darwin_sigaction);
+    define(library, "_waitid", &darwin_waitid);
     define(library, "_signal", &darwin_signal);
     define(library, "_sigprocmask", &darwin_sigprocmask);
     define(library, "_pthread_sigmask", &darwin_pthread_sigmask);

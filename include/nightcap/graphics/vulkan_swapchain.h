@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "nightcap/base/result.h"
+#include "nightcap/graphics/surface_commits.h"
 #include "nightcap/graphics/vulkan_device.h"
 
 struct SDL_Window;
@@ -27,7 +28,8 @@ VkSurfaceFormatKHR PickSurfaceFormat(std::span<const VkSurfaceFormatKHR> formats
 
 VkExtent2D PickExtent(const VkSurfaceCapabilitiesKHR& capabilities, VkExtent2D window_pixels);
 
-VkCompositeAlphaFlagBitsKHR PickCompositeAlpha(VkCompositeAlphaFlagsKHR supported);
+// Unless `opaque`, what is behind shows through premultiplied pixels, where the surface can do that.
+VkCompositeAlphaFlagBitsKHR PickCompositeAlpha(VkCompositeAlphaFlagsKHR supported, bool opaque = true);
 
 // Notices a present that does not return. A blocked vkQueuePresentKHR cannot
 // be cancelled, so this only reports it; another thread polls TakeStall.
@@ -68,7 +70,19 @@ public:
         std::uint64_t generation = 0;
     };
 
-    static Result<std::unique_ptr<VulkanSwapchain>> Create(const VulkanDevice& device, SDL_Window* window);
+    // A surface inside the window to present on in place of the window's own, at its own pixel size: a wl_surface, or an
+    // X11 window.
+    struct SurfaceTarget {
+        void* display = nullptr;
+        void* wayland_surface = nullptr;
+        unsigned long x11_window = 0;
+        std::uint32_t width = 0;
+        std::uint32_t height = 0;
+        SurfacePixels* presented = nullptr;  // Kept up to date with each present.
+    };
+
+    static Result<std::unique_ptr<VulkanSwapchain>> Create(const VulkanDevice& device, SDL_Window* window,
+                                                           const SurfaceTarget* target = nullptr, bool opaque = true);
     ~VulkanSwapchain();
 
     VulkanSwapchain(const VulkanSwapchain&) = delete;
@@ -112,12 +126,15 @@ private:
     Result<bool> Rebuild();
     void DestroyImages();
     Result<void> OpenSurface();
+    Result<void> OpenTarget();
     // After VK_ERROR_SURFACE_LOST_KHR: drops the swapchain and the surface and
     // opens a new surface on the same window.
     Result<void> ReplaceSurface();
 
     const VulkanDevice& device_;
     SDL_Window* window_;
+    std::optional<SurfaceTarget> target_;
+    bool opaque_ = true;
     VkSurfaceKHR surface_ = VK_NULL_HANDLE;
     VkSwapchainKHR swapchain_ = VK_NULL_HANDLE;
     VkSurfaceFormatKHR format_{};

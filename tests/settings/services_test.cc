@@ -56,6 +56,35 @@ TEST_F(ServicesTest, LinkedStorageDoesNotKeepTheDownloadsFromBeingCleared) {
     EXPECT_TRUE(fs::exists(scratch_.path() / "elsewhere" / "a"));
 }
 
+TEST_F(ServicesTest, TheCacheStaysWhileStudioRuns) {
+    CachePaths paths = cache();
+    paths.studio_lock = scratch_.path() / "studio" / "instance.lock";
+    paths.studio_temporary = scratch_.path() / "studio/Roblox";
+    const fs::path asset = paths.roblox_data / "rbx-storage" / "a";
+    const fs::path studio_asset = paths.studio_temporary / "rbx-storage" / "0a" / "asset";
+    WriteFile(asset, "x");
+    WriteFile(studio_asset, "xx");
+    WriteFile(paths.studio_temporary / "rbx-storage.db", "xxx");
+    EXPECT_EQ(CacheBytes(paths), 6U);
+    fs::create_directories(paths.studio_lock.parent_path());
+    {
+        Result<instance::InstanceLock> studio = instance::InstanceLock::acquire(paths.studio_lock);
+        ASSERT_TRUE(studio.has_value());
+        const Result<CacheClear> busy = ClearCache(paths, std::nullopt);
+        ASSERT_TRUE(busy.has_value());
+        EXPECT_EQ(busy->status, CacheClearStatus::kInUse);
+        EXPECT_TRUE(fs::exists(asset));
+        EXPECT_TRUE(fs::exists(studio_asset));
+    }
+    const Result<CacheClear> cleared = ClearCache(paths, std::nullopt);
+    ASSERT_TRUE(cleared.has_value());
+    EXPECT_EQ(cleared->status, CacheClearStatus::kCleared);
+    EXPECT_EQ(cleared->bytes, 6U);
+    EXPECT_FALSE(fs::exists(asset));
+    EXPECT_FALSE(fs::exists(studio_asset));
+    EXPECT_FALSE(fs::exists(paths.studio_temporary / "rbx-storage.db"));
+}
+
 TEST_F(ServicesTest, WithoutAnInstanceDirNightcapIsNotRunningAndCannotRestart) {
     const RunningNightcap none(std::nullopt);
     EXPECT_FALSE(none.reachable());

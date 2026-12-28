@@ -36,6 +36,8 @@ std::string describe_update_failure(std::string_view details);
 // Installs or updates Roblox in this process. Only for a start with no launcher to open.
 Result<bool> run_startup_update(const runtime::Environment& environment, const runtime::Paths& paths);
 std::filesystem::path active_client_executable(const runtime::Paths& paths);
+// The installed Roblox Studio's executable; empty when Studio isn't installed.
+std::filesystem::path active_studio_executable(const runtime::Paths& paths);
 std::optional<std::filesystem::path> find_updater(const runtime::Environment& environment);
 
 enum class StartupRoblox { kPlay, kUpdate };

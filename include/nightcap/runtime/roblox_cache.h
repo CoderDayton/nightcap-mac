@@ -19,6 +19,10 @@ std::filesystem::path RobloxDataRoot(const Paths& paths);
 // The client's temporary directory. It keeps its downloaded assets there, in RobloxTemporaryRoot() / "Roblox", so it is
 // on disk rather than in /tmp, which is often memory and is lost on a reboot.
 std::filesystem::path RobloxTemporaryRoot(const Paths& paths);
+// Studio's, apart from the Player's.
+std::filesystem::path StudioTemporaryRoot(const Paths& paths);
+// The Mac home Studio keeps its Library and Documents in, so the Player's are never its own.
+std::filesystem::path StudioHome(const Paths& paths);
 std::filesystem::path RobloxDataLockPath(const Paths& paths);
 
 class RobloxDataLock {
@@ -40,7 +44,8 @@ std::uintmax_t RobloxCacheBytes(const std::filesystem::path& roblox_data_root);
 
 Result<std::uintmax_t> ClearRobloxCache(const RobloxDataLock& held, const std::filesystem::path& roblox_data_root);
 
-// Every start of the client leaves an empty ContentProvider_<pid> folder behind.
-void RemoveEmptyContentProviders(const RobloxDataLock& held, const std::filesystem::path& roblox_data_root);
+// Every start of the client leaves an empty ContentProvider_<pid> folder behind. Call it before the client starts, while
+// holding the lock of the only app that uses the folder.
+void RemoveEmptyContentProviders(const std::filesystem::path& roblox_data_root);
 
 }

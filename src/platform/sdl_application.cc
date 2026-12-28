@@ -12,10 +12,12 @@ namespace nightcap::platform {
 namespace {
 
 SDL_Surface* g_icon = nullptr;
+bool g_studio = false;
 
 Result<void> LoadIcon() {
     if (g_icon != nullptr) return {};
-    SDL_IOStream* stream = SDL_IOFromConstMem(kWindowIconPng, sizeof kWindowIconPng);
+    SDL_IOStream* stream = g_studio ? SDL_IOFromConstMem(kStudioIconPng, sizeof kStudioIconPng)
+                                    : SDL_IOFromConstMem(kWindowIconPng, sizeof kWindowIconPng);
     if (stream == nullptr) return SdlFailure("SDL_IOFromConstMem(window icon)");
     g_icon = SDL_LoadPNG_IO(stream, true);
     if (g_icon == nullptr) return SdlFailure("SDL_LoadPNG_IO(window icon)");
@@ -30,11 +32,14 @@ const char* PreferredVideoDrivers(const char* wayland_display, const char* chose
     return wayland && !user_chose ? "wayland,x11" : nullptr;
 }
 
+void UseStudioIdentity() { g_studio = true; }
+
 Result<void> StartSdlApplication() {
-    if (!SDL_SetAppMetadata(kApplicationName, NIGHTCAP_PROJECT_VERSION, kApplicationId)) {
+    if (!SDL_SetAppMetadata(g_studio ? kStudioName : kApplicationName, NIGHTCAP_PROJECT_VERSION,
+                            g_studio ? kStudioId : kApplicationId)) {
         return SdlFailure("SDL_SetAppMetadata");
     }
-    if (!SDL_SetAppMetadataProperty(SDL_PROP_APP_METADATA_TYPE_STRING, "game")) {
+    if (!SDL_SetAppMetadataProperty(SDL_PROP_APP_METADATA_TYPE_STRING, g_studio ? "application" : "game")) {
         return SdlFailure("SDL_SetAppMetadataProperty(type)");
     }
     SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition");

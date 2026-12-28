@@ -3,6 +3,7 @@
 
 #include "nightcap/darwin/systemconfiguration.h"
 
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <deque>
@@ -46,6 +47,8 @@ struct ReachabilityState {
     bool loopback = false;
     Callout callout = nullptr;
     void* info = nullptr;
+    // Bumped when delivery stops or the callout changes; a queued report from before is dropped.
+    std::atomic<std::uint64_t> generation{0};
 };
 
 ReachabilityState& reach(Id self) { return *fnd::state<ReachabilityState>(self); }
@@ -93,6 +96,11 @@ Id reachability_create(void*, const std::uint8_t* address) {
     return make_ref(g_reachability, state);
 }
 
+// Reachability of the remote end, as Apple judges a pair; the local address only picks the interface.
+Id reachability_create_pair(void* allocator, const std::uint8_t* local, const std::uint8_t* remote) {
+    return reachability_create(allocator, remote != nullptr ? remote : local);
+}
+
 std::uint32_t flags_of(const ReachabilityState& state) {
     if (state.loopback) return kReachable | kIsLocalAddress | kIsDirect;
     return primary_interface().empty() ? 0 : kReachable;
@@ -104,29 +112,58 @@ bool reachability_flags(Id ref, std::uint32_t* flags) {
     return true;
 }
 
+void stop_reports(Id ref) { reach(ref).generation.fetch_add(1, std::memory_order_acq_rel); }
+
 bool reachability_set_callback(Id ref, Callout callout, const Context* context) {
+    stop_reports(ref);
     reach(ref).callout = callout;
     reach(ref).info = context != nullptr ? context->info : nullptr;
     return true;
 }
 
+struct Report {
+    Id target;
+    std::uint64_t generation;
+};
+
+// The current flags once on `queue`, unless delivery stopped since.
+void report_on(const void* queue, Id ref) {
+    auto* report = new Report{objc::retain(ref), reach(ref).generation.load(std::memory_order_acquire)};
+    queue_async_f(queue, report, [](void* raw) {
+        const auto* queued = static_cast<Report*>(raw);
+        const ReachabilityState& state = reach(queued->target);
+        if (state.callout != nullptr && state.generation.load(std::memory_order_acquire) == queued->generation) {
+            state.callout(queued->target, flags_of(state), state.info);
+        }
+        objc::release(queued->target);
+        delete queued;
+    });
+}
+
 // Apple reports the current flags once on scheduling; later changes are not watched.
 bool reachability_schedule(Id ref, Id, Id) {
-    if (reach(ref).callout == nullptr) return true;
-    objc::retain(ref);
-    queue_async_f(main_queue_object(), ref, [](void* raw) {
-        Id target = static_cast<Id>(raw);
-        const ReachabilityState& state = reach(target);
-        if (state.callout != nullptr) state.callout(target, flags_of(state), state.info);
-        objc::release(target);
-    });
+    if (reach(ref).callout != nullptr) report_on(main_queue_object(), ref);
     return true;
 }
-bool reachability_unschedule(Id, Id, Id) { return true; }
+bool reachability_unschedule(Id ref, Id, Id) {
+    stop_reports(ref);
+    return true;
+}
+
+// Like scheduling: the current flags once on the queue; a null queue stops delivery.
+bool reachability_set_queue(Id ref, Id queue) {
+    if (queue == nullptr) {
+        stop_reports(ref);
+        return true;
+    }
+    if (reach(ref).callout != nullptr) report_on(queue, ref);
+    return true;
+}
 
 struct StoreState {};
 
 Id store_create(void*, Id, void*, const Context*) { return make_ref(g_store, new StoreState); }
+Id store_create_with_options(void*, Id, Id, void*, const Context*) { return make_ref(g_store, new StoreState); }
 
 // "Create": the caller owns the key and releases it, so it must not also sit in a pool.
 Id store_key(void*, Id domain, Id entity) {
@@ -170,11 +207,14 @@ loader::HostLibrary make_systemconfiguration() {
     });
     loader::HostLibrary library{std::string(kSystemConfigurationInstallName)};
     define(library, "_SCNetworkReachabilityCreateWithAddress", &reachability_create);
+    define(library, "_SCNetworkReachabilityCreateWithAddressPair", &reachability_create_pair);
+    define(library, "_SCNetworkReachabilitySetDispatchQueue", &reachability_set_queue);
     define(library, "_SCNetworkReachabilityGetFlags", &reachability_flags);
     define(library, "_SCNetworkReachabilitySetCallback", &reachability_set_callback);
     define(library, "_SCNetworkReachabilityScheduleWithRunLoop", &reachability_schedule);
     define(library, "_SCNetworkReachabilityUnscheduleFromRunLoop", &reachability_unschedule);
     define(library, "_SCDynamicStoreCreate", &store_create);
+    define(library, "_SCDynamicStoreCreateWithOptions", &store_create_with_options);
     define(library, "_SCDynamicStoreKeyCreateNetworkGlobalEntity", &store_key);
     define(library, "_SCDynamicStoreCopyValue", &store_copy_value);
     define(library, "_SCDynamicStoreCopyProxies", &store_copy_proxies);
@@ -186,13 +226,30 @@ loader::HostLibrary make_systemconfiguration() {
     static std::deque<Id> constants;
     for (const auto& [symbol, text] : std::initializer_list<std::pair<const char*, const char*>>{
              {"_kSCDynamicStoreDomainState", "State:"},
+             {"_kSCDynamicStoreUseSessionKeys", "UseSessionKeys"},
              {"_kSCDynamicStorePropNetPrimaryInterface", "PrimaryInterface"},
              {"_kSCEntNetIPv4", "IPv4"},
              {"_kSCEntNetInterface", "Interface"},
              {"_kSCNetworkInterfaceTypeEthernet", "Ethernet"},
              {"_kSCNetworkInterfaceTypeIEEE80211", "IEEE80211"},
              {"_kSCPrefNetworkServices", "NetworkServices"},
-             {"_kSCPropNetInterfaceDeviceName", "DeviceName"}}) {
+             {"_kSCPropNetInterfaceDeviceName", "DeviceName"},
+             {"_kSCPropNetProxiesExceptionsList", "ExceptionsList"},
+             {"_kSCPropNetProxiesExcludeSimpleHostnames", "ExcludeSimpleHostnames"},
+             {"_kSCPropNetProxiesFTPEnable", "FTPEnable"},
+             {"_kSCPropNetProxiesFTPPort", "FTPPort"},
+             {"_kSCPropNetProxiesFTPProxy", "FTPProxy"},
+             {"_kSCPropNetProxiesHTTPEnable", "HTTPEnable"},
+             {"_kSCPropNetProxiesHTTPPort", "HTTPPort"},
+             {"_kSCPropNetProxiesHTTPProxy", "HTTPProxy"},
+             {"_kSCPropNetProxiesHTTPSEnable", "HTTPSEnable"},
+             {"_kSCPropNetProxiesHTTPSPort", "HTTPSPort"},
+             {"_kSCPropNetProxiesHTTPSProxy", "HTTPSProxy"},
+             {"_kSCPropNetProxiesProxyAutoConfigEnable", "ProxyAutoConfigEnable"},
+             {"_kSCPropNetProxiesProxyAutoConfigURLString", "ProxyAutoConfigURLString"},
+             {"_kSCPropNetProxiesSOCKSEnable", "SOCKSEnable"},
+             {"_kSCPropNetProxiesSOCKSPort", "SOCKSPort"},
+             {"_kSCPropNetProxiesSOCKSProxy", "SOCKSProxy"}}) {
         constants.push_back(fnd::constant_string(text));
         define(library, symbol, &constants.back());
     }

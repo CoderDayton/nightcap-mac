@@ -4,6 +4,7 @@
 #include "ui/quick/harness.h"
 
 #include <QAccessible>
+#include <QFile>
 #include <QImage>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -54,10 +55,14 @@ Harness::Harness(QQmlEngine* engine) : QObject(engine) {
                       100);
         }
     });
-    backend_ = std::make_unique<Backend>(ScratchOptions(scratch_.path(), std::make_shared<FakeAudio>()));
+    SeedStudioFiles(scratch_.path(), 1);
+    BackendOptions options = ScratchOptions(scratch_.path(), std::make_shared<FakeAudio>());
+    options.cache.studio_lock = scratch_.path() / "studio.lock";
+    backend_ = std::make_unique<Backend>(std::move(options));
     backend_->desktop()->set_opener([](const QUrl&) { return true; });
     QQmlEngine::setObjectOwnership(backend_.get(), QQmlEngine::CppOwnership);
     backend_->servers()->load();
+    SeedExperiences(*backend_->experiences(), 2);
     connect(engine, &QQmlEngine::warnings, this, &Harness::Note);
 }
 
@@ -145,6 +150,61 @@ void Harness::offerRoblox(const QString& answer) {
     backend_->updates()->set_updater(updater);
     backend_->updates()->load();
     backend_->updates()->Assess(false);
+}
+
+void Harness::installStudio() {
+    const std::filesystem::path updater = scratch_.path() / "studio-updater";
+    const std::filesystem::path busy = scratch_.path() / "studio-installing";
+    test_support::WriteFile(busy, "");
+    test_support::WriteFile(updater, "#!/bin/sh\nwhile [ -e '" + busy.string() + "' ]; do sleep 0.05; done\n");
+    std::filesystem::permissions(updater, std::filesystem::perms::owner_all);
+    backend_->studio()->updates()->set_updater(updater);
+    backend_->studio()->updates()->download();
+}
+
+void Harness::finishStudio() { std::filesystem::remove(scratch_.path() / "studio-installing"); }
+
+void Harness::offerStudio(const QString& answer) {
+    test_support::WriteFile(scratch_.path() / "data" / "studio" / "current.json",
+                            R"({"version_name":"0.751.0.1","client_version":"version-bb"})");
+    const std::filesystem::path updater = scratch_.path() / "studio-updater";
+    test_support::WriteFile(updater, "#!/bin/sh\necho '" + answer.toStdString() + "'\n");
+    std::filesystem::permissions(updater, std::filesystem::perms::owner_all);
+    UpdatesController* updates = backend_->studio()->updates();
+    updates->set_updater(updater);
+    updates->load();
+    updates->Assess(false);
+}
+
+void Harness::openStudio() {
+    test_support::WriteFile(scratch_.path() / "data" / "studio" / "current.json",
+                            R"({"version_name":"0.751.0.1","client_version":"version-bb"})");
+    auto lock = instance::InstanceLock::acquire(scratch_.path() / "studio.lock");
+    if (lock && lock->owned()) studio_lock_.emplace(std::move(*lock));
+    backend_->studio()->updates()->load();
+    backend_->activate();
+}
+
+void Harness::closeStudio() { studio_lock_.reset(); }
+
+void Harness::removeStudio() {
+    std::filesystem::remove(scratch_.path() / "data" / "studio" / "current.json");
+    backend_->studio()->updates()->load();
+}
+
+void Harness::recordLaunches(bool on) {
+    const std::filesystem::path program = scratch_.path() / "bin" / "nightcap";
+    const std::filesystem::path record = scratch_.path() / "launched";
+    std::filesystem::remove(program);
+    std::filesystem::remove(record);
+    if (!on) return;
+    test_support::WriteFile(program, "#!/bin/sh\necho \"$*\" > '" + record.string() + "'\n");
+    std::filesystem::permissions(program, std::filesystem::perms::owner_all);
+}
+
+QString Harness::launched() const {
+    QFile record(QString::fromStdString((scratch_.path() / "launched").string()));
+    return record.open(QIODevice::ReadOnly) ? QString::fromUtf8(record.readAll()).trimmed() : QString();
 }
 
 void Setup::qmlEngineAvailable(QQmlEngine* engine) {

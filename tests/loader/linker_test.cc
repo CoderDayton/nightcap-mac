@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
 #include <latch>
 #include <thread>
 
@@ -92,6 +93,22 @@ TEST(Linker, RunsFixtureExecutable) {
     // stored fixture_add(4, 4) = 52; weak_ptr() = 2. Both fixture_weak calls
     // must reach the executable's copy, which wins weak coalescing.
     EXPECT_EQ(run_main(linker), 47 + 0 + 52 + 2);
+}
+
+TEST(Linker, ReplacementsTakeImportsButNotLookups) {
+    NIGHTCAP_REQUIRE_FIXTURES();
+    const AddFunction hundred = [](int, int) { return 100; };
+    LoadOptions options;
+    options.replacements["_fixture_add"] = reinterpret_cast<std::uintptr_t>(hundred);
+    Linker linker(options);
+    const Result<void> loaded = load_and_init(linker, kFixtureDir / "fixture");
+    ASSERT_TRUE(loaded) << loaded.error().message;
+    // main's own call, the initializer's, and weak_ptr().
+    EXPECT_EQ(run_main(linker), 100 + 0 + 100 + 2);
+
+    const std::optional<std::uintptr_t> add = linker.find_symbol("_fixture_add");
+    ASSERT_TRUE(add);
+    EXPECT_EQ(reinterpret_cast<AddFunction>(*add)(1, 1), 1 + 1 + 42 + 2);
 }
 
 TEST(Linker, LoadsDependencyThroughRpath) {
@@ -263,6 +280,143 @@ TEST(Linker, HostLibrarySatisfiesDependency) {
 
     // host_add(1, 2) = 103; initializer stored host_add(4, 4) = 108; weak_ptr() = 2.
     EXPECT_EQ(run_main(linker), 103 + 0 + 108 + 2);
+}
+
+const fs::path kPlugins = kFixtureDir / "plugins";
+
+TEST(LinkerRuntime, LoadsALibraryWhileTheProgramRuns) {
+    NIGHTCAP_REQUIRE_FIXTURES();
+    Linker linker;
+    const Result<void> started = load_and_init(linker, kFixtureDir / "fixture");
+    ASSERT_TRUE(started) << started.error().message;
+    ASSERT_EQ(linker.images().size(), 2u);
+
+    const Result<std::string> plugin = linker.load_library(kPlugins / "libplugin.dylib");
+    ASSERT_TRUE(plugin) << plugin.error().message;
+    EXPECT_TRUE(linker.has_library(*plugin));
+    // The plugin and the dependency only its own rpath finds; libfixture is reused.
+    const std::vector<ImageInfo> images = linker.images();
+    ASSERT_EQ(images.size(), 4u);
+    EXPECT_EQ(fs::path(images[2].path).filename(), "libplugin.dylib");
+    EXPECT_EQ(fs::path(images[3].path).filename(), "libplugin_dep.dylib");
+
+    // The initializer ran: fixture_add(1, 1) = 1 + 1 + 42 + 2, plus the dependency's 100.
+    const auto value = linker.find_symbol_in(*plugin, "_plugin_value");
+    ASSERT_TRUE(value);
+    EXPECT_EQ(reinterpret_cast<BumpFunction>(*value)(), 146);
+    // Weak definitions coalesce to the executable's copy, bound long before.
+    const auto weak = linker.find_symbol_in(*plugin, "_plugin_weak");
+    ASSERT_TRUE(weak);
+    EXPECT_EQ(reinterpret_cast<BumpFunction>(*weak)(), 2);
+    EXPECT_TRUE(linker.find_symbol("_plugin_dep_value"));
+
+    const Result<std::string> again = linker.load_library(kPlugins / "libplugin.dylib");
+    ASSERT_TRUE(again) << again.error().message;
+    EXPECT_EQ(*again, *plugin);
+    EXPECT_EQ(linker.images().size(), 4u);
+}
+
+TEST(LinkerRuntime, ThreadLocalsOfALaterImageArePerThread) {
+    NIGHTCAP_REQUIRE_FIXTURES();
+    Linker linker;
+    ASSERT_TRUE(load_and_init(linker, kFixtureDir / "fixture"));
+    // A thread that exists before the load still gets its own copy.
+    std::latch loaded(1);
+    int early = -1;
+    std::thread before([&] {
+        loaded.wait();
+        if (const auto at = linker.find_symbol("_plugin_tls_bump")) early = reinterpret_cast<BumpFunction>(*at)();
+    });
+    const Result<std::string> plugin = linker.load_library(kPlugins / "libplugin.dylib");
+    int first = -1, second = -1;
+    if (const auto at = plugin ? linker.find_symbol_in(*plugin, "_plugin_tls_bump") : std::nullopt) {
+        first = reinterpret_cast<BumpFunction>(*at)();
+        second = reinterpret_cast<BumpFunction>(*at)();
+    }
+    loaded.count_down();
+    before.join();
+    ASSERT_TRUE(plugin) << plugin.error().message;
+    EXPECT_EQ(first, 10);
+    EXPECT_EQ(second, 11);
+    EXPECT_EQ(early, 10);
+}
+
+TEST(LinkerRuntime, AFailedLoadLeavesNothingBehind) {
+    NIGHTCAP_REQUIRE_FIXTURES();
+    Linker linker;
+    ASSERT_TRUE(load_and_init(linker, kFixtureDir / "fixture"));
+
+    const Result<std::string> broken = linker.load_library(kPlugins / "libplugin_broken.dylib");
+    ASSERT_FALSE(broken);
+    EXPECT_NE(broken.error().message.find("libgone.dylib"), std::string::npos) << broken.error().message;
+    EXPECT_EQ(linker.images().size(), 2u);
+    EXPECT_FALSE(linker.find_symbol("_broken_value"));
+    EXPECT_FALSE(linker.has_library((kPlugins / "libplugin_broken.dylib").string()));
+
+    EXPECT_FALSE(linker.load_library(kPlugins / "missing.dylib"));
+    const Result<std::string> program = linker.load_library(lone_executable());
+    ASSERT_FALSE(program);
+    EXPECT_NE(program.error().message.find("not a dylib or bundle"), std::string::npos) << program.error().message;
+    EXPECT_EQ(linker.images().size(), 2u);
+    // The program's own path is the program, as dlopen gives it on a Mac.
+    EXPECT_TRUE(linker.load_library(kFixtureDir / "fixture"));
+
+    // The linker still loads after a failure.
+    const Result<std::string> plugin = linker.load_library(kPlugins / "libplugin.dylib");
+    ASSERT_TRUE(plugin) << plugin.error().message;
+}
+
+TEST(LinkerRuntime, StubsImportsMissingAfterStartup) {
+    NIGHTCAP_REQUIRE_FIXTURES();
+    Linker linker(stub_options());
+    ASSERT_TRUE(load_and_init(linker, kFixtureDir / "fixture"));
+    ASSERT_TRUE(linker.unbound_imports().empty());
+
+    const Result<std::string> plugin = linker.load_library(kPlugins / "libplugin_unbound.dylib");
+    ASSERT_TRUE(plugin) << plugin.error().message;
+    EXPECT_TRUE(has_unbound(linker, "_plugin_absent"));
+    EXPECT_TRUE(linker.find_symbol_in(*plugin, "_plugin_calls_absent"));
+}
+
+TEST(LinkerRuntime, LocalLibrariesStayOutOfProgramWideLookups) {
+    NIGHTCAP_REQUIRE_FIXTURES();
+    Linker linker;
+    ASSERT_TRUE(load_and_init(linker, kFixtureDir / "fixture"));
+
+    const Result<std::string> local = linker.load_library(kPlugins / "libplugin.dylib", false);
+    ASSERT_TRUE(local) << local.error().message;
+    EXPECT_FALSE(linker.find_symbol("_plugin_value"));
+    EXPECT_FALSE(linker.find_symbol("_plugin_dep_value")) << "what it pulled in is local too";
+    EXPECT_TRUE(linker.find_symbol_in(*local, "_plugin_value"));
+
+    ASSERT_TRUE(linker.load_library(kPlugins / "libplugin.dylib", true));
+    EXPECT_TRUE(linker.find_symbol("_plugin_value"));
+}
+
+TEST(LinkerRuntime, SearchGoesPastAFileItCannotLoad) {
+    NIGHTCAP_REQUIRE_FIXTURES();
+    // fixture's rpaths are @executable_path, then @loader_path/../lib.
+    const fs::path top = process_dir() / "nightcap-search-past";
+    fs::remove_all(top);
+    fs::create_directories(top / "app");
+    fs::create_directories(top / "lib");
+    fs::copy_file(kFixtureDir / "fixture", top / "app/fixture");
+    fs::copy_file(kFixtureDir / "libfixture.dylib", top / "app/libfixture.dylib");
+    std::ofstream(top / "app/libplugin_dep.dylib") << "not a Mach-O file";
+    fs::copy_file(kPlugins / "libplugin_dep.dylib", top / "lib/libplugin_dep.dylib");
+
+    Linker linker;
+    ASSERT_TRUE(load_and_init(linker, top / "app/fixture"));
+    const Result<std::string> found = linker.load_library("@rpath/libplugin_dep.dylib");
+    ASSERT_TRUE(found) << found.error().message;
+    EXPECT_EQ(fs::path(*found), fs::canonical(top / "lib/libplugin_dep.dylib"));
+    fs::remove_all(top);
+}
+
+TEST(LinkerRuntime, NeedsTheProgramLoadedFirst) {
+    NIGHTCAP_REQUIRE_FIXTURES();
+    Linker linker;
+    EXPECT_FALSE(linker.load_library(kPlugins / "libplugin.dylib"));
 }
 
 }  // namespace

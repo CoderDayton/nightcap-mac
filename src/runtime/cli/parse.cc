@@ -1,10 +1,13 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <charconv>
 #include <cstddef>
 #include <cstring>
+#include <filesystem>
 #include <optional>
 #include <string_view>
+#include <system_error>
 #include <utility>
 
 #include "nightcap/instance/launch_link.h"
@@ -44,6 +47,12 @@ CommandLineParseResult ParseCommandLine(int argc, const char* const argv[]) {
         return true;
     };
 
+    if (argc > 1 && argv != nullptr && argv[1] != nullptr && std::string_view(argv[1]) == "--studio-mcp") {
+        options.mode = CommandMode::kStudioMcp;
+        options.studio = true;
+        return result;
+    }
+
     int index = 1;
     for (; index < argc; ++index) {
         if (argv == nullptr || argv[index] == nullptr) return fail("invalid null command-line argument");
@@ -76,6 +85,15 @@ CommandLineParseResult ParseCommandLine(int argc, const char* const argv[]) {
             (argument == "--add-to-app-menu" ? options.add_to_app_menu : options.open_roblox_links) = true;
         } else if (argument == "--play") {
             options.play = true;
+        } else if (argument == "--studio") {
+            options.studio = true;
+        } else if (argument == "--place-id" || argument == "--universe-id") {
+            std::string text;
+            if (!take_value(text)) return result;
+            std::int64_t& id = argument == "--place-id" ? options.place_id : options.universe_id;
+            const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), id);
+            if (error != std::errc{} || end != text.data() + text.size() || id <= 0)
+                return fail(std::string(argument) + " takes a number");
         } else if (argument == "--headless" || argument == "--windowed") {
             const WindowMode asked = argument == "--headless" ? WindowMode::kHeadless : WindowMode::kWindowed;
             if (options.window_mode != WindowMode::kUnspecified && options.window_mode != asked) {
@@ -112,11 +130,29 @@ CommandLineParseResult ParseCommandLine(int argc, const char* const argv[]) {
         if (!take_link(argv[index], index)) return result;
         ++index;
     }
+    if (options.studio && index + 1 == argc) {
+        std::error_code error;
+        const std::filesystem::path place = std::filesystem::absolute(argv[index], error);
+        if (!error && instance::is_roblox_place_path(place.native())) {
+            options.place = place.string();
+            ++index;
+        }
+    }
     if (index < argc) {
         if (!options.link.empty()) return fail("a Roblox link opens in the installed client, not with an executable");
         options.executable_index = index;
     }
 
+    if (options.studio) {
+        if (options.play) return fail("--play and --studio cannot be combined");
+        if (!options.link.empty()) return fail("a Roblox link opens in Roblox, not with --studio");
+        if (options.executable_index >= 0) return fail("--studio takes one .rbxl or .rbxlx file, or nothing");
+    }
+    if (options.place_id > 0 || options.universe_id > 0) {
+        if (!options.studio || options.place_id == 0 || options.universe_id == 0)
+            return fail("--place-id and --universe-id go together, with --studio");
+        if (!options.place.empty()) return fail("--studio opens a file or a published place, not both");
+    }
     if (options.mode == CommandMode::kLauncher && argc != 2) {
         return fail(options.launcher_page == LauncherPage::kHome ? "--launcher must be used on its own"
                                                                  : "--settings must be used on its own");
@@ -140,10 +176,10 @@ void ScrubCommandLineLaunchArguments(const CommandLineOptions& options, int argc
 }
 
 bool StartsInLauncher(const CommandLineOptions& options) {
-    return options.mode == CommandMode::kRun && !options.play && options.executable_index < 0 && options.link.empty() &&
-           options.window_mode == WindowMode::kUnspecified && options.vr == VrChoice::kUnspecified &&
-           options.graphics_backend.empty() && options.system_root.empty() && options.profile_path.empty() &&
-           !options.continue_unbound && !options.child;
+    return options.mode == CommandMode::kRun && !options.play && !options.studio && options.executable_index < 0 &&
+           options.link.empty() && options.window_mode == WindowMode::kUnspecified &&
+           options.vr == VrChoice::kUnspecified && options.graphics_backend.empty() && options.system_root.empty() &&
+           options.profile_path.empty() && !options.continue_unbound && !options.child;
 }
 
 }

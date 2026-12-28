@@ -65,6 +65,7 @@ Id nsobject_description(Id self, Sel) {
     return string_utf8(text);
 }
 Id class_description(Class self, Sel) { return string_utf8(objc::class_name_of(self)); }
+Id nsobject_class_name(Id self, Sel) { return string_utf8(objc::class_name_of(objc::class_of(self))); }
 Id nsobject_forwarding_target(Id, Sel, Sel) { return nullptr; }
 Class nsobject_superclass_instance(Id self, Sel) { return objc::class_of(self)->superclass; }
 Imp nsobject_method_for(Id self, Sel, Sel sel) { return objc::lookup_imp(objc::class_of(self), sel); }
@@ -98,6 +99,7 @@ void define_nsobject() {
     };
     add(root, "description", nsobject_description, "@16@0:8");
     add(root, "debugDescription", nsobject_description, "@16@0:8");
+    add(root, "className", nsobject_class_name, "@16@0:8");
     add(root, "superclass", nsobject_superclass_instance, "#16@0:8");
     add(root, "forwardingTargetForSelector:", nsobject_forwarding_target, "@24@0:8:16");
     add(root, "methodSignatureForSelector:", nsobject_method_signature, "@24@0:8:16");

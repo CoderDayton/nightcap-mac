@@ -463,6 +463,36 @@ TEST_F(DarwinDispatch, WorkersGrowWhenBlockedElsewhere) {
     RecordProperty("grow_ms", static_cast<int>((std::chrono::steady_clock::now() - start) / 1ms));
 }
 
+TEST_F(DarwinDispatch, DataSourceHandlerNeverOverlapsItself) {
+    struct Merges {
+        std::atomic<void*> source = nullptr;
+        std::atomic<int> running = 0, overlaps = 0;
+        std::atomic<unsigned long> sum = 0;
+        std::atomic<int> runs = 0;
+    } m;
+    const auto merge = fn<void (*)(void*, unsigned long)>("_probe_source_merge");
+    m.source = fn<void* (*)(Queue, Fn, void*)>("_probe_data_source")(
+        global(0),
+        +[](void* raw) {
+            auto& s = *static_cast<Merges*>(raw);
+            if (s.running++ != 0) ++s.overlaps;
+            std::this_thread::sleep_for(100ms);
+            s.sum += fn<unsigned long (*)(void*)>("_probe_source_data")(s.source);
+            --s.running;
+            ++s.runs;
+        },
+        &m);
+    ASSERT_NE(m.source, nullptr);
+    merge(m.source, 1);
+    ASSERT_TRUE(eventually([&] { return m.running == 1; }));
+    merge(m.source, 10);
+    merge(m.source, 100);
+    EXPECT_TRUE(eventually([&] { return m.runs == 2 && m.running == 0; }));
+    EXPECT_EQ(m.overlaps, 0);
+    EXPECT_EQ(m.sum, 111u) << "each run reads its own data";
+    release(m.source);
+}
+
 TEST_F(DarwinDispatch, MainQueueRunsWhenDrained) {
     EXPECT_FALSE(drain_main_queue(5ms));
     std::atomic<int> wakeups = 0;

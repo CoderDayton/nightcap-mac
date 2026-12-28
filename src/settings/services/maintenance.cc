@@ -1,7 +1,13 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <filesystem>
+#include <optional>
+#include <system_error>
+#include <utility>
+
 #include "nightcap/diagnostics/session_log.h"
+#include "nightcap/instance/instance_lock.h"
 #include "nightcap/instance/running_game.h"
 #include "nightcap/runtime/roblox_cache.h"
 #include "nightcap/settings/services.h"
@@ -9,7 +15,8 @@
 namespace nightcap::settings {
 
 std::uintmax_t CacheBytes(const CachePaths& paths) {
-    return runtime::RobloxCacheBytes(paths.roblox_data) + runtime::RobloxCacheBytes(paths.roblox_temporary);
+    return runtime::RobloxCacheBytes(paths.roblox_data) + runtime::RobloxCacheBytes(paths.roblox_temporary) +
+           (paths.studio_temporary.empty() ? 0 : runtime::RobloxCacheBytes(paths.studio_temporary));
 }
 
 Result<CacheClear> ClearCache(const CachePaths& paths, const std::optional<instance::InstanceDir>& running) {
@@ -18,12 +25,23 @@ Result<CacheClear> ClearCache(const CachePaths& paths, const std::optional<insta
         const bool game = running && instance::probe_game(*running).state != instance::GameState::kNotRunning;
         return CacheClear{game ? CacheClearStatus::kInUse : CacheClearStatus::kClearing, 0};
     }
-    // Both are tried before either error is reported.
+    // Held until the clear is done, so Studio can't start on a cache that is going away.
+    std::optional<instance::InstanceLock> studio_lock;
+    if (std::error_code error; std::filesystem::is_directory(paths.studio_lock.parent_path(), error)) {
+        Result<instance::InstanceLock> held = instance::InstanceLock::acquire(paths.studio_lock);
+        if (!held || !held->owned()) return CacheClear{CacheClearStatus::kInUse, 0};
+        studio_lock.emplace(std::move(*held));
+    }
+    // Each is tried before any error is reported.
     const Result<std::uintmax_t> data = runtime::ClearRobloxCache(*lock, paths.roblox_data);
     const Result<std::uintmax_t> temporary = runtime::ClearRobloxCache(*lock, paths.roblox_temporary);
+    const Result<std::uintmax_t> studio = paths.studio_temporary.empty()
+                                              ? Result<std::uintmax_t>(0)
+                                              : runtime::ClearRobloxCache(*lock, paths.studio_temporary);
     if (!data) return std::unexpected(data.error());
     if (!temporary) return std::unexpected(temporary.error());
-    return CacheClear{CacheClearStatus::kCleared, *data + *temporary};
+    if (!studio) return std::unexpected(studio.error());
+    return CacheClear{CacheClearStatus::kCleared, *data + *temporary + *studio};
 }
 
 RunningNightcap RunningNightcap::FromEnvironment() {

@@ -7,6 +7,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -78,6 +79,52 @@ TEST(CommandLineTest, OnlyAPlainStartOpensTheLauncher) {
         ASSERT_TRUE(parsed) << game.front() << ": " << parsed.error;
         EXPECT_FALSE(StartsInLauncher(parsed.options)) << game.front();
     }
+}
+
+TEST(CommandLineTest, StudiosMcpProgramGetsItsOwnArguments) {
+    EXPECT_EQ(Parse({"--studio-mcp"}).options.mode, CommandMode::kStudioMcp);
+    const CommandLineParseResult own = Parse({"--studio-mcp", "--help", "--anything"});
+    ASSERT_TRUE(own) << own.error;
+    EXPECT_EQ(own.options.mode, CommandMode::kStudioMcp);
+    EXPECT_FALSE(StartsInLauncher(own.options));
+    EXPECT_FALSE(Parse({"--studio", "--studio-mcp"}));
+}
+
+TEST(CommandLineTest, StudioStartsTheInstalledStudioAlone) {
+    const CommandLineParseResult studio = Parse({"--studio"});
+    ASSERT_TRUE(studio) << studio.error;
+    EXPECT_TRUE(studio.options.studio);
+    EXPECT_EQ(studio.options.executable_index, -1);
+    EXPECT_FALSE(StartsInLauncher(studio.options));
+    EXPECT_TRUE(Parse({"--studio", "--graphics", "opengl"}));
+    EXPECT_FALSE(Parse({"--studio", "--play"}));
+    EXPECT_FALSE(Parse({"--studio", "roblox-player:1+launchmode:play"}));
+    EXPECT_FALSE(Parse({"--studio", "/app/RobloxStudio"}));
+    EXPECT_FALSE(Parse({"--launcher", "--studio"}));
+}
+
+TEST(CommandLineTest, StudioTakesOnePlaceFile) {
+    const CommandLineParseResult place = Parse({"--studio", "/home/u/My Place.rbxl"});
+    ASSERT_TRUE(place) << place.error;
+    EXPECT_EQ(place.options.place, "/home/u/My Place.rbxl");
+    EXPECT_EQ(place.options.executable_index, -1);
+    EXPECT_FALSE(StartsInLauncher(place.options));
+    EXPECT_EQ(Parse({"--studio", "b.RBXLX"}).options.place, (std::filesystem::current_path() / "b.RBXLX").string());
+    EXPECT_FALSE(Parse({"--studio", "/home/u/model.rbxm"}));
+    EXPECT_FALSE(Parse({"--studio", "/a.rbxl", "/b.rbxl"}));
+}
+
+TEST(CommandLineTest, StudioTakesAPublishedPlace) {
+    const CommandLineParseResult place = Parse({"--studio", "--place-id", "920587237", "--universe-id", "383310974"});
+    ASSERT_TRUE(place) << place.error;
+    EXPECT_EQ(place.options.place_id, 920587237);
+    EXPECT_EQ(place.options.universe_id, 383310974);
+    EXPECT_FALSE(StartsInLauncher(place.options));
+    EXPECT_FALSE(Parse({"--studio", "--place-id", "1"}));
+    EXPECT_FALSE(Parse({"--place-id", "1", "--universe-id", "2"}));
+    EXPECT_FALSE(Parse({"--studio", "--place-id", "1x", "--universe-id", "2"}));
+    EXPECT_FALSE(Parse({"--studio", "--place-id", "0", "--universe-id", "2"}));
+    EXPECT_FALSE(Parse({"--studio", "--place-id", "1", "--universe-id", "2", "/a.rbxl"}));
 }
 
 TEST(CommandLineTest, OptionsStopAtTheExecutable) {
@@ -159,7 +206,11 @@ TEST(CommandLineTest, ProfileNamesAnAbsoluteTraceFile) {
     ASSERT_NE(trace, nullptr);
     EXPECT_EQ(trace[0], '/');
     EXPECT_TRUE(std::string(trace).ends_with("/trace.json"));
-    unsetenv("NIGHTCAP_PROFILE_TRACE");
+
+    CommandLineOptions child;
+    child.child = true;
+    ASSERT_TRUE(ApplyCommandLineEnvironment(child, &error)) << error;
+    EXPECT_EQ(std::getenv("NIGHTCAP_PROFILE_TRACE"), nullptr);
 }
 
 }

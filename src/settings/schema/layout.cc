@@ -16,11 +16,13 @@ constexpr Keys At(const std::string_view (&keys)[N], std::size_t first, std::siz
     return Keys(keys).subspan(first, count);
 }
 
-constexpr std::string_view kFrameKeys[] = {"graphics.frame_rate_limit", "graphics.vsync", "graphics.present_mode"};
+constexpr std::string_view kFrameKeys[] = {
+    "graphics.frame_rate_limit", "studio.frame_rate_limit", "graphics.vsync", "graphics.present_mode"};
 constexpr Row kFrameRows[] = {
-    {.keys = At(kFrameKeys, 0), .label = "Limit", .unit = "fps"},
-    {.keys = At(kFrameKeys, 2)},
-    {.keys = At(kFrameKeys, 1)}};
+    {.keys = At(kFrameKeys, 0), .label = "Limit", .unit = "fps", .side = Side::kPlayer},
+    {.keys = At(kFrameKeys, 1), .label = "Limit", .unit = "fps", .side = Side::kStudio},
+    {.keys = At(kFrameKeys, 3)},
+    {.keys = At(kFrameKeys, 2)}};
 
 constexpr std::string_view kWindowKeys[] = {
     "window.width", "window.height", "window.high_dpi", "window.title", "window.close_on_leave"};
@@ -56,13 +58,17 @@ constexpr std::string_view kTuningKeys[] = {
     "graphics.renderer", "performance.encode_thread", "performance.gamemode", "performance.cpu_cores",
     "performance.memory_limit_mb"};
 constexpr Row kTuningRows[] = {
-    {.keys = At(kTuningKeys, 0), .hint = "Applies the next time the game starts", .section = "Rendering"},
+    {.keys = At(kTuningKeys, 0),
+     .hint = "Applies the next time the game starts",
+     .section = "Rendering",
+     .studio_hint = "Applies the next time Studio starts"},
     {.keys = At(kTuningKeys, 1), .hint = "Automatic uses it with 4 or more CPU threads", .section = "Rendering"},
     {.keys = At(kTuningKeys, 2), .section = "System"},
     {.keys = At(kTuningKeys, 3),
      .hint = "Fastest cores first; applies the next time the game starts",
      .zero_label = "All",
-     .section = "System"},
+     .section = "System",
+     .studio_hint = "Fastest cores first; applies the next time Studio starts"},
     {.keys = At(kTuningKeys, 4), .unit = "MiB", .zero_label = "Off", .section = "System"}};
 
 constexpr std::string_view kGpuKeys[] = {"graphics.gpu"};
@@ -219,30 +225,56 @@ constexpr Row kRuntimeRows[] = {
 constexpr auto kPlain = GroupKind::kSettings;
 
 constexpr Group kGraphics[] = {
-    {"frame_rate", "Frame rate", "Roblox setting leaves the cap to the in-game menu", kFrameRows, {}, kPlain, "Frames"},
+    {"frame_rate",
+     "Frame rate",
+     "Roblox setting leaves the cap to the in-game menu",
+     kFrameRows,
+     {},
+     kPlain,
+     "Frames",
+     Side::kBoth,
+     "The limit is Studio's own; VSync and present mode are shared with the game"},
     {"upscaling",
      "Upscaling",
      "Draws the 3D world smaller for speed and rebuilds it at full size",
      kUpscaleRows,
      {},
      kPlain,
-     "Image quality"},
+     "Image quality",
+     Side::kPlayer},
     {"anti_aliasing",
      "Edges and detail",
      "Smooths and sharpens the 3D world; menus and text stay as they are",
      kSmoothRows,
      {},
      kPlain,
-     "Image quality"},
-    {"bloom", "Bloom", "The glow Roblox draws around bright and neon parts", kBloomRows, {}, kPlain, "Image quality"},
-    {"gpu", "Graphics card", "For computers with more than one", kGpuRows, {}, GroupKind::kGpu, "Performance"},
+     "Image quality",
+     Side::kPlayer},
+    {"bloom",
+     "Bloom",
+     "The glow Roblox draws around bright and neon parts",
+     kBloomRows,
+     {},
+     kPlain,
+     "Image quality",
+     Side::kPlayer},
+    {"gpu",
+     "Graphics card",
+     "For computers with more than one",
+     kGpuRows,
+     {},
+     GroupKind::kGpu,
+     "Performance",
+     Side::kPlayer},
     {"performance",
      "Tuning",
      "How Nightcap and your system spend their time while you play",
      kTuningRows,
      {},
      kPlain,
-     "Performance"}};
+     "Performance",
+     Side::kBoth,
+     "Shared with the game: a change here changes both"}};
 constexpr Group kGame[] = {
     {"window",
      "Window",
@@ -370,7 +402,7 @@ constexpr Page kPages[] = {
     {"game", "Game", "The window, your controls and what shows over the game", "game", kGame, PageKind::kSettings,
      "Play"},
     {"graphics", "Graphics", "Frame rate, image quality and performance", "display", kGraphics, PageKind::kSettings,
-     "Play"},
+     "Play", "Create", "Frame rate and performance"},
     {"appearance", "Appearance", "How the launcher looks", "look", kAppearance, PageKind::kSettings, "Personalize"},
     {"mods", "Mods", "Your own font, cursors and files in place of Roblox's", "mods", kMods, PageKind::kSettings,
      "Personalize"},

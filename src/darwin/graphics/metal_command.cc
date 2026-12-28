@@ -187,10 +187,13 @@ void note_present_kind(Sel sel) {
 
 void buffer_present(Id self, Sel sel, Id drawable) {
     if (sel != nullptr) note_present_kind(sel);
-    const std::shared_ptr<metal::Layer::Drawable> shown = drawable_of(drawable);
-    if (shown == nullptr) return;
     BufferState& held = *state<BufferState>(self);
     if (held.committed) return;
+    const std::shared_ptr<metal::Layer::Drawable> shown = drawable_of(drawable);
+    if (shown == nullptr) {
+        present_offscreen(drawable, *held.commands);
+        return;
+    }
     held.commands->PresentDrawable(shown);
     held.windows.push_back(drawable_window(drawable));
 }

@@ -38,6 +38,14 @@ appimageTools.wrapAppImage {
     install -Dm644 ${contents}/${appId}.desktop -t $out/share/applications
     sed -i '/^X-AppImage-/d' $out/share/applications/${appId}.desktop
     (cd ${contents}/share && find icons -name '${appId}.*' -exec install -Dm644 {} $out/share/{} \;)
+    # release.json can still name an AppImage from before Studio.
+    if [ -e ${contents}/share/applications/${appId}-studio.desktop ]; then
+      install -Dm644 ${contents}/share/applications/${appId}-studio.desktop -t $out/share/applications
+      install -Dm644 ${contents}/${appId}-studio.svg -t $out/share/icons/hicolor/scalable/apps
+    fi
+    if [ -e ${contents}/share/mime/packages/${appId}-studio.xml ]; then
+      install -Dm644 ${contents}/share/mime/packages/${appId}-studio.xml -t $out/share/mime/packages
+    fi
   '';
 
   meta = {

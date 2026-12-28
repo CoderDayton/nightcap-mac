@@ -58,6 +58,7 @@ protected:
             options.launcher_program = launcher;
             options.running = *dir_;
             options.updater = updater;
+            options.cache.studio_lock = root() / "studio.lock";
         });
         backend.set_game_end_poll(std::chrono::milliseconds(50));
         return backend;
@@ -232,13 +233,118 @@ protected:
 TEST_F(ReleaseDuringPlayTest, OneThatStillJoinsWaitsForDownload) {
     Backend& backend = PlayThroughARelease("available 0.748.0.1 0.749.0.1");
     EXPECT_FALSE(Downloaded()) << "Play would be held up by a download nobody asked for";
-    EXPECT_TRUE(backend.robloxWaits());
+    EXPECT_TRUE(backend.updates()->waits());
 }
 
 TEST_F(ReleaseDuringPlayTest, OneTheInstalledBuildCannotJoinWithoutDownloads) {
     Backend& backend = PlayThroughARelease("required 0.748.0.1 0.749.0.1");
     EXPECT_TRUE(Downloaded());
-    EXPECT_FALSE(backend.robloxWaits());
+    EXPECT_FALSE(backend.updates()->waits());
+}
+
+// The stand-in updater answers for each app from its own file; a Studio download runs until `finish` exists.
+class StudioUpdateTest : public AfterPlayTest {
+protected:
+    Backend& Open(const std::string& studio, const std::string& launcher_settings = "  after_play: keep\n") {
+        const std::string at = root().string();
+        WriteFile(root() / "player", "current 0.748.0.1 0.748.0.1\n");
+        WriteFile(root() / "studio", studio + "\n");
+        const fs::path updater = Script("nightcap-updater", "echo \"$*\" >> '" + at +
+                                                                "/calls'\n"
+                                                                "case \"$*\" in\n"
+                                                                "  'assess --product studio'*) cat '" +
+                                                                at +
+                                                                "/studio' ;;\n"
+                                                                "  assess*) cat '" +
+                                                                at +
+                                                                "/player' ;;\n"
+                                                                "  'update --product studio'*)\n"
+                                                                "    while [ ! -e '" +
+                                                                at +
+                                                                "/finish' ]; do sleep 0.05; done ;;\n"
+                                                                "esac\n");
+        return StartWith(launcher_settings, updater);
+    }
+    void HoldStudio(Backend& backend) {
+        auto lock = instance::InstanceLock::acquire(root() / "studio.lock");
+        ASSERT_TRUE(lock && lock->owned());
+        studio_.emplace(std::move(*lock));
+        backend.studio()->probe();
+        ASSERT_TRUE(backend.studio()->running());
+    }
+    void Assess(UpdatesController* updates) {
+        QSignalSpy assessed(updates, &UpdatesController::assessed);
+        updates->Assess(false);
+        ASSERT_TRUE(assessed.wait(5000));
+    }
+    bool Called(const std::string& call) const {
+        return fs::exists(root() / "calls") &&
+               test_support::ReadFile(root() / "calls").find(call + "\n") != std::string::npos;
+    }
+    void TearDown() override {
+        WriteFile(root() / "finish", "");
+        AfterPlayTest::TearDown();
+    }
+    static constexpr const char* kUpdateStudio = "update --product studio --automatic";
+    std::optional<instance::InstanceLock> studio_;
+};
+
+TEST_F(StudioUpdateTest, ANewerStudioInstallsOnceStudioCloses) {
+    Backend& backend = Open("available 0.750.0.1 0.751.0.1");
+    HoldStudio(backend);
+    Assess(backend.studio()->updates());
+    QTest::qWait(200);
+    EXPECT_FALSE(Called(kUpdateStudio)) << "it installed under a running Studio";
+    studio_.reset();
+    backend.studio()->probe();
+    EXPECT_TRUE(WaitFor([&] { return Called(kUpdateStudio); }, 5000));
+}
+
+TEST_F(StudioUpdateTest, AStudioThatCameOutWhileItWasOpenWaitsForDownload) {
+    Backend& backend = Open("current 0.750.0.1 0.750.0.1");
+    HoldStudio(backend);
+    Assess(backend.studio()->updates());
+    WriteFile(root() / "studio", "available 0.750.0.1 0.751.0.1\n");
+    studio_.reset();
+    backend.studio()->probe();
+    ASSERT_TRUE(WaitFor([&] { return backend.studio()->updates()->behind(); }, 5000));
+    QTest::qWait(200);
+    EXPECT_TRUE(backend.studio()->updates()->waits());
+    EXPECT_FALSE(Called(kUpdateStudio));
+}
+
+TEST_F(StudioUpdateTest, AFirstStudioAndTheSettingOffWaitForDownload) {
+    Backend& first = Open("missing - 0.751.0.1");
+    Assess(first.studio()->updates());
+    QTest::qWait(200);
+    EXPECT_FALSE(Called(kUpdateStudio));
+    Backend& off = Open("available 0.750.0.1 0.751.0.1", "  after_play: keep\nupdates:\n  automatic: false\n");
+    Assess(off.studio()->updates());
+    QTest::qWait(200);
+    EXPECT_FALSE(Called(kUpdateStudio));
+}
+
+TEST_F(StudioUpdateTest, AStudioDownloadDoesNotHoldUpThePlayers) {
+    Backend& backend = Open("available 0.750.0.1 0.751.0.1");
+    Assess(backend.studio()->updates());
+    ASSERT_TRUE(WaitFor([&] { return Called(kUpdateStudio); }, 5000));
+    ASSERT_TRUE(backend.studio()->updates()->downloading());
+    WriteFile(root() / "player", "available 0.748.0.1 0.749.0.1\n");
+    Assess(backend.updates());
+    EXPECT_TRUE(WaitFor([&] { return Called("update --automatic"); }, 5000));
+    EXPECT_TRUE(backend.studio()->updates()->downloading());
+}
+
+TEST_F(StudioUpdateTest, CloseMinimizesWhileStudioDownloads) {
+    Backend& backend = Open("available 0.750.0.1 0.751.0.1", "  after_play: close\n  reopen_after_game: true\n");
+    Assess(backend.studio()->updates());
+    ASSERT_TRUE(WaitFor([&] { return backend.studio()->updates()->downloading(); }, 5000));
+    QSignalSpy shown(&backend, &Backend::gameShown);
+    PlayUntilShown(backend);
+    ASSERT_EQ(shown.count(), 1);
+    EXPECT_EQ(shown.at(0).at(0).toString(), QStringLiteral("minimize"));
+    QTest::qWait(300);
+    EXPECT_FALSE(fs::exists(root() / "launcher-args")) << "a second launcher waits for the game";
 }
 
 TEST_F(AfterPlayTest, StopGameAsksTheRunningGameToQuit) {

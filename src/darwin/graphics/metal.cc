@@ -689,7 +689,17 @@ fnd::Id shared_device() { return nullptr; }
 fnd::Id made_shared_device() { return nullptr; }
 void add_layer_methods(fnd::Builder&) {}
 void close_layers(int) {}
+void forget_layers(int) {}
 void settle_frames() {}
+void expose_window(int) {}
+std::vector<fnd::Id> layers_over_window() { return {}; }
+void sync_layers() {}
+graphics::PaintResult present_window_pixels(int, const std::uint32_t*, int, int, std::size_t, const graphics::Damage&,
+                                            bool) {
+    return graphics::PaintResult::kFailed;
+}
+void present_view_pixels(fnd::Id, int, const std::uint32_t*, int, int, std::size_t, const graphics::Damage&, bool) {}
+void drop_view_pixels(fnd::Id) {}
 #endif
 
 }  // namespace mtl

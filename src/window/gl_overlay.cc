@@ -27,9 +27,10 @@ using graphics::kMaxOverlayLayers;
 #define NIGHTCAP_GL_OVERLAY_FUNCTIONS(X)                                                                             \
     X(glGetIntegerv)                                                                                                 \
     X(glGetBooleanv)                                                                                                 \
-    X(glIsEnabled) X(glEnable) X(glDisable) X(glBlendFuncSeparate) X(glBlendEquationSeparate) X(glViewport)          \
-        X(glScissor) X(glColorMask) X(glUseProgram) X(glBindVertexArray) X(glGenVertexArrays) X(glActiveTexture)     \
-            X(glBindTexture) X(glGenTextures) X(glTexImage2D) X(glTexSubImage2D) X(glTexParameteri) X(glPixelStorei) \
+    X(glIsEnabled)                                                                                                   \
+    X(glEnable) X(glDisable) X(glBlendFuncSeparate) X(glBlendEquationSeparate) X(glViewport) X(glScissor)            \
+        X(glColorMask) X(glUseProgram) X(glBindVertexArray) X(glGenVertexArrays) X(glActiveTexture) X(glBindTexture) \
+            X(glGenTextures) X(glTexImage2D) X(glTexSubImage2D) X(glTexParameteri) X(glPixelStorei)                  \
                 X(glBindFramebuffer) X(glBindBuffer) X(glDrawArrays) X(glUniform1f) X(glUniform1i) X(glUniform2i)    \
                     X(glGetUniformLocation) X(glCreateShader) X(glShaderSource) X(glCompileShader) X(glDeleteShader) \
                         X(glCreateProgram) X(glAttachShader) X(glLinkProgram) X(glGetProgramiv)

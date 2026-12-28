@@ -10,9 +10,38 @@ import org.kde.kirigami as Kirigami
 SettingsCard {
     id: card
 
-    readonly property AppIconController icons: card.backend.appIcon
+    // Each side sets its own app's icon.
+    readonly property AppIconController icons: card.backend.side === "studio" ? card.backend.studioIcon
+        : card.backend.appIcon
+    readonly property StudioMenuController menu: card.backend.studioMenu
+
+    Component.onCompleted: card.menu.refresh()
+
+    subtitle: card.backend.side === "studio" ? qsTr("What your app menu and taskbar show for Nightcap Studio")
+        : card.owner.description
 
     lead: [
+        SettingRow {
+            visible: card.backend.side === "studio"
+            enabled: card.menu.available
+            label: qsTr("Show in the app menu")
+            hint: card.menu.available ? qsTr("Also offers it for .rbxl and .rbxlx files")
+                : qsTr("Turn on “Show in the app menu” below first, then restart Nightcap")
+
+            Toggle {
+                objectName: "studioInAppMenu"
+                name: qsTr("Show Nightcap Studio in the app menu")
+                on: card.menu.shown
+                onFlipped: wanted => card.menu.set(wanted)
+            }
+        },
+        MessageLine {
+            visible: card.menu.error !== ""
+            text: card.menu.error
+            tone: "bad"
+            dismissible: true
+            onDismissed: card.menu.dismiss()
+        },
         Flow {
             Layout.fillWidth: true
             Layout.topMargin: Style.unit * 2

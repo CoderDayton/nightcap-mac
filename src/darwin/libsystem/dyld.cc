@@ -5,6 +5,7 @@
 
 #include <dlfcn.h>
 #include <sys/stat.h>
+#include <sys/uio.h>
 #include <unistd.h>
 
 #include <atomic>
@@ -14,6 +15,7 @@
 #include <cstring>
 #include <fstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "generated/abi.h"
@@ -28,6 +30,8 @@ namespace {
 
 struct Images {
     std::vector<std::string> paths;
+    std::vector<std::uintptr_t> headers;
+    std::vector<std::intptr_t> slides;
 };
 
 // Never freed: callers keep the name pointers _dyld_get_image_name returns.
@@ -68,10 +72,47 @@ const char* darwin_dyld_get_image_name(std::uint32_t index) {
     return current->paths[index].c_str();
 }
 
+// The image's mach_header as loaded; Qt reads the main one's load commands.
+const void* darwin_dyld_get_image_header(std::uint32_t index) {
+    const Images* current = images();
+    if (current == nullptr || index >= current->headers.size()) return nullptr;
+    return reinterpret_cast<const void*>(current->headers[index]);
+}
+
 // Fails with the size it needs when the buffer is short.
+std::intptr_t darwin_dyld_get_image_vmaddr_slide(std::uint32_t index) {
+    const Images* current = images();
+    return current == nullptr || index >= current->slides.size() ? 0 : current->slides[index];
+}
+
+std::string& helper_launcher() {
+    static auto* path = new std::string;
+    return *path;
+}
+
+// Fails instead of faulting where nothing is mapped.
+bool read_own_memory(std::uintptr_t from, void* to, std::size_t size) {
+    const iovec local{to, size};
+    const iovec remote{reinterpret_cast<void*>(from), size};
+    return ::process_vm_readv(::getpid(), &local, 1, &remote, 1, 0) == static_cast<ssize_t>(size);
+}
+
+// Studio has one function for its program's folder. Whoever called that function to find StudioMCP has the name as a
+// constant right after the call. `frame` is the frame of what the function called.
+bool wants_helper(const void* frame) {
+    std::uintptr_t folder_frame = 0;
+    std::uintptr_t caller[2] = {};
+    char code[32];
+    return read_own_memory(reinterpret_cast<std::uintptr_t>(frame), &folder_frame, sizeof folder_frame) &&
+           read_own_memory(folder_frame, caller, sizeof caller) && read_own_memory(caller[1], code, sizeof code) &&
+           std::string_view(code, sizeof code).find("StudioMC") != std::string_view::npos;
+}
+
 int darwin_NSGetExecutablePath(char* buffer, std::uint32_t* size) {
     if (size == nullptr) return -1;
-    const std::string path = executable_path();
+    const std::string& launcher = helper_launcher();
+    const std::string path =
+        !launcher.empty() && wants_helper(__builtin_frame_address(0)) ? launcher : executable_path();
     const auto needed = static_cast<std::uint32_t>(path.size() + 1);
     if (buffer == nullptr || *size < needed) {
         *size = needed;
@@ -154,6 +195,8 @@ void darwin_dyld_register_func_for_remove_image(void (*)(const void*, std::intpt
 
 }
 
+void set_helper_launcher(const std::filesystem::path& launcher) { helper_launcher() = launcher.string(); }
+
 std::string executable_path() {
     if (const Images* current = images(); current != nullptr && !current->paths.empty()) return current->paths.front();
     char path[4096];
@@ -163,7 +206,11 @@ std::string executable_path() {
 
 void set_loaded_images(std::span<const loader::ImageInfo> list) {
     auto* next = new Images;
-    for (const loader::ImageInfo& image : list) next->paths.push_back(image.path);
+    for (const loader::ImageInfo& image : list) {
+        next->paths.push_back(image.path);
+        next->headers.push_back(image.header_address);
+        next->slides.push_back(static_cast<std::intptr_t>(image.slide));
+    }
     g_images.store(next, std::memory_order_release);
 
     auto* entries = new std::vector<ImageEntry>;  // never freed, as Images
@@ -197,6 +244,8 @@ std::optional<DyldInfo> dyld_info(pid_t pid) {
 void register_dyld(loader::HostLibrary& library) {
     define(library, "__dyld_image_count", &darwin_dyld_image_count);
     define(library, "__dyld_get_image_name", &darwin_dyld_get_image_name);
+    define(library, "__dyld_get_image_header", &darwin_dyld_get_image_header);
+    define(library, "__dyld_get_image_vmaddr_slide", &darwin_dyld_get_image_vmaddr_slide);
     define(library, "__NSGetExecutablePath", &darwin_NSGetExecutablePath);
     define(library, "__dyld_find_unwind_sections", &darwin_dyld_find_unwind_sections);
     define(library, "__dyld_register_func_for_remove_image", &darwin_dyld_register_func_for_remove_image);

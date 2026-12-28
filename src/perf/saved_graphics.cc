@@ -46,6 +46,7 @@ SavedGraphics ParseSavedGraphics(std::string_view settings_xml) {
     saved.saved_quality = TokenProperty(settings_xml, "SavedQualityLevel");
     saved.graphics_quality = IntProperty(settings_xml, "GraphicsQualityLevel");
     saved.optimization_mode = TokenProperty(settings_xml, "GraphicsOptimizationMode");
+    saved.frame_rate_cap = IntProperty(settings_xml, "FramerateCap");
     if (const std::optional<std::string_view> max = Property(settings_xml, "bool", "MaxQualityEnabled")) {
         if (*max == "true") saved.max_quality = true;
         if (*max == "false") saved.max_quality = false;

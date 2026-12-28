@@ -8,7 +8,9 @@
 #include <sys/statvfs.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <cctype>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -16,6 +18,7 @@
 
 #include "fnd.h"
 #include "fnd_url.h"
+#include "nightcap/darwin/libsystem.h"
 
 namespace nightcap::darwin::fnd {
 namespace {
@@ -105,6 +108,8 @@ struct UrlState {
     UrlParts parts;
     Id base = nullptr;
     bool directory = false;
+    // Made once: CFURLGetString hands it out for as long as the URL lives.
+    std::atomic<Id> relative_string{nullptr};
 };
 
 UrlState& url_of(Id self) { return *state<UrlState>(self); }
@@ -128,7 +133,7 @@ std::string trimmed_path(const std::string& decoded) {
 
 std::string normalize_file_path(std::string path) {
     if (!path.empty() && path[0] == '~') {
-        const char* home = std::getenv("HOME");
+        const char* home = home_directory();
         path = std::string(home != nullptr ? home : "") + path.substr(1);
     }
     if (path.empty() || path[0] != '/') {
@@ -370,7 +375,15 @@ Id url_init_file_path_base(Id self, Sel, Id path, Id base) {
 }
 
 Id url_absolute_string(Id self, Sel) { return string_utf8(absolute_parts(self).string()); }
-Id url_relative_string(Id self, Sel) { return string_utf8(url_of(self).parts.string()); }
+Id url_relative_string(Id self, Sel) {
+    UrlState& u = url_of(self);
+    if (Id made = u.relative_string.load(std::memory_order_acquire)) return made;
+    Id fresh = new_string_utf8(u.parts.string());
+    Id expected = nullptr;
+    if (u.relative_string.compare_exchange_strong(expected, fresh, std::memory_order_acq_rel)) return fresh;
+    objc::release(fresh);
+    return expected;
+}
 Id url_description(Id self, Sel) {
     const UrlState& u = url_of(self);
     if (u.base == nullptr) return string_utf8(u.parts.string());
@@ -521,6 +534,9 @@ Id url_standardized(Id self, Sel) {
     UrlParts parts = absolute_parts(self);
     return with_path(self, remove_dot_segments(parts.path), !parts.path.empty() && parts.path.back() == '/');
 }
+// No URL is ever a file reference here, so the path form is the URL itself.
+Id url_file_path_url(Id self, Sel) { return url_is_file(self, nullptr) ? self : nullptr; }
+bool url_is_file_reference(Id, Sel) { return false; }
 Id url_resolving_symlinks(Id self, Sel) {
     UrlParts parts = absolute_parts(self);
     if (!(parts.has_scheme && parts.scheme == "file")) return self;
@@ -544,6 +560,24 @@ bool url_reachable(Id self, Sel, Id* error) {
 bool url_start_access(Id, Sel) { return true; }
 void url_stop_access(Id, Sel) {}
 
+// Folders a Mac shows as one item.
+bool is_package_extension(const std::string& extension) {
+    for (const char* known : {".app", ".bundle", ".framework", ".plugin", ".kext", ".appex", ".xpc", ".rtfd"}) {
+        if (extension == known) return true;
+    }
+    return false;
+}
+
+// The volume's root: the last folder above path still on its device.
+std::string mount_point(std::filesystem::path path, dev_t device) {
+    struct stat info{};
+    while (path.has_parent_path() && path.parent_path() != path) {
+        if (stat(path.parent_path().c_str(), &info) != 0 || info.st_dev != device) break;
+        path = path.parent_path();
+    }
+    return path.string();
+}
+
 // NSURLContentTypeKey: the UTType for the file's extension, public.folder for directories.
 Id content_type_of(const std::string& path) {
     Class type = objc::class_named("UTType");
@@ -554,29 +588,71 @@ Id content_type_of(const std::string& path) {
     return cmsg(type, "typeWithFilenameExtension:", string_utf8(extension.substr(1)));
 }
 
+// One key as a Mac answers it for a file; nullptr for a key it has no answer for.
+Id resource_value(const std::string& path, const struct stat& link, const std::string& key) {
+    const std::filesystem::path file(path);
+    const std::string name = path == "/" ? "/" : file.filename().string();
+    if (key == "NSURLContentTypeKey") return content_type_of(path);
+    if (key == "NSURLNameKey" || key == "NSURLLocalizedNameKey") return string_utf8(name);
+    if (key == "NSURLIsHiddenKey") return boolean_object(name.size() > 1 && name[0] == '.');
+    // A Mac reports a symbolic link as an alias file too.
+    if (key == "NSURLIsAliasFileKey") return boolean_object(S_ISLNK(link.st_mode));
+    if (key == "NSURLIsPackageKey") {
+        return boolean_object(S_ISDIR(link.st_mode) && is_package_extension(file.extension().string()));
+    }
+    struct stat target{};
+    if (stat(path.c_str(), &target) != 0) return nullptr;
+    // Data, as on a Mac: Studio compares two with isEqualToData:.
+    if (key == "NSURLVolumeIdentifierKey") return data_from(&target.st_dev, sizeof target.st_dev);
+    if (key == "NSURLVolumeURLKey") {
+        // Walk up from where a link leads, not from the link itself.
+        std::error_code ec;
+        const std::filesystem::path real = std::filesystem::canonical(file, ec);
+        return url_from_path(mount_point(ec ? file : real, target.st_dev));
+    }
+    struct statvfs volume{};
+    if (statvfs(path.c_str(), &volume) != 0) return nullptr;
+    const auto bytes = [&volume](fsblkcnt_t blocks) {
+        return number_integer(static_cast<std::int64_t>(blocks) * static_cast<std::int64_t>(volume.f_frsize));
+    };
+    if (key == "NSURLVolumeTotalCapacityKey") return bytes(volume.f_blocks);
+    if (key == "NSURLVolumeAvailableCapacityKey" || key == "NSURLVolumeAvailableCapacityForImportantUsageKey") {
+        return bytes(volume.f_bavail);
+    }
+    return nullptr;
+}
+
+// A file that does not exist answers nothing, as on a Mac.
 Id url_resource_values(Id self, Sel, Id keys, Id* error) {
     if (error != nullptr) *error = nullptr;
+    const UrlParts parts = absolute_parts(self);
+    // NSCocoaErrorDomain's file read codes, as a Mac reports them.
+    const auto fail = [error](std::int64_t code, const std::string& text) -> Id {
+        if (error != nullptr) *error = make_nserror("NSCocoaErrorDomain", code, text);
+        return nullptr;
+    };
+    if (!(parts.has_scheme && parts.scheme == "file")) return fail(262, "The URL is not a file URL.");
+    std::string path = percent_decode(parts.path);
+    while (path.size() > 1 && path.back() == '/') path.pop_back();
+    struct stat link{};
+    if (lstat(path.c_str(), &link) != 0) {
+        const int code = errno;
+        if (code == ENOENT || code == ENOTDIR) return fail(260, "The file \"" + path + "\" does not exist.");
+        if (code == EACCES || code == EPERM) return fail(257, "The file \"" + path + "\" could not be opened.");
+        return fail(256, "The file \"" + path + "\" could not be read.");
+    }
     std::vector<std::pair<Id, Id>> entries;
-    struct statvfs fs{};
-    const std::string path = percent_decode(absolute_parts(self).path);
-    const bool ok = statvfs(path.c_str(), &fs) == 0;
     if (const auto* list = array_items(keys); list != nullptr) {
         for (Id key : *list) {
-            if (utf8_of(key) == "NSURLContentTypeKey") {
-                if (Id type = content_type_of(path)) entries.emplace_back(key, type);
-                continue;
-            }
-            if (!ok) continue;
-            entries.emplace_back(
-                key, number_integer(static_cast<std::int64_t>(fs.f_bavail) * static_cast<std::int64_t>(fs.f_frsize)));
+            if (Id value = resource_value(path, link, utf8_of(key)); value != nullptr) entries.emplace_back(key, value);
         }
     }
     return dictionary_from(entries);
 }
 bool url_get_resource(Id self, Sel, Id* out, Id key, Id* error) {
     Id values = url_resource_values(self, nullptr, array_from({key}), error);
-    *out = msg(values, "objectForKey:", key);
-    return *out != nullptr;
+    if (out != nullptr) *out = values == nullptr ? nullptr : msg(values, "objectForKey:", key);
+    return values != nullptr;
 }
 
 bool url_is_equal(Id self, Sel, Id other) {
@@ -588,8 +664,164 @@ Id url_copy(Id self, Sel, void*) { return objc::retain(self); }
 void url_dealloc(Id self, Sel) {
     if (auto* u = state<UrlState>(self)) {
         if (u->base != nullptr) objc::release(u->base);
+        if (Id text = u->relative_string.load(std::memory_order_acquire)) objc::release(text);
         delete u;
     }
+    state_slot(self) = nullptr;
+    objc::instance_dispose(self);
+}
+
+// NSURLComponents: the same parts as NSURL, editable. Plain setters percent-encode.
+UrlParts& components_of(Id self) { return *state<UrlParts>(self); }
+Id components_init(Id self, Sel) {
+    state_slot(self) = new UrlParts;
+    return self;
+}
+Id components_init_string(Id self, Sel, Id string) {
+    auto parts = string != nullptr ? parse_url(utf8_of(string)) : std::nullopt;
+    if (!parts) {
+        objc::release(self);
+        return nullptr;
+    }
+    state_slot(self) = new UrlParts(std::move(*parts));
+    return self;
+}
+Id components_init_url(Id self, Sel, Id url, signed char resolve) {
+    if (url == nullptr) {
+        objc::release(self);
+        return nullptr;
+    }
+    state_slot(self) = new UrlParts(resolve != 0 ? absolute_parts(url) : url_of(url).parts);
+    return self;
+}
+Id components_with_string(Class cls, Sel, Id string) {
+    return keep(components_init_string(make_instance(cls), nullptr, string));
+}
+Id components_with_url(Class cls, Sel, Id url, signed char resolve) {
+    return keep(components_init_url(make_instance(cls), nullptr, url, resolve));
+}
+bool components_valid(const UrlParts& p) { return !p.has_authority || p.path.empty() || p.path[0] == '/'; }
+Id components_url(Id self, Sel) {
+    const UrlParts& p = components_of(self);
+    return components_valid(p) ? keep(url_new(g_classes.url, p, nullptr)) : nullptr;
+}
+Id components_string(Id self, Sel) {
+    const UrlParts& p = components_of(self);
+    return components_valid(p) ? string_utf8(p.string()) : nullptr;
+}
+
+Id optional_text(bool present, const std::string& text) { return present ? string_utf8(text) : nullptr; }
+Id components_scheme(Id self, Sel) { return optional_text(components_of(self).has_scheme, components_of(self).scheme); }
+void components_set_scheme(Id self, Sel, Id value) {
+    UrlParts& p = components_of(self);
+    p.has_scheme = value != nullptr;
+    p.scheme = value != nullptr ? utf8_of(value) : std::string();
+}
+Id components_host(Id self, Sel) {
+    const UrlParts& p = components_of(self);
+    return optional_text(p.has_authority, percent_decode(p.host));
+}
+Id components_encoded_host(Id self, Sel) {
+    return optional_text(components_of(self).has_authority, components_of(self).host);
+}
+void components_set_host(Id self, Sel, Id value) {
+    UrlParts& p = components_of(self);
+    p.host = value != nullptr ? percent_encode(utf8_of(value), PercentSet::kHost) : std::string();
+    p.has_authority = value != nullptr || !p.userinfo.empty() || p.port >= 0;
+}
+Id components_user(Id self, Sel) {
+    const UrlParts& p = components_of(self);
+    return p.userinfo.empty() ? nullptr : string_utf8(percent_decode(p.userinfo.substr(0, p.userinfo.find(':'))));
+}
+void components_set_user(Id self, Sel, Id value) {
+    UrlParts& p = components_of(self);
+    const auto colon = p.userinfo.find(':');
+    const std::string password = colon == std::string::npos ? std::string() : p.userinfo.substr(colon);
+    p.userinfo = (value != nullptr ? percent_encode(utf8_of(value), PercentSet::kUser) : std::string()) + password;
+    if (!p.userinfo.empty()) p.has_authority = true;
+}
+Id components_port(Id self, Sel) {
+    return components_of(self).port >= 0 ? number_integer(components_of(self).port) : nullptr;
+}
+void components_set_port(Id self, Sel, Id value) {
+    UrlParts& p = components_of(self);
+    p.port = value != nullptr ? static_cast<int>(msg<std::int64_t>(value, "integerValue")) : -1;
+    if (p.port >= 0) p.has_authority = true;
+}
+Id components_path(Id self, Sel) { return string_utf8(percent_decode(components_of(self).path)); }
+Id components_encoded_path(Id self, Sel) { return string_utf8(components_of(self).path); }
+void components_set_path(Id self, Sel, Id value) {
+    components_of(self).path = value != nullptr ? percent_encode(utf8_of(value), PercentSet::kPath) : std::string();
+}
+void components_set_encoded_path(Id self, Sel, Id value) {
+    components_of(self).path = value != nullptr ? utf8_of(value) : std::string();
+}
+Id components_query(Id self, Sel) {
+    return optional_text(components_of(self).has_query, percent_decode(components_of(self).query));
+}
+Id components_encoded_query(Id self, Sel) {
+    return optional_text(components_of(self).has_query, components_of(self).query);
+}
+void components_set_query(Id self, Sel, Id value) {
+    UrlParts& p = components_of(self);
+    p.has_query = value != nullptr;
+    p.query = value != nullptr ? percent_encode(utf8_of(value), PercentSet::kQuery) : std::string();
+}
+void components_set_encoded_query(Id self, Sel, Id value) {
+    UrlParts& p = components_of(self);
+    p.has_query = value != nullptr;
+    p.query = value != nullptr ? utf8_of(value) : std::string();
+}
+Id components_fragment(Id self, Sel) {
+    return optional_text(components_of(self).has_fragment, percent_decode(components_of(self).fragment));
+}
+void components_set_fragment(Id self, Sel, Id value) {
+    UrlParts& p = components_of(self);
+    p.has_fragment = value != nullptr;
+    p.fragment = value != nullptr ? percent_encode(utf8_of(value), PercentSet::kFragment) : std::string();
+}
+struct QueryItem {
+    Id name = nullptr, value = nullptr;
+};
+Id query_item_name(Id self, Sel) { return state<QueryItem>(self)->name; }
+Id query_item_value(Id self, Sel) { return state<QueryItem>(self)->value; }
+void query_item_dealloc(Id self, Sel) {
+    if (auto* item = state<QueryItem>(self)) {
+        objc::release(item->name);
+        if (item->value != nullptr) objc::release(item->value);
+        delete item;
+    }
+    state_slot(self) = nullptr;
+    objc::instance_dispose(self);
+}
+// One item for each part between ampersands; one without '=' has no value.
+Id components_query_items(Id self, Sel) {
+    const UrlParts& p = components_of(self);
+    if (!p.has_query) return nullptr;
+    std::vector<Id> items;
+    std::string_view rest = p.query;
+    while (!p.query.empty()) {
+        const std::size_t end = rest.find('&');
+        const std::string_view part = rest.substr(0, end);
+        const std::size_t equals = part.find('=');
+        Id value = equals == std::string_view::npos ? nullptr : string_utf8(percent_decode(part.substr(equals + 1)));
+        Id item = make_instance(objc::class_named("NSURLQueryItem"));
+        state_slot(item) = new QueryItem{
+            objc::retain(string_utf8(percent_decode(part.substr(0, equals)))),
+            value != nullptr ? objc::retain(value) : nullptr};
+        items.push_back(keep(item));
+        if (end == std::string_view::npos) break;
+        rest.remove_prefix(end + 1);
+    }
+    return array_from(items);
+}
+Id components_copy(Id self, Sel, void*) {
+    Id copy = make_instance(objc::class_of(self));
+    state_slot(copy) = new UrlParts(components_of(self));
+    return copy;
+}
+void components_dealloc(Id self, Sel) {
+    delete state<UrlParts>(self);
     state_slot(self) = nullptr;
     objc::instance_dispose(self);
 }
@@ -632,6 +864,8 @@ void define_url() {
                         .method("fragment", url_fragment)
                         .method("resourceSpecifier", url_resource_specifier)
                         .method("isFileURL", url_is_file)
+                        .method("filePathURL", url_file_path_url)
+                        .method("isFileReferenceURL", url_is_file_reference)
                         .method("hasDirectoryPath", url_has_directory_path)
                         .method("lastPathComponent", url_last_component)
                         .method("pathExtension", url_extension)
@@ -656,6 +890,44 @@ void define_url() {
                         .method("copyWithZone:", url_copy)
                         .method("dealloc", url_dealloc)
                         .finish();
+    Builder("NSURLComponents", &objc::g_nsobject_class)
+        .ivar("_impl")
+        .cmethod("componentsWithString:", components_with_string)
+        .cmethod("componentsWithURL:resolvingAgainstBaseURL:", components_with_url)
+        .method("init", components_init)
+        .method("initWithString:", components_init_string)
+        .method("initWithURL:resolvingAgainstBaseURL:", components_init_url)
+        .method("URL", components_url)
+        .method("string", components_string)
+        .method("scheme", components_scheme)
+        .method("setScheme:", components_set_scheme)
+        .method("host", components_host)
+        .method("percentEncodedHost", components_encoded_host)
+        .method("setHost:", components_set_host)
+        .method("user", components_user)
+        .method("setUser:", components_set_user)
+        .method("port", components_port)
+        .method("setPort:", components_set_port)
+        .method("path", components_path)
+        .method("percentEncodedPath", components_encoded_path)
+        .method("setPath:", components_set_path)
+        .method("setPercentEncodedPath:", components_set_encoded_path)
+        .method("query", components_query)
+        .method("queryItems", components_query_items)
+        .method("percentEncodedQuery", components_encoded_query)
+        .method("setQuery:", components_set_query)
+        .method("setPercentEncodedQuery:", components_set_encoded_query)
+        .method("fragment", components_fragment)
+        .method("setFragment:", components_set_fragment)
+        .method("copyWithZone:", components_copy)
+        .method("dealloc", components_dealloc)
+        .finish();
+    Builder("NSURLQueryItem", &objc::g_nsobject_class)
+        .ivar("_impl")
+        .method("name", query_item_name)
+        .method("value", query_item_value)
+        .method("dealloc", query_item_dealloc)
+        .finish();
 }
 
 }  // namespace nightcap::darwin::fnd

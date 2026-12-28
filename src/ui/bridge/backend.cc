@@ -7,6 +7,8 @@
 #include "bridge/value_convert.h"
 
 #include <QCoreApplication>
+#include <QFile>
+#include <QSaveFile>
 #include <QTimer>
 
 #include <unistd.h>
@@ -17,6 +19,8 @@
 #include <utility>
 
 #include "nightcap/config/load.h"
+#include "nightcap/identity.h"
+#include "nightcap/instance/app_cache.h"
 #include "nightcap/instance/instance_lock.h"
 #include "nightcap/instance/running_game.h"
 #include "nightcap/instance/spawn.h"
@@ -58,6 +62,8 @@ BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& envir
     options.cache = {
         runtime::RobloxDataRoot(paths), runtime::RobloxTemporaryRoot(paths) / "Roblox",
         runtime::RobloxDataLockPath(paths)};
+    options.cache.studio_temporary = runtime::StudioTemporaryRoot(paths) / "Roblox";
+    options.cache.studio_lock = paths.state_root() / "studio" / "instance.lock";
     options.config_root = paths.config_root();
     // Through the config loader, which checks the value as it checks every variable.
     const config::LauncherSettings variables = config::LoadText(environment, "").settings.launcher;
@@ -70,6 +76,8 @@ BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& envir
     options.server_history = session::ServerHistoryFile(paths.state_root());
     options.sign_in_file = paths.cookie_file();
     options.thumbnails = paths.cache_root() / "thumbnails";
+    options.home = paths.home();
+    options.studio_preferences = runtime::StudioHome(paths) / "Library/Preferences/com.Roblox.RobloxStudio.plist";
     // A Flatpak can't write the host's icon theme.
     if (!environment.HasNonEmpty("FLATPAK_ID")) {
         const std::string data_home = environment.GetOr("XDG_DATA_HOME", "");
@@ -83,6 +91,10 @@ BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& envir
     if (options.appimage) {
         options.app_menu_entry = menu.entry;
         options.appimage_icon = desktop::appimage_icon(environment);
+        options.studio_menu_entry = menu.studio_entry;
+        if (!options.appimage_icon.empty()) {
+            options.appimage_studio_icon = options.appimage_icon.parent_path() / (std::string(kStudioId) + ".svg");
+        }
     }
     // The desktop never reads the Flatpak's own mimeapps.list, only its own once kFlatpakLinksGrant shares it.
     if (environment.HasNonEmpty("FLATPAK_ID")) {
@@ -105,6 +117,9 @@ BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& envir
     options.updater = update::find_updater(environment);
     options.running = instance::InstanceDir::from_environment();
     options.game_program = runtime::FindGameProgram(environment);
+    options.studio_entry = desktop::studio_entry_places(menu, options.game_program, options.appimage);
+    options.studio_mcp = StudioMcpSetup::Find(environment, options.game_program);
+    options.refresh_app_cache = instance::refresh_app_cache;
     const std::string appimage = environment.GetOr("APPIMAGE", "");
     options.restart_program = options.appimage && std::filesystem::path(appimage).is_absolute()
                                   ? std::filesystem::path(appimage)
@@ -145,19 +160,32 @@ Backend::Backend(BackendOptions options, QObject* parent)
                                                       &network_worker_, this)),
       restart_(new RestartController(settings::RunningNightcap(options_.running), &worker_, this)),
       launch_(new LaunchController(options_.game_program, this)),
+      studio_(new StudioController(options_.data_root / "studio", options_.cache.studio_lock, options_.updater,
+                                   options_.game_program, &network_worker_, this)),
       servers_(
           new ServersController(options_.server_history, options_.config.config_file, launch_, options_.online, this)),
+      experiences_(new ExperiencesController(
+          {options_.studio_preferences, options_.studio_path_prefixes, options_.home,
+           options_.thumbnails.empty() ? options_.thumbnails : options_.thumbnails / "studio",
+           options_.config.config_file, options_.data_root / "studio" / "auth" / "roblox.cookies.json"},
+          studio_, options_.online, this)),
       search_(new SearchIndex(this, options_.appimage)),
       presence_(new PresencePreview(config_, this)),
       app_(new AppInfo(options_.logs_root, desktop_, &worker_, this)),
-      app_icon_(new AppIconController(options_.icon_theme_root, options_.data_root / "app-icon", this)),
+      app_icon_(new AppIconController(options_.icon_theme_root, options_.data_root / "app-icon", kAppId,
+                                      QStringLiteral("midnight"), this)),
+      studio_icon_(new AppIconController(options_.icon_theme_root, options_.data_root / "studio-app-icon", kStudioId,
+                                         QStringLiteral("selected"), this)),
       links_(new LinksController(options_.links, this)),
+      studio_menu_(new StudioMenuController(options_.studio_entry, options_.refresh_app_cache, this)),
+      studio_mcp_(new StudioMcpController(options_.studio_mcp, this)),
       launch_options_(new LaunchOptionsController(this)),
       theme_(new ThemeController(config_, QString::fromStdString(options_.accent_override),
                                  options_.data_root / "themes", this)),
       background_(new BackgroundController(config_, this)),
       pending_join_(options_.pending_join) {
     app_icon_->KeepDefaultFor(options_.app_menu_entry, options_.appimage_icon);
+    studio_icon_->KeepDefaultFor(options_.studio_menu_entry, options_.appimage_studio_icon);
     servers_->set_thumbnail_dir(options_.thumbnails);
     servers_->set_sign_in_file(options_.sign_in_file);
     // What the Servers page's join field checks, asked again once a share link resolves.
@@ -179,6 +207,7 @@ Backend::Backend(BackendOptions options, QObject* parent)
     connect(desktop_, &Desktop::failed, this, &Backend::say);
     DesktopBlur::OnAvailabilityChange(this, [this] { RecheckBlur(); });
     connect(app_icon_, &AppIconController::applied, this, &Backend::say);
+    connect(studio_icon_, &AppIconController::applied, this, &Backend::say);
     // The game can take a while to answer (it may update the client first):
     // look every 2 s until it shows up, so Play can't start a second copy.
     auto* watch = new QTimer(this);
@@ -208,13 +237,32 @@ Backend::Backend(BackendOptions options, QObject* parent)
             updates_->load();
             if (!updates_->downloading()) updates_->Assess(false);
         });
+        // The folder itself too, so a Studio installed after the launcher opened is seen.
+        auto* studio_watch =
+            new FileWatch({options_.data_root / "studio", options_.data_root / "studio" / "current.json"}, this);
+        connect(studio_watch, &FileWatch::changed, this, [this] {
+            studio_->updates()->load();
+            if (!studio_->updates()->downloading()) studio_->updates()->Assess(false);
+        });
+    }
+    if (QFile saved(QString::fromStdString((options_.data_root / "launcher-side").string()));
+        saved.open(QIODevice::ReadOnly) && saved.readAll().trimmed() == "studio") {
+        side_ = QStringLiteral("studio");
     }
     connect(updates_, &UpdatesController::assessed, this, [this] {
         JoinIfReady();
         AutoUpdate();
     });
     connect(updates_, &UpdatesController::downloadFailed, this, &Backend::AutoUpdate);
-    connect(updates_, &UpdatesController::changed, this, &Backend::robloxWaitsChanged);
+    connect(studio_->updates(), &UpdatesController::assessed, this, &Backend::AutoUpdate);
+    connect(studio_->updates(), &UpdatesController::downloadFailed, this, &Backend::AutoUpdate);
+    connect(studio_, &StudioController::closed, this, [this] {
+        studio_->updates()->NoteClosed();
+        studio_->updates()->Assess(options_.online);
+    });
+    connect(studio_, &StudioController::changed, this, [this] {
+        if (waiting_for_studio_ && !studio_->running() && !studio_->starting()) AutoUpdate();
+    });
     connect(nightcap_updates_, &NightcapUpdatesController::answered, this, &Backend::AutoUpdate);
     connect(nightcap_updates_, &NightcapUpdatesController::installed, this, &Backend::AutoUpdate);
     // Nothing else probes the game once it is up, so its exit would go unseen.
@@ -260,8 +308,15 @@ void Backend::start() {
     restart_->probe();
     fflags_->load();
     updates_->load();
+    studio_->updates()->load();
+    studio_->probe();
     // Every launcher start asks Roblox and GitHub; the toggles only decide whether an update installs by itself.
     if (options_.online) updates_->Assess(true);
+    // Without Studio there is nothing to compare, so Roblox isn't asked.
+    std::error_code ignored;
+    if (options_.online && std::filesystem::exists(options_.data_root / "studio" / "current.json", ignored)) {
+        studio_->updates()->Assess(true);
+    }
     nightcap_updates_->load();
     servers_->load();
 }
@@ -286,6 +341,16 @@ bool Backend::TryInstallNightcap() {
     return true;
 }
 
+bool Backend::TryUpdateStudio() {
+    // Cleared first: the probe can report Studio closed and come back here.
+    waiting_for_studio_ = false;
+    if (!studio_->updates()->behind() || !StoredBool("updates.automatic")) return false;
+    studio_->probe();
+    if (studio_->updates()->downloading()) return true;
+    waiting_for_studio_ = studio_->running() || studio_->starting();
+    return !waiting_for_studio_ && studio_->updates()->TryAutomatic();
+}
+
 void Backend::AutoUpdate() {
     if (updates_->downloading() || nightcap_updates_->installing()) return;
     // Nothing installs under a running game, nor one on its way up.
@@ -296,11 +361,9 @@ void Backend::AutoUpdate() {
     }
     game_watch_->stop();
     // behind() leaves out a missing Roblox: the first install always waits for Download.
-    if (updates_->behind() && !robloxWaits() && StoredBool("updates.automatic") &&
-        roblox_tried_.insert(updates_->newest()).second) {
-        updates_->DownloadAutomatically();
-        return;
-    }
+    if (StoredBool("updates.automatic") && updates_->TryAutomatic()) return;
+    // Studio's download is long, so it never holds up the Player's; Nightcap's own update waits for both.
+    if (studio_->updates()->downloading() || TryUpdateStudio()) return;
     (void)TryInstallNightcap();
 }
 
@@ -319,6 +382,17 @@ void Backend::JoinIfReady() {
     joinNow();
 }
 
+void Backend::setSide(const QString& side) {
+    if (side == side_ || (side != QLatin1String("player") && side != QLatin1String("studio"))) return;
+    side_ = side;
+    emit sideChanged();
+    std::error_code ignored;
+    std::filesystem::create_directories(options_.data_root, ignored);
+    QSaveFile file(QString::fromStdString((options_.data_root / "launcher-side").string()));
+    if (!file.open(QIODevice::WriteOnly) || file.write(side.toUtf8()) != side.size() || !file.commit())
+        std::fprintf(stderr, "[launcher] cannot save the launcher side\n");
+}
+
 void Backend::joinNow() {
     // A start on its way up would refuse it; the join runs once that start settles.
     if (pending_join_.empty() || launch_->starting()) return;
@@ -330,6 +404,7 @@ void Backend::activate() {
     config_->refresh();
     fflags_->OnFilesChanged();
     restart_->probe();
+    studio_->probe();
     servers_->load();
     links_->Recheck();
     RecheckBlur();
@@ -345,6 +420,8 @@ void Backend::RecheckBlur() {
 void Backend::OnGameShown() {
     QString action = Stored("launcher.after_play");
     raise_on_game_end_ = false;
+    // Closing would stop Studio's download, so the window would stay to ask about it.
+    if (action == QLatin1String("close") && studio_->updates()->downloading()) action = QStringLiteral("minimize");
     if (action != QLatin1String("keep") && StoredBool("launcher.reopen_after_game") && options_.running) {
         // Without a launcher left waiting, a minimized one is still the way back.
         if (action == QLatin1String("close") && !LeaveLauncherWaiting()) action = QStringLiteral("minimize");
@@ -365,8 +442,7 @@ void Backend::CheckGameEnd() {
     if (game_end_quiet_ < instance::kGameEndQuietPolls) return;
     game_end_watch_->stop();
     restart_->probe();
-    // A long session can outlast a release. One found now mustn't hold up the next Play (robloxWaits).
-    if (!known_at_game_end_) known_at_game_end_ = updates_->newest();
+    updates_->NoteClosed();
     updates_->Assess(options_.online);
     nightcap_updates_->Refresh();
     if (std::exchange(raise_on_game_end_, false)) emit gameEnded();

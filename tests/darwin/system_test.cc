@@ -8,9 +8,11 @@
 #include <net/if.h>
 #include <pwd.h>
 #include <sys/resource.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <csignal>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -26,6 +28,7 @@
 #include "darwin/libsystem/identity.h"
 #include "nightcap/darwin/core_pinning.h"
 #include "probe_image.h"
+#include "nightcap/darwin/libsystem.h"
 
 namespace nightcap::darwin {
 namespace {
@@ -120,6 +123,13 @@ TEST_F(DarwinSystem, HardwareComesFromTheHost) {
     EXPECT_EQ(text("hw.machine"), "x86_64");
     EXPECT_FALSE(text("hw.model").empty());
     EXPECT_FALSE(text("machdep.cpu.brand_string").empty());
+    // Crashpad's system snapshot: leaf 1's ECX is the high half, so SSE4.1 (ECX bit 19) is bit 51.
+    EXPECT_GT(number<int>("machdep.cpu.family"), 0);
+    EXPECT_EQ((number<std::uint64_t>("machdep.cpu.feature_bits") >> 51) & 1,
+              __builtin_cpu_supports("sse4.1") ? 1u : 0u);
+    EXPECT_NE(number<std::uint64_t>("machdep.cpu.extfeature_bits"), 0u);
+    number<int>("machdep.cpu.model");
+    number<int>("machdep.cpu.stepping");
 }
 
 // performance.cpu_cores: the client sizes its thread pools from these, so each says the limit.
@@ -274,6 +284,13 @@ TEST_F(DarwinSystem, KnowsItsOwnExecutable) {
     ASSERT_NE(name(0), nullptr);
     EXPECT_EQ(name(0), path);
     EXPECT_EQ(name(count), nullptr);
+
+    const auto header = fn<const void* (*)(unsigned)>("_probe_image_header");
+    ASSERT_EQ(reinterpret_cast<std::uintptr_t>(header(0)), linker_->images().front().header_address);
+    std::uint32_t magic = 0;
+    std::memcpy(&magic, header(0), sizeof magic);
+    EXPECT_EQ(magic, 0xfeedfacfu);
+    EXPECT_EQ(header(count), nullptr);
 }
 
 struct HostRoute {
@@ -420,6 +437,19 @@ TEST_F(DarwinSystem, CurrentUsersHomeFollowsTheEnvironment) {
     }
 }
 
+// Studio's home: what the client reads names it, and the host's HOME stays as it was.
+TEST_F(DarwinSystem, AHomeOfItsOwnStandsInForTheHosts) {
+    const char* const host = std::getenv("HOME");
+    const std::string before = host != nullptr ? host : "";
+    set_home_directory("/tmp/nightcap-studio-home");
+    const auto variable = fn<const char* (*)(const char*)>("_probe_getenv");
+    EXPECT_STREQ(variable("HOME"), "/tmp/nightcap-studio-home");
+    EXPECT_STREQ(fn<abi::passwd* (*)(unsigned)>("_probe_getpwuid")(getuid())->pw_dir, "/tmp/nightcap-studio-home");
+    EXPECT_EQ(std::string(std::getenv("HOME")), before);
+    set_home_directory({});
+    EXPECT_EQ(std::string(variable("HOME")), before);
+}
+
 TEST_F(DarwinSystem, UserAndUsageMatchTheHost) {
     const passwd* host = getpwuid(getuid());
     ASSERT_NE(host, nullptr);
@@ -453,6 +483,25 @@ TEST_F(DarwinSystem, UserAndUsageMatchTheHost) {
     abi::timeval now{};
     ASSERT_EQ(fn<int (*)(void*)>("_probe_gettimeofday")(&now), 0);
     EXPECT_NEAR(static_cast<double>(now.tv_sec), static_cast<double>(std::time(nullptr)), 2.0);
+}
+
+// SIGUSR1 is 10 on Linux and 30 on Darwin.
+TEST_F(DarwinSystem, WaitStatusesCarryDarwinSignalNumbers) {
+    const pid_t child = fork();
+    ASSERT_GE(child, 0);
+    if (child == 0) {
+        std::signal(SIGUSR1, SIG_DFL);
+        std::raise(SIGUSR1);
+        _exit(0);
+    }
+    int status = 0;
+    ASSERT_EQ(fn<int (*)(int, int*)>("_probe_waitpid")(child, &status), 0);
+    EXPECT_EQ(status & 0x7f, abi::DARWIN_SIGUSR1);
+
+    const auto run = fn<int (*)(const char*)>("_probe_system");
+    EXPECT_EQ(run("kill -USR1 $$") & 0x7f, abi::DARWIN_SIGUSR1);
+    EXPECT_EQ(run("exit 3"), 3 << 8);
+    EXPECT_NE(run(nullptr), 0);
 }
 
 TEST_F(DarwinSystem, ClocksAndIds) {

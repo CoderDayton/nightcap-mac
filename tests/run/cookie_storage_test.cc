@@ -14,9 +14,11 @@
 #include <utility>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "../support/environment.h"
+#include "nightcap/auth/cookie_jar.h"
 
 namespace nightcap::run {
 namespace {
@@ -78,12 +80,66 @@ TEST_F(CookieStorageTest, KeepsCookiesForOtherSites) {
     EXPECT_EQ(load_cookies(jar_, credential_), cookies);
 }
 
+TEST_F(CookieStorageTest, TheLauncherReadsStudiosSignIn) {
+    // As Studio's key store saves them: named by the key's path, the user's number on the end.
+    const auto studio = [](const std::string& key, std::string value) {
+        return HttpCookie{
+            "/RobloxStudioAuth/" + key, std::move(value), "www.roblox.com", "/RobloxStudioAuth", false, kLater};
+    };
+    const auto none = auth::read_studio_sign_in(jar_);
+    ASSERT_TRUE(none.has_value());
+    EXPECT_FALSE(none->has_value());
+    write_cookies(jar_, credential_,
+                  {studio(".ROBLOSECURITY7", "_|other"), studio(".ROBLOSECURITY42", "_|mine"), studio("userid", "42")});
+    const auto found = auth::read_studio_sign_in(jar_);
+    ASSERT_TRUE(found.has_value());
+    EXPECT_EQ(*found, "_|mine");
+}
+
 std::vector<SignInChange>& seen_changes() {
     static std::vector<SignInChange> changes;
     return changes;
 }
 
 HttpCookie sign_in(std::string value) { return {".ROBLOSECURITY", std::move(value), ".roblox.com", "/", true, kLater}; }
+
+TEST_F(CookieStorageTest, ChangesKeepWhatAnotherProcessSaved) {
+    const std::vector<HttpCookie> start{sign_in("_|first")};
+    write_cookies(jar_, credential_, start);
+    const HttpCookie theirs{"theirs", "1", "www.roblox.com", "/", false, kLater};
+    const HttpCookie ours{"ours", "1", "www.roblox.com", "/", false, kLater};
+    write_cookie_changes(jar_, credential_, start, {sign_in("_|second"), theirs});
+    write_cookie_changes(jar_, credential_, start, {sign_in("_|first"), ours});
+    EXPECT_EQ(load_cookies(jar_, credential_), (std::vector<HttpCookie>{sign_in("_|second"), theirs, ours}));
+}
+
+TEST_F(CookieStorageTest, OnlyTheCurrentSignInCanBeSignedOut) {
+    write_cookies(jar_, credential_, {sign_in("_|second")});
+    write_cookie_changes(jar_, credential_, {sign_in("_|first")}, {});
+    EXPECT_EQ(load_cookies(jar_, credential_), (std::vector<HttpCookie>{sign_in("_|second")}));
+    write_cookie_changes(jar_, credential_, {sign_in("_|second")}, {});
+    EXPECT_TRUE(load_cookies(jar_, credential_).empty());
+    EXPECT_FALSE(std::filesystem::exists(credential_));
+}
+
+TEST_F(CookieStorageTest, ChangesSavedAtOnceAllArrive) {
+    write_cookies(jar_, credential_, {sign_in("_|first")});
+    std::vector<std::thread> savers;
+    for (int saver = 0; saver < 4; ++saver) {
+        savers.emplace_back([this, saver] {
+            std::vector<HttpCookie> held{sign_in("_|first")};
+            for (int i = 0; i < 10; ++i) {
+                std::vector<HttpCookie> next = held;
+                next.push_back(
+                    {"c" + std::to_string(saver) + "-" + std::to_string(i), "1", "www.roblox.com", "/", false, kLater});
+                write_cookie_changes(jar_, credential_, held, next);
+                held = std::move(next);
+            }
+        });
+    }
+    for (std::thread& saver : savers) saver.join();
+    EXPECT_EQ(load_cookies(jar_, credential_).size(), 41U);
+}
 
 // The store the Darwin layer calls, as the client's sign-ins and sign-outs reach it.
 class InstalledCookieStorageTest : public CookieStorageTest {

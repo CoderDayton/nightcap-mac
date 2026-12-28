@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -43,6 +44,8 @@ public:
     std::optional<DialogMonitor> StartMonitor(std::string_view mode_flag) const;
     std::optional<std::size_t> Ask(std::string_view heading, std::string_view message,
                                    const std::vector<std::string>& buttons) const;
+    // The color picked, or nothing when cancelled or stopped. "#rrggbb", or "#aarrggbb" to offer the opacity too.
+    std::optional<std::string> PickColor(std::string_view color, const std::stop_token& stop) const;
 
 private:
     explicit DialogHelper(std::filesystem::path program) : program_(std::move(program)) {}

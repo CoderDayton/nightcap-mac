@@ -32,11 +32,6 @@ std::string lower(std::string text) {
     return text;
 }
 
-Id make_nserror(const char* domain, std::int64_t code, const std::string& text) {
-    Id info = dictionary_from({{constant_string("NSLocalizedDescription"), string_utf8(text)}});
-    return msg(as_id(objc::class_named("NSError")), "errorWithDomain:code:userInfo:", string_utf8(domain), code, info);
-}
-
 using Headers = std::vector<std::pair<std::string, std::string>>;
 
 void set_header(Headers& headers, const std::string& name, const std::string& value, bool append) {
@@ -275,12 +270,19 @@ Id cookie_with_properties(Class cls, Sel, Id properties) {
     if (properties == nullptr) return nullptr;
     auto text = [&](const char* key) {
         Id v = msg(properties, "objectForKey:", constant_string(key));
-        return v != nullptr ? utf8_of(v) : std::string();
+        // Numbers are accepted too (Version, Max-Age, Secure), by their string form.
+        if (v != nullptr && is_kind(v, g_classes.number)) v = msg(v, "stringValue");
+        return v != nullptr && is_kind(v, g_classes.string) ? utf8_of(v) : std::string();
     };
     auto* s = new CookieState;
     s->name = text("Name");
     s->value = text("Value");
     s->domain = text("Domain");
+    // Without a Domain, the OriginURL's host is the domain (Studio's saved sign-in gives only that).
+    if (Id origin = msg(properties, "objectForKey:", constant_string("OriginURL")); s->domain.empty() && origin) {
+        if (is_kind(origin, g_classes.string)) origin = cmsg(g_classes.url, "URLWithString:", origin);
+        if (Id host = origin != nullptr ? msg(origin, "host") : nullptr) s->domain = utf8_of(host);
+    }
     if (const std::string path = text("Path"); !path.empty()) s->path = path;
     s->secure = !text("Secure").empty() && text("Secure") != "FALSE" && text("Secure") != "0";
     if (Id expires = msg(properties, "objectForKey:", constant_string("Expires"))) {
@@ -520,14 +522,27 @@ Id storage_shared(Class cls, Sel) {
     if (instance == nullptr) instance = make_instance(cls);
     return instance;
 }
+// Apple's NSHTTPCookieAcceptPolicy values; the default, 0, accepts every cookie.
+constexpr std::uint64_t kAcceptNever = 1, kAcceptMainDocumentDomain = 2;
+std::atomic<std::uint64_t> g_accept_policy{0};
+
+std::uint64_t storage_policy(Id, Sel) { return g_accept_policy.load(std::memory_order_relaxed); }
+void storage_set_policy(Id, Sel, std::uint64_t policy) { g_accept_policy.store(policy, std::memory_order_relaxed); }
 void storage_set(Id, Sel, Id cookie) {
-    if (cookie != nullptr) jar_set(cookie);
+    if (cookie != nullptr && g_accept_policy.load(std::memory_order_relaxed) != kAcceptNever) jar_set(cookie);
 }
-void storage_set_for_url(Id, Sel, Id cookies, Id url, Id) {
+void storage_set_for_url(Id, Sel, Id cookies, Id url, Id main_document) {
+    const std::uint64_t policy = g_accept_policy.load(std::memory_order_relaxed);
+    if (policy == kAcceptNever) return;
     const UrlParts origin = url != nullptr ? url_parts(url) : UrlParts{};
+    const std::string main_host =
+        policy == kAcceptMainDocumentDomain && main_document != nullptr ? url_parts(main_document).host : "";
     if (const auto* list = array_items(cookies)) {
         for (Id c : *list) {
-            if (origin.host.empty() || domain_matches(cookie_of(c).domain, origin.host)) jar_set(c);
+            const std::string& domain = cookie_of(c).domain;
+            if (!origin.host.empty() && !domain_matches(domain, origin.host)) continue;
+            if (!main_host.empty() && !domain_matches(domain, main_host)) continue;
+            jar_set(c);
         }
     }
 }
@@ -733,6 +748,7 @@ bool job_from_request(Id request, Job& job, std::string& problem) {
 }
 
 void absorb_cookies(const Outcome& out, Id url) {
+    if (g_accept_policy.load(std::memory_order_relaxed) == kAcceptNever) return;
     const UrlParts origin = url_parts(url);
     for (const auto& [key, value] : out.headers) {
         if (lower(key) != "set-cookie") continue;
@@ -948,6 +964,8 @@ void define_net() {
                            .method("cookiesForURL:", storage_for_url)
                            .method("cookies", storage_all)
                            .method("deleteCookie:", storage_delete)
+                           .method("cookieAcceptPolicy", storage_policy)
+                           .method("setCookieAcceptPolicy:", storage_set_policy)
                            .finish();
     g_task = Builder("NSURLSessionDataTask", root)
                  .ivar("_impl")

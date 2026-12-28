@@ -23,6 +23,7 @@
   libglvnd,
   libpng,
   libsecret,
+  libxml2,
   libyaml,
   minizip,
   nlohmann_json,
@@ -90,6 +91,7 @@ stdenv.mkDerivation (finalAttrs: {
     libglvnd
     libpng
     libsecret
+    libxml2
     libyaml
     llvmPackages_22.libllvm
     minizip

@@ -10,8 +10,10 @@
 #include <QStringList>
 
 #include <memory>
+#include <optional>
 
 #include "bridge/backend.h"
+#include "nightcap/instance/instance_lock.h"
 #include "support/scratch.h"
 
 namespace nightcap::ui::testing {
@@ -43,6 +45,19 @@ public:
     Q_INVOKABLE void failNightcapCheck();
     // Roblox installed as 0.748.0.1, assessed as `answer`; an empty answer takes both away again.
     Q_INVOKABLE void offerRoblox(const QString& answer);
+    // A stand-in updater installs Studio until finishStudio.
+    Q_INVOKABLE void installStudio();
+    Q_INVOKABLE void finishStudio();
+    // Studio installed as 0.751.0.1, and `answer` from its stand-in updater.
+    Q_INVOKABLE void offerStudio(const QString& answer);
+    // Studio installed as 0.751.0.1 and its lock held as a running Studio holds it, until closeStudio.
+    Q_INVOKABLE void openStudio();
+    Q_INVOKABLE void closeStudio();
+    Q_INVOKABLE void removeStudio();
+    // A stand-in `nightcap` that notes what it was run with, until switched off.
+    Q_INVOKABLE void recordLaunches(bool on);
+    // The last run's arguments, joined by spaces.
+    Q_INVOKABLE QString launched() const;
 
 signals:
     void warningsChanged();
@@ -52,6 +67,7 @@ private:
 
     test_support::ScratchDir scratch_;
     std::unique_ptr<Backend> backend_;
+    std::optional<instance::InstanceLock> studio_lock_;
     QStringList warnings_;
 };
 

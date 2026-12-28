@@ -31,6 +31,7 @@ struct Triple {
 - (id)retain;
 - (void)release;
 - (id)autorelease;
+- (void)dealloc;
 - (BOOL)isKindOfClass:(Class)cls;
 - (BOOL)isEqual:(id)other;
 - (NSUInteger)hash;
@@ -44,8 +45,10 @@ struct Triple {
 + (id)stringWithFormat:(NSString*)format, ...;
 + (id)stringWithUTF8String:(const char*)text;
 - (NSUInteger)length;
+- (unsigned short)characterAtIndex:(NSUInteger)index;
 - (const char*)UTF8String;
 - (BOOL)isEqualToString:(NSString*)other;
+- (NSString*)stringByAppendingString:(NSString*)other;
 - (NSRange)rangeOfString:(NSString*)other;
 - (NSString*)substringWithRange:(NSRange)range;
 - (NSString*)stringByAppendingPathComponent:(NSString*)component;
@@ -57,6 +60,7 @@ struct Triple {
 
 @interface NSMutableString : NSString
 + (id)stringWithCapacity:(NSUInteger)capacity;
++ (id)stringWithString:(NSString*)string;
 - (void)appendString:(NSString*)other;
 @end
 
@@ -80,6 +84,7 @@ typedef struct {
 
 @interface NSArray : NSObject
 + (id)arrayWithObjects:(const id*)objects count:(NSUInteger)count;
++ (id)arrayWithObjects:(id)first, ...;
 - (NSUInteger)count;
 - (id)objectAtIndex:(NSUInteger)index;
 - (id)objectAtIndexedSubscript:(NSUInteger)index;
@@ -245,7 +250,10 @@ int probe_number_values(void) {
            8 * ([big unsignedLongLongValue] == 18446744073709551615ULL) + 16 * [a isEqual:[NSNumber numberWithInt:-7]];
 }
 
-int probe_number_is_tagged(void) { return (int)((unsigned long)[NSNumber numberWithInt:5] & 1); }
+int probe_number_is_tagged(void) {
+    const void* bits = (__bridge const void*)[NSNumber numberWithInt:5];
+    return (int)((unsigned long)bits & 1);
+}
 
 int probe_literals_and_subscripts(void) {
     NSArray* array = @[ @10, @20, @30 ];
@@ -464,6 +472,8 @@ int probe_date_adding(void) {
 - (void)setCookie:(NSHTTPCookie*)cookie;
 - (void)deleteCookie:(NSHTTPCookie*)cookie;
 - (NSArray*)cookiesForURL:(NSURL*)url;
+- (NSUInteger)cookieAcceptPolicy;
+- (void)setCookieAcceptPolicy:(NSUInteger)policy;
 @end
 
 @interface NSTask : NSObject
@@ -531,6 +541,96 @@ int probe_url_file(void) {
     return bits;
 }
 
+@interface NSURLComponents : NSObject
++ (id)componentsWithString:(NSString*)string;
+- (void)setScheme:(NSString*)scheme;
+- (void)setHost:(NSString*)host;
+- (void)setPath:(NSString*)path;
+- (void)setQuery:(NSString*)query;
+- (void)setPort:(NSNumber*)port;
+- (NSString*)host;
+- (NSString*)path;
+- (NSString*)percentEncodedPath;
+- (NSArray*)queryItems;
+- (NSURL*)URL;
+@end
+
+@interface NSURLQueryItem : NSObject
+- (NSString*)name;
+- (NSString*)value;
+@end
+
+// Studio reads its pages' messages this way: the msg items' values.
+int probe_url_query_items(void) {
+    NSURLComponents* url = [NSURLComponents componentsWithString:@"https://h.example/m?msg0=%7Ba%3D1&x&msg1=&b+c=d=e"];
+    NSArray* items = [url queryItems];
+    int bits = 0;
+    bits |= ([items count] == 4) << 0;
+    int at = 0;
+    for (NSURLQueryItem* item in items) {
+        NSString* name = [item name];
+        NSString* value = [item value];
+        if (at == 0) bits |= ([name isEqualToString:@"msg0"] && [value isEqualToString:@"{a=1"]) << 1;
+        if (at == 1) bits |= ([name isEqualToString:@"x"] && value == nil) << 2;
+        if (at == 2) bits |= ([name isEqualToString:@"msg1"] && value != nil && [value length] == 0) << 3;
+        if (at == 3) bits |= ([name isEqualToString:@"b+c"] && [value isEqualToString:@"d=e"]) << 4;
+        at++;
+    }
+    bits |= ([[NSURLComponents componentsWithString:@"https://h.example/m"] queryItems] == nil) << 5;
+    NSArray* none = [[NSURLComponents componentsWithString:@"https://h.example/m?"] queryItems];
+    bits |= (none != nil && [none count] == 0) << 6;
+    return bits;
+}
+
+// Studio builds its cookie store's key this way; a nil URL fails its start-up.
+int probe_url_components(void) {
+    NSURLComponents* built = [[NSURLComponents alloc] init];
+    [built setScheme:@"https"];
+    [built setHost:@"www.roblox.com"];
+    [built setPath:@"/a b"];
+    [built setQuery:@"x=1"];
+    int bits = 0;
+    bits |= [[[built URL] absoluteString] isEqualToString:@"https://www.roblox.com/a%20b?x=1"] << 0;
+    [built setPort:[NSNumber numberWithInt:8080]];
+    bits |= ([[[built URL] port] intValue] == 8080) << 1;
+    NSURLComponents* parsed = [NSURLComponents componentsWithString:@"http://h.example/p%2Fq"];
+    bits |= [[parsed host] isEqualToString:@"h.example"] << 2;
+    bits |= [[parsed percentEncodedPath] isEqualToString:@"/p%2Fq"] << 3;
+    bits |= [[parsed path] isEqualToString:@"/p/q"] << 4;
+    bits |= ([NSURLComponents componentsWithString:@"http://bad host/"] == nil) << 5;
+    return bits;
+}
+
+typedef struct {
+    double x, y, width, height;
+} ProbeRect;
+
+@interface NSValue : NSObject
++ (id)valueWithRect:(ProbeRect)rect;
++ (id)valueWithRange:(NSRange)range;
++ (id)valueWithPointer:(const void*)pointer;
+- (ProbeRect)rectValue;
+- (NSRange)rangeValue;
+- (void*)pointerValue;
+- (const char*)objCType;
+- (BOOL)isEqual:(id)other;
+@end
+
+int probe_values(void) {
+    static int target;
+    NSValue* rect = [NSValue valueWithRect:(ProbeRect){1, 2, 3, 4}];
+    ProbeRect r = [rect rectValue];
+    NSRange range = [[NSValue valueWithRange:(NSRange){5, 6}] rangeValue];
+    int bits = 0;
+    bits |= (r.x == 1 && r.y == 2 && r.width == 3 && r.height == 4) << 0;
+    bits |= (range.location == 5 && range.length == 6) << 1;
+    bits |= ([[NSValue valueWithPointer:&target] pointerValue] == &target) << 2;
+    bits |= [rect isEqual:[NSValue valueWithRect:(ProbeRect){1, 2, 3, 4}]] << 3;
+    bits |= ![rect isEqual:[NSValue valueWithRect:(ProbeRect){1, 2, 3, 5}]] << 4;
+    bits |= ([rect objCType][0] == '{') << 5;
+    return bits;
+}
+
 @interface NSString (Contents)
 + (id)stringWithContentsOfFile:(NSString*)path encoding:(NSUInteger)encoding error:(id*)error;
 + (id)stringWithContentsOfURL:(NSURL*)url encoding:(NSUInteger)encoding error:(id*)error;
@@ -580,6 +680,22 @@ int probe_cookies(void) {
     bits |= ([[[NSHTTPCookieStorage sharedHTTPCookieStorage] cookiesForURL:[NSURL URLWithString:@"https://other.org/a"]]
                  count] == 0)
             << 4;
+    return bits;
+}
+
+int probe_cookie_policy(void) {
+    NSHTTPCookieStorage* storage = [NSHTTPCookieStorage sharedHTTPCookieStorage];
+    NSURL* url = [NSURL URLWithString:@"https://policy.example/"];
+    NSDictionary* fields = @{@"Set-Cookie" : @"p=1; Path=/"};
+    id cookie = [[NSHTTPCookie cookiesWithResponseHeaderFields:fields forURL:url] objectAtIndex:0];
+    int bits = [storage cookieAcceptPolicy] == 0;
+    [storage setCookieAcceptPolicy:1];
+    [storage setCookie:cookie];
+    bits |= ([storage cookieAcceptPolicy] == 1 && [[storage cookiesForURL:url] count] == 0) << 1;
+    [storage setCookieAcceptPolicy:0];
+    [storage setCookie:cookie];
+    bits |= ([[storage cookiesForURL:url] count] == 1) << 2;
+    [storage deleteCookie:cookie];
     return bits;
 }
 
@@ -661,6 +777,16 @@ int probe_task(void) {
     NSTask* task = [NSTask launchedTaskWithLaunchPath:@"/bin/sh" arguments:arguments];
     [task waitUntilExit];
     return [task terminationStatus];
+}
+
+int probe_open_command(void) {
+    NSTask* show = [NSTask launchedTaskWithLaunchPath:@"/usr/bin/open"
+                                            arguments:[NSArray arrayWithObjects:@"-R", @"/a b/c.lua", nil]];
+    [show waitUntilExit];
+    NSTask* open = [NSTask launchedTaskWithLaunchPath:@"/usr/bin/open"
+                                            arguments:[NSArray arrayWithObjects:@"/a b", nil]];
+    [open waitUntilExit];
+    return [show terminationStatus] | [open terminationStatus] << 1;
 }
 
 int probe_relaunch(void) {
@@ -791,7 +917,10 @@ int probe_cf_create_autoreleases_nothing(void) {
     return (int)leftover;
 }
 
-static int is_tagged_object(id object) { return (int)((unsigned long)(__bridge void*)object & 1); }
+static int is_tagged_object(id object) {
+    const void* bits = (__bridge const void*)object;
+    return (int)((unsigned long)bits & 1);
+}
 
 int probe_short_strings_are_tagged(void) {
     NSString* small = [NSString stringWithUTF8String:"hello"];
@@ -823,7 +952,27 @@ int probe_short_strings_are_tagged(void) {
 + (id)defaultManager;
 - (BOOL)fileExistsAtPath:(NSString*)path;
 - (BOOL)fileExistsAtPath:(NSString*)path isDirectory:(BOOL*)isDirectory;
+- (BOOL)trashItemAtURL:(NSURL*)url resultingItemURL:(NSURL**)resulting error:(id*)error;
+- (BOOL)getRelationship:(long*)relationship
+       ofDirectoryAtURL:(NSURL*)directory
+            toItemAtURL:(NSURL*)item
+                  error:(id*)error;
 @end
+
+@interface NSError : NSObject
+- (long)code;
+@end
+
+// 1 when it worked, else the error's code.
+int probe_trash(void) {
+    id error = nil;
+    NSURL* moved = [NSURL URLWithString:@"https://unset.example"];
+    BOOL ok = [[NSFileManager defaultManager] trashItemAtURL:[NSURL fileURLWithPath:@"/a b/c.lua"]
+                                            resultingItemURL:&moved
+                                                       error:&error];
+    if (moved != nil || ok != (error == nil)) return -1;
+    return ok ? 1 : (int)[(NSError*)error code];
+}
 
 // Both files exist; `hidden` was handed to set_hidden_files.
 int probe_hidden_file(const char* hidden, const char* shown) {
@@ -915,6 +1064,349 @@ int probe_notification_center(void) {
     [copy release];
     [watcher release];
     return bits;
+}
+
+// NSURLRelationship (0 contains, 1 same, 2 other), or minus the NSError code when the call fails.
+long probe_relationship(const char* directory, const char* item) {
+  long relationship = -1;
+  id error = nil;
+  NSURL* d = [NSURL fileURLWithPath:[NSString stringWithUTF8String:directory]];
+  NSURL* i = [NSURL fileURLWithPath:[NSString stringWithUTF8String:item]];
+  if (![[NSFileManager defaultManager] getRelationship:&relationship ofDirectoryAtURL:d toItemAtURL:i error:&error]) {
+    return error != nil ? -[(NSError*)error code] : -1;
+  }
+  return relationship;
+}
+
+extern const void* kCFRunLoopCommonModes;
+extern const void* CFRunLoopGetCurrent(void);
+extern double CFAbsoluteTimeGetCurrent(void);
+extern signed char CFEqual(CFTypeRef, CFTypeRef);
+extern CFTypeRef CFArrayCreateMutable(const void*, CFIndex, const void*);
+extern void CFArrayAppendValue(CFTypeRef, const void*);
+extern CFIndex CFDataGetLength(CFTypeRef);
+extern const unsigned char* CFDataGetBytePtr(CFTypeRef);
+extern CFTypeRef CFPropertyListCreateData(const void*, CFTypeRef, CFIndex, unsigned long, CFTypeRef*);
+extern CFTypeRef CFPropertyListCreateWithData(const void*, CFTypeRef, unsigned long, CFIndex*, CFTypeRef*);
+
+// Bit 0/1: binary and XML come back equal; bit 2/3: each reports its format.
+int probe_cf_property_list_round_trip(void) {
+    CFTypeRef key = CFStringCreateWithCString(0, "n", 0x0600), wide_key = CFStringCreateWithCString(0, "w", 0x0600);
+    CFTypeRef wide = CFStringCreateWithCString(0, "h\xc3\xa9llo & <x>", 0x08000100);
+    long big = 1L << 40;
+    CFTypeRef n = CFNumberCreate(0, 4, &big);
+    CFTypeRef items = CFArrayCreateMutable(0, 0, &kCFTypeArrayCallBacks);
+    CFArrayAppendValue(items, wide);
+    CFArrayAppendValue(items, n);
+    CFTypeRef dict = CFDictionaryCreateMutable(0, 0, 0, 0);
+    CFDictionarySetValue(dict, key, items);
+    CFDictionarySetValue(dict, wide_key, wide);
+    int result = 0;
+    const CFIndex formats[2] = {200, 100};
+    for (int i = 0; i < 2; ++i) {
+        CFTypeRef data = CFPropertyListCreateData(0, dict, formats[i], 0, 0);
+        CFIndex format = 0;
+        CFTypeRef back = data != 0 ? CFPropertyListCreateWithData(0, data, 0, &format, 0) : 0;
+        if (back != 0 && CFEqual(back, dict)) result |= 1 << i;
+        if (format == formats[i]) result |= 4 << i;
+        if (back != 0) CFRelease(back);
+        if (data != 0) CFRelease(data);
+    }
+    CFRelease(dict);
+    CFRelease(items);
+    CFRelease(n);
+    CFRelease(wide);
+    CFRelease(wide_key);
+    CFRelease(key);
+    return result;
+}
+
+typedef struct {
+    CFIndex version;
+    void* info;
+    const void* retain;
+    const void* release;
+    const void* copy_description;
+} CFContext;
+
+extern CFTypeRef CFRunLoopObserverCreate(const void*, unsigned long, signed char, CFIndex,
+                                         void (*)(CFTypeRef, unsigned long, void*), CFContext*);
+extern void CFRunLoopAddObserver(const void*, CFTypeRef, const void*);
+extern signed char CFRunLoopContainsObserver(const void*, CFTypeRef, const void*);
+extern void CFRunLoopObserverInvalidate(CFTypeRef);
+extern CFTypeRef CFRunLoopTimerCreateWithHandler(const void*, double, double, unsigned long, CFIndex,
+                                                 void (^)(CFTypeRef));
+extern void CFRunLoopAddTimer(const void*, CFTypeRef, const void*);
+
+static void note_activity(CFTypeRef observer, unsigned long activity, void* info) {
+    (void)observer;
+    *(unsigned long*)info |= activity;
+}
+
+// Activities seen in one run, plus 0x100 when the timer fired and 0x200 when
+// the invalidated observer left the loop.
+int probe_cf_run_loop_observer(void) {
+    unsigned long seen = 0;
+    CFContext context = {0, &seen, 0, 0, 0};
+    CFTypeRef observer = CFRunLoopObserverCreate(0, 0x0fffffff, 1, 0, note_activity, &context);
+    const void* loop = CFRunLoopGetCurrent();
+    CFRunLoopAddObserver(loop, observer, kCFRunLoopCommonModes);
+    __block int fired = 0;
+    CFTypeRef timer = CFRunLoopTimerCreateWithHandler(0, CFAbsoluteTimeGetCurrent() + 0.005, 0, 0, 0,
+                                                      ^(CFTypeRef t) {
+                                                          (void)t;
+                                                          fired = 1;
+                                                      });
+    CFRunLoopAddTimer(loop, timer, kCFRunLoopCommonModes);
+    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, 0);
+    CFRunLoopObserverInvalidate(observer);
+    int result = (int)seen | (fired ? 0x100 : 0) | (CFRunLoopContainsObserver(loop, observer, kCFRunLoopCommonModes) ? 0 : 0x200);
+    CFRelease(timer);
+    CFRelease(observer);
+    return result;
+}
+
+extern CFTypeRef CFRunLoopTimerCreate(const void*, double, double, unsigned long, CFIndex,
+                                      void (*)(CFTypeRef, void*), CFContext*);
+extern double CFRunLoopTimerGetInterval(CFTypeRef);
+extern void CFRunLoopTimerInvalidate(CFTypeRef);
+
+typedef struct {
+    int fired, retained, released;
+} TimerCounts;
+
+static void count_fire(CFTypeRef timer, void* info) {
+    (void)timer;
+    ((TimerCounts*)info)->fired++;
+}
+static const void* count_retain(const void* info) {
+    ((TimerCounts*)info)->retained++;
+    return info;
+}
+static void count_release(const void* info) { ((TimerCounts*)info)->released++; }
+
+// 1 the callout ran with its info, 2 the interval reads back, 4 info was
+// retained once, 8 and released once the timer was gone.
+int probe_cf_callout_timer(void) {
+    TimerCounts counts = {0, 0, 0};
+    CFContext context = {0, &counts, (const void*)count_retain, (const void*)count_release, 0};
+    CFTypeRef timer = CFRunLoopTimerCreate(0, CFAbsoluteTimeGetCurrent() + 0.005, 0.25, 0, 0, count_fire, &context);
+    if (timer == 0) return 0;
+    CFRunLoopAddTimer(CFRunLoopGetCurrent(), timer, kCFRunLoopCommonModes);
+    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, 0);
+    int result = (counts.fired == 1 ? 1 : 0) | (CFRunLoopTimerGetInterval(timer) == 0.25 ? 2 : 0) |
+                 (counts.retained == 1 ? 4 : 0);
+    CFRunLoopTimerInvalidate(timer);
+    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, 0);
+    CFRelease(timer);
+    return result | (counts.released == 1 ? 8 : 0);
+}
+
+extern int socketpair(int, int, int, int*);
+extern long write(int, const void*, unsigned long);
+extern int close(int);
+extern CFTypeRef CFSocketCreateWithNative(const void*, int, unsigned long,
+                                          void (*)(CFTypeRef, unsigned long, CFTypeRef, const void*, void*),
+                                          CFContext*);
+extern CFTypeRef CFSocketCreateRunLoopSource(const void*, CFTypeRef, CFIndex);
+extern void CFRunLoopAddSource(const void*, CFTypeRef, const void*);
+extern void CFSocketInvalidate(CFTypeRef);
+extern signed char CFSocketIsValid(CFTypeRef);
+
+static void socket_data(CFTypeRef socket, unsigned long type, CFTypeRef address, const void* data, void* info) {
+    (void)socket;
+    (void)address;
+    if (type == 3 && CFDataGetLength(data) == 2 && memcmp(CFDataGetBytePtr(data), "hi", 2) == 0) *(int*)info = 1;
+}
+
+// 1 when the data callback got the bytes, 2 when invalidate took, 4 when it closed the descriptor.
+int probe_cf_socket_data(void) {
+    int fds[2];
+    if (socketpair(1, 1, 0, fds) != 0) return -1;
+    int got = 0;
+    CFContext context = {0, &got, 0, 0, 0};
+    CFTypeRef socket = CFSocketCreateWithNative(0, fds[0], 3, socket_data, &context);
+    CFTypeRef source = CFSocketCreateRunLoopSource(0, socket, 0);
+    CFRunLoopAddSource(CFRunLoopGetCurrent(), source, kCFRunLoopDefaultMode);
+    write(fds[1], "hi", 2);
+    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 1.0, 1);
+    CFSocketInvalidate(socket);
+    int result = got | (CFSocketIsValid(socket) ? 0 : 2) | (close(fds[0]) != 0 ? 4 : 0);
+    CFRelease(source);
+    CFRelease(socket);
+    close(fds[1]);
+    return result;
+}
+
+typedef struct {
+    CFIndex version;
+    void* info;
+    const void *retain, *release, *copy_description, *equal, *hash, *schedule, *cancel;
+    void (*perform)(void*);
+} CFSourceContext;
+
+extern CFTypeRef CFRunLoopSourceCreate(const void*, CFIndex, CFSourceContext*);
+extern void CFRunLoopSourceSignal(CFTypeRef);
+extern void CFRunLoopRemoveSource(const void*, CFTypeRef, const void*);
+
+static void count_perform(void* info) { ++*(int*)info; }
+
+// 1 an empty private mode finishes at once, 2 and runs none of the common work;
+// 4 a private source is handled, 8 only in its mode; 16 the common work still runs later.
+int probe_cf_private_mode(void) {
+    int common = 0, private = 0;
+    __block int fired = 0;
+    CFTypeRef mode = CFStringCreateWithCString(0, "ProbePrivate", 0x0600);
+    const void* loop = CFRunLoopGetCurrent();
+    CFSourceContext common_context = {0, &common, 0, 0, 0, 0, 0, 0, 0, count_perform};
+    CFSourceContext private_context = {0, &private, 0, 0, 0, 0, 0, 0, 0, count_perform};
+    CFTypeRef common_source = CFRunLoopSourceCreate(0, 0, &common_context);
+    CFTypeRef private_source = CFRunLoopSourceCreate(0, 0, &private_context);
+    CFTypeRef timer = CFRunLoopTimerCreateWithHandler(0, CFAbsoluteTimeGetCurrent() - 1, 0, 0, 0, ^(CFTypeRef t) {
+        (void)t;
+        fired = 1;
+    });
+    CFRunLoopAddSource(loop, common_source, kCFRunLoopCommonModes);
+    CFRunLoopAddTimer(loop, timer, kCFRunLoopCommonModes);
+    CFRunLoopSourceSignal(common_source);
+
+    int result = CFRunLoopRunInMode(mode, 0, 1) == 1 ? 1 : 0;
+    CFRunLoopAddSource(loop, private_source, mode);
+    CFRunLoopSourceSignal(private_source);
+    if (CFRunLoopRunInMode(mode, 0, 1) == 4 && private == 1) result |= 4;
+    if (common == 0 && fired == 0) result |= 2;
+    CFRunLoopSourceSignal(private_source);
+    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0, 0);
+    if (private == 1) result |= 8;
+    if (common == 1 && fired == 1) result |= 16;
+
+    CFRunLoopRemoveSource(loop, private_source, mode);
+    CFRunLoopRemoveSource(loop, common_source, kCFRunLoopCommonModes);
+    CFRelease(timer);
+    CFRelease(private_source);
+    CFRelease(common_source);
+    CFRelease(mode);
+    return result;
+}
+
+extern void CFRunLoopSourceInvalidate(CFTypeRef);
+
+typedef struct {
+    int performed, cancelled, released;
+} SourceCounts;
+static void counts_perform(void* info) { ++((SourceCounts*)info)->performed; }
+static void counts_cancel(void* info, const void* loop, CFTypeRef mode) {
+    (void)loop;
+    (void)mode;
+    ++((SourceCounts*)info)->cancelled;
+}
+static void counts_release(const void* info) { ++((SourceCounts*)info)->released; }
+
+// A source in two of the system's modes: 1 leaving one doesn't cancel it, 2 and it still runs;
+// 4 invalidating cancels it once, 8 and the loop lets go of it.
+int probe_cf_source_two_common_modes(void) {
+    SourceCounts counts = {0, 0, 0};
+    const void* loop = CFRunLoopGetCurrent();
+    CFTypeRef tracking = CFStringCreateWithCString(0, "NSEventTrackingRunLoopMode", 0x0600);
+    CFSourceContext context = {0,        &counts, 0, (const void*)counts_release,
+                               0,        0,       0, 0,
+                               (const void*)counts_cancel, counts_perform};
+    CFTypeRef source = CFRunLoopSourceCreate(0, 0, &context);
+    CFRunLoopAddSource(loop, source, kCFRunLoopDefaultMode);
+    CFRunLoopAddSource(loop, source, tracking);
+    CFRunLoopRemoveSource(loop, source, tracking);
+    int result = counts.cancelled == 0 ? 1 : 0;
+    CFRunLoopSourceSignal(source);
+    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0, 0);
+    if (counts.performed == 1) result |= 2;
+    CFRunLoopAddSource(loop, source, tracking);
+    CFRunLoopSourceInvalidate(source);
+    if (counts.cancelled == 1) result |= 4;
+    CFRelease(source);
+    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0, 0);
+    if (counts.released == 1) result |= 8;
+    CFRelease(tracking);
+    return result;
+}
+
+// 1 a run in a private mode waits for its timer and fires it, 2 then finishes with none left;
+// 4 the default mode never fires it.
+int probe_cf_private_timer(void) {
+    __block int fired = 0;
+    CFTypeRef mode = CFStringCreateWithCString(0, "ProbePrivateTimer", 0x0600);
+    const void* loop = CFRunLoopGetCurrent();
+    CFTypeRef timer = CFRunLoopTimerCreateWithHandler(0, CFAbsoluteTimeGetCurrent() + 0.02, 0, 0, 0, ^(CFTypeRef t) {
+        (void)t;
+        ++fired;
+    });
+    CFRunLoopAddTimer(loop, timer, mode);
+    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, 0);
+    int result = fired == 0 ? 4 : 0;
+    const int ran = CFRunLoopRunInMode(mode, 1.0, 0);
+    if (fired == 1) result |= 1;
+    if (ran == 1) result |= 2;
+    CFRelease(timer);
+    CFRelease(mode);
+    return result;
+}
+
+// 1 when a socket scheduled in two modes still delivers in one after leaving the other.
+int probe_cf_socket_two_modes(void) {
+    int fds[2];
+    if (socketpair(1, 1, 0, fds) != 0) return -1;
+    int got = 0;
+    CFContext context = {0, &got, 0, 0, 0};
+    CFTypeRef mode = CFStringCreateWithCString(0, "ProbePrivateSocket", 0x0600);
+    CFTypeRef socket = CFSocketCreateWithNative(0, fds[0], 3, socket_data, &context);
+    CFTypeRef source = CFSocketCreateRunLoopSource(0, socket, 0);
+    CFRunLoopAddSource(CFRunLoopGetCurrent(), source, kCFRunLoopDefaultMode);
+    CFRunLoopAddSource(CFRunLoopGetCurrent(), source, mode);
+    CFRunLoopRemoveSource(CFRunLoopGetCurrent(), source, mode);
+    write(fds[1], "hi", 2);
+    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 1.0, 1);
+    CFSocketInvalidate(socket);
+    CFRelease(source);
+    CFRelease(socket);
+    CFRelease(mode);
+    close(fds[1]);
+    return got;
+}
+
+@protocol AttributedProbe
+- (NSUInteger)length;
+- (id)attributesAtIndex:(NSUInteger)index effectiveRange:(NSRange*)range;
+- (NSUInteger)count;
+- (id)mutableCopy;
+@end
+
+extern CFTypeRef CFAttributedStringCreateMutable(const void*, CFIndex);
+extern void CFAttributedStringReplaceString(CFTypeRef, CFRange, CFTypeRef);
+extern void CFAttributedStringSetAttribute(CFTypeRef, CFRange, CFTypeRef, CFTypeRef);
+extern void CFAttributedStringRemoveAttribute(CFTypeRef, CFRange, CFTypeRef);
+
+// "hello", key on 1..3, removed from 2, then " world" appended: index 3 is
+// its own one-character run with the key, and 4..10 one run without.
+int probe_cf_attributed_string_runs(void) {
+    CFTypeRef text = CFAttributedStringCreateMutable(0, 0);
+    CFTypeRef hello = CFStringCreateWithCString(0, "hello", 0x0600), world = CFStringCreateWithCString(0, " world", 0x0600);
+    CFTypeRef key = CFStringCreateWithCString(0, "k", 0x0600);
+    CFAttributedStringReplaceString(text, (CFRange){0, 0}, hello);
+    CFAttributedStringSetAttribute(text, (CFRange){1, 3}, key, hello);
+    CFAttributedStringRemoveAttribute(text, (CFRange){2, 1}, key);
+    CFAttributedStringReplaceString(text, (CFRange){5, 0}, world);
+    id<AttributedProbe> probe = (__bridge id)text;
+    NSRange keyed = {0, 0}, plain = {0, 0};
+    int result = (int)[probe length];
+    result += 100 * (int)[[probe attributesAtIndex:3 effectiveRange:&keyed] count];
+    result += 1000 * (keyed.location == 3 && keyed.length == 1);
+    result += 10000 * ([[probe attributesAtIndex:6 effectiveRange:&plain] count] == 0 && plain.location == 4 && plain.length == 7);
+    id<AttributedProbe> copied = [(id)probe copy], mutated = [(id)probe mutableCopy];
+    result += 100000 * ([copied length] == 11 && [mutated length] == 11 && [[copied attributesAtIndex:3 effectiveRange:&keyed] count] == 1);
+    CFRelease(key);
+    CFRelease(world);
+    CFRelease(hello);
+    CFRelease(text);
+    return result;
 }
 
 int main(void) { return 0; }

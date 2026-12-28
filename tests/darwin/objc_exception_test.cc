@@ -43,6 +43,10 @@ TEST_F(DarwinObjcExceptions, ThrownObjectsAreCaughtByTheirClass) {
     EXPECT_EQ(call("_probe_throw_objc_object_caught_as_id"), 3);
 }
 
+TEST_F(DarwinObjcExceptions, ThrownObjectsPassCppClassHandlers) {
+    EXPECT_EQ(call("_probe_objc_object_passes_cpp_class_catch"), 4);
+}
+
 TEST_F(DarwinObjcExceptions, FinallyBlocksRunWhileUnwinding) {
     EXPECT_EQ(call("_probe_finally_runs_during_unwind"), 10);
 }

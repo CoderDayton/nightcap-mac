@@ -261,6 +261,8 @@ void ClientLogTail::Poll() {
     fs::file_time_type newest_time = started_;
     for (fs::directory_iterator it(folder_, error), end; !error && it != end; it.increment(error)) {
         if (it->path().extension() != ".log" || !it->is_regular_file(error)) continue;
+        // Studio's logs share the folder, and only the Player is followed.
+        if (it->path().filename().string().find("_Studio_") != std::string::npos) continue;
         const fs::file_time_type written = it->last_write_time(error);
         if (!error && written >= newest_time) {
             newest = it->path();

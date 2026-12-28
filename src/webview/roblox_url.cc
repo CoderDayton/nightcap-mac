@@ -212,6 +212,18 @@ bool is_launch_link(std::string_view uri) {
     return iequals(scheme, "roblox-player") || iequals(scheme, "roblox");
 }
 
+bool is_studio_auth_link(std::string_view uri) {
+    if (uri.size() > kMaxUrlBytes || has_control_bytes(uri)) return false;
+    const std::size_t colon = uri.find(':');
+    return colon != std::string_view::npos && iequals(uri.substr(0, colon), "roblox-studio-auth");
+}
+
+bool is_studio_message(std::string_view uri) {
+    if (uri.size() > kMaxUrlBytes || classify_navigation(uri) != PageAccess::kAllowed) return false;
+    const std::optional<Url> url = parse_url(uri);
+    return host_of(*url) == "studiomsgbus.rbx.com" && url->path == "/message";
+}
+
 namespace {
 
 enum class Shape { kDigits, kWord, kUuid, kEncoded };

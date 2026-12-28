@@ -7,6 +7,7 @@
 
 #include <poll.h>
 #include <signal.h>
+#include <sys/prctl.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -16,6 +17,7 @@
 #include <cstring>
 #include <ctime>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <thread>
 #include <vector>
@@ -175,6 +177,50 @@ TEST_F(DarwinMach, ThreadInfoCountsTheCallersTime) {
     ASSERT_EQ(thread_info(self, abi::DARWIN_THREAD_IDENTIFIER_INFO, &id, &count), abi::DARWIN_KERN_SUCCESS);
     EXPECT_EQ(id.thread_id, static_cast<std::uint64_t>(gettid()));
     EXPECT_EQ(thread_info(0x7f0003, abi::DARWIN_THREAD_BASIC_INFO, &after, &count), abi::DARWIN_MACH_SEND_INVALID_DEST);
+}
+
+// Crashpad's handler snapshots the crashed client's threads through task_threads.
+TEST_F(DarwinMach, ThreadInfoReadsAnotherProcesssThreads) {
+    int ready[2];
+    ASSERT_EQ(pipe(ready), 0);
+    const pid_t child = fork();
+    ASSERT_GE(child, 0);
+    if (child == 0) {
+        prctl(PR_SET_NAME, "nc-crashed");
+        (void)!write(ready[1], "x", 1);
+        pause();
+        _exit(0);
+    }
+    char byte = 0;
+    ASSERT_EQ(read(ready[0], &byte, 1), 1);
+    close(ready[0]);
+    close(ready[1]);
+    // The child may still be between write() and pause(); wait until it sleeps.
+    for (int i = 0; i < 200; ++i) {
+        std::ifstream stat("/proc/" + std::to_string(child) + "/stat");
+        const std::string text((std::istreambuf_iterator<char>(stat)), std::istreambuf_iterator<char>());
+        const std::size_t close_paren = text.rfind(')');
+        if (close_paren != std::string::npos && close_paren + 2 < text.size() && text[close_paren + 2] == 'S') break;
+        usleep(10'000);
+    }
+    const Port thread = mach::other_thread_port(child);
+    ASSERT_NE(thread, 0u);
+
+    abi::thread_basic_info basic{};
+    unsigned count = abi::DARWIN_THREAD_BASIC_INFO_COUNT;
+    EXPECT_EQ(thread_info(thread, abi::DARWIN_THREAD_BASIC_INFO, &basic, &count), abi::DARWIN_KERN_SUCCESS);
+    abi::thread_identifier_info id{};
+    count = abi::DARWIN_THREAD_IDENTIFIER_INFO_COUNT;
+    EXPECT_EQ(thread_info(thread, abi::DARWIN_THREAD_IDENTIFIER_INFO, &id, &count), abi::DARWIN_KERN_SUCCESS);
+    EXPECT_EQ(id.thread_id, static_cast<std::uint64_t>(child));
+    abi::thread_extended_info extended{};
+    count = abi::DARWIN_THREAD_EXTENDED_INFO_COUNT;
+    EXPECT_EQ(thread_info(thread, abi::DARWIN_THREAD_EXTENDED_INFO, &extended, &count), abi::DARWIN_KERN_SUCCESS);
+    EXPECT_STREQ(extended.pth_name, "nc-crashed");
+    EXPECT_EQ(extended.pth_run_state, abi::DARWIN_TH_STATE_WAITING);
+
+    kill(child, SIGKILL);
+    waitpid(child, nullptr, 0);
 }
 
 TEST_F(DarwinMach, HostStatisticsFollowRevisions) {

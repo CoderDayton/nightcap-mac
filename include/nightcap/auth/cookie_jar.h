@@ -5,9 +5,13 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "nightcap/base/result.h"
 
 namespace nightcap::auth {
 
@@ -42,5 +46,9 @@ private:
 
     std::vector<Cookie> cookies_;
 };
+
+// Studio's `.ROBLOSECURITY`, from its jar; nullopt when it has none. Studio saves it under its own name,
+// "/RobloxStudioAuth/.ROBLOSECURITY<user id>", so it isn't kept apart as the client's sign-in is.
+Result<std::optional<std::string>> read_studio_sign_in(const std::filesystem::path& jar_file);
 
 }
