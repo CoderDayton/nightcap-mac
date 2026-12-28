@@ -6,8 +6,8 @@ This file lists Nightcap Mac's releases.
 
 ### Fixed
 
-- **Sign-in window on some desktops:** it no longer fails to load when the desktop session gives apps extra privileges.
-  Studio showed "Embedded Web Browser fail to load".
+- **Sign-in window on some systems:** it no longer fails to load when the desktop session or the system's `bwrap`
+  carries extra privileges. Studio showed "Embedded Web Browser fail to load".
 
 ## 0.3.0 - 2026-12-28
 

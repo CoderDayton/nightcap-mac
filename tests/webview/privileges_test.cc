@@ -27,7 +27,7 @@ int drop_in_a_session_with_capabilities() {
     if (::syscall(SYS_capset, &header, held) != 0) return 2;
     if (::prctl(PR_CAP_AMBIENT, PR_CAP_AMBIENT_RAISE, CAP_WAKE_ALARM, 0, 0) != 0) return 3;
 
-    if (!drop_inherited_capabilities()) return 4;
+    if (!shed_capabilities()) return 4;
     if (::prctl(PR_CAP_AMBIENT, PR_CAP_AMBIENT_IS_SET, CAP_WAKE_ALARM, 0, 0) != 0) return 5;
     if (::syscall(SYS_capget, &header, held) != 0) return 6;
     for (const auto& part : held) {
