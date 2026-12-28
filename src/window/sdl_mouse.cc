@@ -131,7 +131,7 @@ void OutsideLock::Follow(SDL_Window* window, bool xwayland) {
     Release();
     if (window == nullptr) return;
     SDL_SetHint(SDL_HINT_MOUSE_EMULATE_WARP_WITH_RELATIVE, "0");
-    // XWayland can't hold a visible cursor still.
+    // XWayland can't hold a visible cursor still; graphics::HeldCursor stands in for it.
     SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_CURSOR_VISIBLE, xwayland ? "0" : "1");
     float x = 0.0F, y = 0.0F;
     SDL_GetMouseState(&x, &y);

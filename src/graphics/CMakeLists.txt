@@ -33,6 +33,13 @@ add_library(Nightcap::Graphics ALIAS nightcap_graphics)
 target_include_directories(nightcap_graphics PUBLIC "${PROJECT_SOURCE_DIR}/include")
 target_link_libraries(nightcap_graphics PRIVATE Nightcap::Trace Nightcap::CompileOptions)
 
+if(TARGET SDL3::SDL3)
+  add_library(nightcap_x11 STATIC x11_client.cc x11_held_cursor.cc)
+  add_library(Nightcap::X11 ALIAS nightcap_x11)
+  target_include_directories(nightcap_x11 PUBLIC "${PROJECT_SOURCE_DIR}/include")
+  target_link_libraries(nightcap_x11 PUBLIC SDL3::SDL3 PRIVATE ${CMAKE_DL_LIBS} Nightcap::CompileOptions)
+endif()
+
 find_package(Vulkan QUIET)
 if(NOT TARGET Vulkan::Headers)
   message(STATUS "Nightcap: no Vulkan headers; the Vulkan path is not built")
@@ -102,10 +109,9 @@ add_library(nightcap_vulkan STATIC
   window_drag.cc
   window_looks.cc
   x11_attached_window.cc
-  x11_client.cc
   x11_subwindows.cc
   x11_window_drag.cc)
 add_library(Nightcap::Vulkan ALIAS nightcap_vulkan)
 target_link_libraries(nightcap_vulkan
   PUBLIC Nightcap::VulkanPresentMode Nightcap::VulkanGpus Vulkan::Vulkan SDL3::SDL3 nightcap_vma
-  PRIVATE Nightcap::Trace ${CMAKE_DL_LIBS} Nightcap::CompileOptions)
+  PRIVATE Nightcap::X11 Nightcap::Trace ${CMAKE_DL_LIBS} Nightcap::CompileOptions)

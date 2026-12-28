@@ -8,6 +8,8 @@
 
 #include <SDL3/SDL_video.h>
 
+#include <cstddef>
+
 namespace nightcap::graphics::x11 {
 
 using Id = unsigned long;
@@ -46,6 +48,23 @@ struct SetAttributes {
     long event_mask, do_not_propagate_mask;
     int override_redirect;
     Id colormap, cursor;
+};
+
+struct VisualInfo {
+    void* visual;
+    Id id;
+    int screen, depth, kind;
+    unsigned long red_mask, green_mask, blue_mask;
+    int colormap_size, bits_per_rgb;
+};
+
+struct CursorImage {
+    short x, y;
+    unsigned short width, height, hot_x, hot_y;
+    unsigned long serial;
+    unsigned long* pixels;
+    Id atom;
+    const char* name;
 };
 
 struct KeyboardState {
@@ -88,7 +107,12 @@ struct Xlib {
     ErrorHandler (*set_error_handler)(ErrorHandler);
     Id (*key_symbol)(void*, unsigned char, int, int);
     int (*keyboard_state)(void*, unsigned, KeyboardState*);
+    int (*match_visual)(void*, int, int, int, VisualInfo*);
+    Id (*create_colormap)(void*, Id, void*, int);
+    int (*free_colormap)(void*, Id);
+    int (*free)(void*);
     // Of libXfixes.
+    CursorImage* (*cursor_image)(void*);
     Id (*create_region)(void*, void*, int);
     void (*destroy_region)(void*, Id);
     void (*set_shape_region)(void*, Id, int, int, int, Id);
@@ -101,6 +125,12 @@ const Xlib* Load();
 
 void* DisplayOf(SDL_Window* window);
 Id WindowOf(SDL_Window* window);
+
+// Puts 32-bit pixels, rows `stride` bytes apart, at `x`, `y` in a pixmap of that depth.
+void Upload(const Xlib& xlib, void* display, Id pixmap, void* gc, int depth, const void* pixels, std::size_t stride,
+            int x, int y, int width, int height);
+// The pointer goes to what is behind the window.
+void PassPointer(const Xlib& xlib, void* display, Id window);
 
 }  // namespace nightcap::graphics::x11
 

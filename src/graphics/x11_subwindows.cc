@@ -19,9 +19,7 @@ using x11::Xlib;
 // XCreateWindow's value masks and constants.
 constexpr unsigned long kBitGravity = 1UL << 4;
 constexpr int kNorthWest = 1;
-constexpr int kInputShape = 2;
 constexpr int kRedirectAutomatic = 0;
-constexpr int kZPixmap = 2;
 
 // What a window shows, kept as its background.
 struct Picture {
@@ -115,17 +113,7 @@ struct X11Subwindows::Impl {
             from = reinterpret_cast<const char*>(scratch.data());
             stride = static_cast<std::size_t>(width) * 4;
         }
-        x11::Image image{};
-        image.width = width, image.height = height;
-        image.format = kZPixmap;
-        image.data = const_cast<char*>(from);
-        image.bitmap_unit = image.bitmap_pad = image.bits_per_pixel = 32;
-        image.depth = depth;
-        image.bytes_per_line = static_cast<int>(stride);
-        image.red_mask = 0xff0000, image.green_mask = 0xff00, image.blue_mask = 0xff;
-        if (x.init_image(&image) == 0) return;
-        x.put_image(display, to.pixmap, gc, &image, 0, 0, box.x0, box.y0, static_cast<unsigned>(width),
-                    static_cast<unsigned>(height));
+        x11::Upload(x, display, to.pixmap, gc, depth, from, stride, box.x0, box.y0, width, height);
     }
 
     PaintResult Show(Id on, Picture& held, const std::uint32_t* pixels, int width, int height, std::size_t stride,
@@ -223,9 +211,7 @@ ViewSurfaces::Child* X11Subwindows::Add() {
     const Id window = s.x.create_window(s.display, s.window, 0, 0, 1, 1, 0, 0, 0, nullptr, kBitGravity, &look);
     if (window == 0) return nullptr;
     // The pointer stays on SDL's window.
-    const Id nothing = s.x.create_region(s.display, nullptr, 0);
-    s.x.set_shape_region(s.display, window, kInputShape, 0, 0, nothing);
-    s.x.destroy_region(s.display, nothing);
+    x11::PassPointer(s.x, s.display, window);
     if (s.keep_covered) s.x.redirect_window(s.display, window, kRedirectAutomatic);
     s.x.flush(s.display);
     auto* const child = new Child;

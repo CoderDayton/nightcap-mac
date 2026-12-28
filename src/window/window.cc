@@ -18,6 +18,7 @@
 #include <unordered_map>
 #include <variant>
 
+#include "nightcap/graphics/held_cursor.h"
 #include "nightcap/graphics/present_mode_policy.h"
 #include "nightcap/graphics/surface_commits.h"
 #include "nightcap/platform/application.h"
@@ -107,6 +108,8 @@ struct Host {
     std::unique_ptr<SteamOverlayBridge> steam;
     std::unique_ptr<OutsideCursor> outside_cursor;
     OutsideLock outside_lock;
+    // The pointer as `outside_lock` found it, on XWayland.
+    std::unique_ptr<graphics::HeldCursor> held_cursor;
     // Kept here as well as in the grab, which goes with the game window.
     std::optional<MouseLockHook> client_lock;
 
@@ -921,6 +924,16 @@ SDL_Window* WindowToLock(const Host& host) {
     return lock.any_window && (lock.center || lock.current_position) ? focused : nullptr;
 }
 
+void FollowOutsideLock(Host& host) {
+    SDL_Window* const wanted = WindowToLock(host);
+    if (host.xwayland && wanted != nullptr && wanted != host.outside_lock.window()) {
+        host.held_cursor = graphics::HeldCursor::Take(wanted);
+    }
+    host.outside_lock.Follow(wanted, host.xwayland);
+    if (host.outside_lock.window() == nullptr) host.held_cursor.reset();
+    if (host.held_cursor != nullptr) host.held_cursor->Show(SDL_CursorVisible());
+}
+
 }
 
 bool DispatchEvents() {
@@ -943,7 +956,7 @@ bool DispatchEvents() {
         std::fprintf(stderr, "  [input] SDL pointer capture state update failed\n");
     }
     if (mouse != nullptr) SendRecenter(host, *mouse);
-    host.outside_lock.Follow(WindowToLock(host), host.xwayland);
+    FollowOutsideLock(host);
 
     const std::uint64_t now = SDL_GetTicksNS();
     if (!(WantsUnthrottledPresents() && host.has_os_pumped && now - host.last_os_pump_ns < kUnthrottledPumpNs)) {
@@ -1210,6 +1223,7 @@ void Stop() {
     Host& host = *MainHost();
     if (g_trace.load(std::memory_order_relaxed)) std::fprintf(stderr, "  [window] shutdown\n");
     SaveNow(host);
+    host.held_cursor.reset();
     host.outside_lock.Release();
     ReleaseGameOwners(host);
     if (host.saver != nullptr) {
