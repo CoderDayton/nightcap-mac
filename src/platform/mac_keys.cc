@@ -32,6 +32,20 @@ std::uint32_t MacModifierFlags(std::uint32_t sdl_keymod) {
     return flags;
 }
 
+std::uint32_t LayoutKey(std::uint32_t sdl_scancode, std::uint32_t sdl_keymod) {
+    return SDL_GetKeyFromScancode(static_cast<SDL_Scancode>(sdl_scancode), static_cast<SDL_Keymod>(sdl_keymod), false);
+}
+
+bool SlashKeys::Press(std::uint32_t sdl_scancode, std::uint32_t sdl_keymod, bool repeat, bool text_box_focused) {
+    if (repeat) return held_.contains(sdl_scancode);
+    held_.erase(sdl_scancode);
+    if (text_box_focused || (sdl_keymod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) != 0) return false;
+    if (sdl_scancode != SDL_SCANCODE_KP_DIVIDE && lookup_(sdl_scancode, sdl_keymod) != SDLK_SLASH) return false;
+    if (lookup_(SDL_SCANCODE_SLASH, SDL_KMOD_NONE) == SDLK_SLASH) return false;
+    held_.insert(sdl_scancode);
+    return true;
+}
+
 std::uint32_t MacKeyCode(std::uint32_t sdl_scancode) {
     const auto code = static_cast<SDL_Scancode>(sdl_scancode);
     if (code >= SDL_SCANCODE_A && code <= SDL_SCANCODE_Z) return kLetters[code - SDL_SCANCODE_A];

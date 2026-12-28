@@ -35,6 +35,8 @@ This file lists Nightcap Mac's releases.
   desktops show as a crashed program. It now closes normally.
 - **Local proxy tools:** with a proxy on your own computer set in Settings, the game now starts with `HTTPS_PROXY`
   already set, so tools that check how it was started see it.
+- **Opening chat with / on other keyboard layouts:** on layouts such as German, only the key where a US keyboard has /
+  opened chat. The keys that type / now open it too, including the one on the number pad.
 
 ## 0.2.7 - 2026-12-24
 

@@ -390,6 +390,9 @@ private:
                     r.kind = EventKind::kPaste;
                 } else {
                     platform::KeyCharacters typed = platform::KeyCharactersFor(key->scancode, key->modifiers, typing);
+                    if (key->pressed ? slash_keys_.Press(key->scancode, key->modifiers, key->repeat, typing)
+                                     : slash_keys_.Release(key->scancode))
+                        r.key = MacKeyCode(SDL_SCANCODE_SLASH);
                     r.text = std::move(typed.text);
                     r.unmodified_text = std::move(typed.ignoring_modifiers);
                 }
@@ -423,6 +426,7 @@ private:
     std::vector<void*> contexts_;
     std::vector<RawEvent>* out_ = nullptr;
     platform::SdlGamepadManager pad_;
+    platform::SlashKeys slash_keys_;
     window::CursorImagePtr last_custom_;
     window::CursorShape cursor_shape_ = window::CursorShape::kArrow;
     window::CursorImagePtr cursor_image_;
