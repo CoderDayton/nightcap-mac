@@ -602,8 +602,6 @@ int probe_running_self(void) {
     id running = [NSRunningApplication runningApplicationsWithBundleIdentifier:[[NSBundle mainBundle] bundleIdentifier]];
     return [running count] == 1 ? [[running firstObject] processIdentifier] : -(int)[running count];
 }
-static int g_running_in_event;
-int probe_running_in_event(void) { return g_running_in_event; }
 
 @interface EventDelegate : NSObject
 @end
@@ -619,7 +617,6 @@ int probe_running_in_event(void) { return g_running_in_event; }
     g_open_at = ++g_launch_step;
     g_opened++;
     g_last_link_length = (int)[[[event paramDescriptorForKeyword:'----'] stringValue] length];
-    g_running_in_event = probe_running_self();
 }
 - (void)applicationDidFinishLaunching:(id)notification {
     g_did_at = ++g_launch_step;

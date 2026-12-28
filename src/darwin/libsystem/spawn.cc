@@ -336,6 +336,8 @@ void set_spawn_runner(std::vector<std::string> command) { runner_command() = std
 
 int spawn_process(const SpawnRequest& request, pid_t* pid) {
     std::string program = resolve_program(request.program.c_str(), request.search_path);
+    // Nightcap installs Studio's updates; Studio's own installer would replace files Nightcap manages.
+    if (program.ends_with("/RobloxStudioInstaller")) return EPERM;
     const bool helper = !runner_command().empty() && is_macho_file(program);
     std::vector<std::string> words = helper ? runner_command() : std::vector<std::string>{};
     words.push_back(program);

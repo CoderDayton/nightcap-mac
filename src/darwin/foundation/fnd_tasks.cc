@@ -17,6 +17,7 @@
 
 #include "fnd.h"
 #include "fnd_url.h"
+#include "nightcap/darwin/coregraphics.h"
 #include "nightcap/darwin/dispatch.h"
 #include "nightcap/darwin/foundation.h"
 #include "nightcap/darwin/libsystem.h"
@@ -180,7 +181,11 @@ Id task_launched(Class cls, Sel, Id path, Id arguments) {
     task_set_path(task, nullptr, path);
     task_set_arguments(task, nullptr, arguments);
     std::string problem;
-    task_start(task, problem);
+    // Studio takes any task for a started one, its installer included.
+    if (!task_start(task, problem) && host_displays()) {
+        objc::release(task);
+        return nullptr;
+    }
     return keep(task);
 }
 void task_wait(Id self, Sel) {
@@ -438,7 +443,6 @@ struct UrlHandler {
     Id target = nullptr;
     Sel action = nullptr;
 } g_url_handler;
-bool g_sending_url = false;
 
 void apple_events_set_handler(Id, Sel, Id target, Sel action, std::uint32_t event_class, std::uint32_t event) {
     if (event_class == kGetUrl && event == kGetUrl) g_url_handler = {target, action};
@@ -478,12 +482,8 @@ bool takes_url_events() { return g_url_handler.target != nullptr && g_url_handle
 
 void send_url_event(std::string_view url) {
     if (!takes_url_events()) return;
-    g_sending_url = true;
     objc::send<void>(g_url_handler.target, g_url_handler.action, url_event(url), url_event({}));
-    g_sending_url = false;
 }
-
-bool sending_url_event() { return g_sending_url; }
 
 void define_tasks() {
     Class root = &objc::g_nsobject_class;

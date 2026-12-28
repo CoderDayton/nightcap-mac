@@ -13,6 +13,7 @@ This file lists Nightcap Mac's releases.
   to load".
 - **Login via Browser in Studio:** your browser can now hand the sign-in back to Studio. If it opens another app, turn on
   Browser sign-in under Settings > System on the launcher's Studio side.
+- **Signing out of Studio:** it no longer gets stuck on "Closing down all open places...".
 
 ## 0.3.0 - 2026-12-28
 
