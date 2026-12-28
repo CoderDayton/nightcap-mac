@@ -5,7 +5,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <set>
+#include <utility>
 
 #include "nightcap/settings/fflags/preset.h"
 #include "settings/common/text.h"
@@ -63,6 +65,16 @@ std::string FlagValueJson(const FlagValue& value) {
 }
 
 bool SameFlagValue(const FlagValue& a, const FlagValue& b) { return Canonical(a) == Canonical(b); }
+
+bool FitsFlagType(std::string_view name, const FlagValue& value) {
+    if (!name.starts_with("FInt") && !name.starts_with("DFInt") && !name.starts_with("SFInt")) return true;
+    if (const auto* text = std::get_if<std::string>(&value)) {
+        std::int32_t parsed = 0;
+        return std::from_chars(text->data(), text->data() + text->size(), parsed).ec != std::errc::result_out_of_range;
+    }
+    const auto* number = std::get_if<std::int64_t>(&value);
+    return number == nullptr || std::in_range<std::int32_t>(*number);
+}
 
 const Preset* PresetState::Find(std::string_view name) const {
     const auto found = std::ranges::find_if(presets, [&](const Preset& p) { return SameNames(p.name, name); });

@@ -140,6 +140,14 @@ std::string FFlagsEditor::Text() const {
 std::expected<void, config::FflagsFault> FFlagsEditor::ApplyText(std::string_view text) {
     auto flags = FlagsInText(text);
     if (!flags) return std::unexpected(flags.error());
+    for (const PresetFlag& flag : *flags) {
+        if (!FitsFlagType(flag.name, flag.value)) {
+            config::FflagsFault fault;
+            fault.kind = config::FflagsFault::Kind::kOutOfRange;
+            fault.name = flag.name;
+            return std::unexpected(std::move(fault));
+        }
+    }
     Reconcile(staged_, *flags);
     staged_text_ = std::string(text);
     text_fault_.reset();

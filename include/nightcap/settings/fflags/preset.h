@@ -21,6 +21,8 @@ using FlagValue = std::variant<bool, std::int64_t, std::string>;
 std::optional<FlagValue> ParseFlagValue(std::string_view json);
 std::string FlagValueJson(const FlagValue& value);
 bool SameFlagValue(const FlagValue& a, const FlagValue& b);
+// Roblox's integer flags (FInt, DFInt, SFInt) are 32-bit.
+bool FitsFlagType(std::string_view name, const FlagValue& value);
 
 struct PresetFlag {
     std::string name;
@@ -57,7 +59,7 @@ struct FlagRow {
     bool removed = false;
 };
 
-enum class PresetError { kEmptyName, kNameTaken, kNoSuchPreset, kActivePreset, kNoSuchFlag, kBadValue };
+enum class PresetError { kEmptyName, kNameTaken, kNoSuchPreset, kActivePreset, kNoSuchFlag, kBadValue, kOutOfRange };
 
 using PresetResult = std::expected<void, PresetError>;
 

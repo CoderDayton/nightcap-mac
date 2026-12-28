@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <algorithm>
+#include <cstdint>
 
 #include "nightcap/settings/fflags/catalogue.h"
 
@@ -16,10 +17,8 @@ constexpr FlagGroupInfo kGroups[] = {
 
 constexpr N kTrue[] = {"true"};
 constexpr N kZero[] = {"0"};
-constexpr N kZeroZero[] = {"0", "0"};
 constexpr FlagLevel kOnTrue[] = {{"On", "", kTrue}};
 constexpr FlagLevel kOnZero[] = {{"On", "", kZero}};
-constexpr FlagLevel kOnZeroZero[] = {{"On", "", kZeroZero}};
 
 constexpr N kQualityNames[] = {"DFIntDebugFRMQualityLevelOverride"};
 constexpr FlagEffect kQualityEffects[] = {{"Lower: more FPS", false}, {"Higher: looks better", false}};
@@ -34,7 +33,7 @@ constexpr FlagLevel kTextureLevels[] = {
 constexpr FlagEffect kTextureEffects[] = {{"Less video memory", false}, {"Blurrier textures", true}};
 
 constexpr N kGrassNames[] = {"FIntFRMMaxGrassDistance", "FIntFRMMinGrassDistance"};
-constexpr FlagEffect kGrassEffects[] = {{"More FPS", false}, {"No grass", true}};
+constexpr FlagEffect kGrassEffects[] = {{"Lower: more FPS", false}, {"Lower: less grass", true}};
 
 constexpr N kVoxelNames[] = {"DFFlagDebugPauseVoxelizer"};
 constexpr FlagEffect kVoxelEffects[] = {{"More FPS", false}, {"Lighting can look wrong", true}};
@@ -74,8 +73,14 @@ const CatalogFlag kCatalogue[] = {
     {kTextureNames, G::kPerformance, "Texture quality.",
      "Lower uses less video memory. Medium suits 4 GB graphics cards.", kTextureEffects, kTextureLevels, 2,
      std::nullopt},
-    {kGrassNames, G::kPerformance, "Turns grass off.", "Turns grass off for more FPS in grassy maps.", kGrassEffects,
-     kOnZeroZero, 0, std::nullopt},
+    {kGrassNames,
+     G::kPerformance,
+     "How far away grass is drawn.",
+     "How far away grass is drawn. 0 turns grass off. Lower is faster.",
+     kGrassEffects,
+     {},
+     0,
+     FlagNumber{0, INT32_MAX, 10, 0}},
     {kVoxelNames, G::kPerformance, "Stops lighting updates.",
      "Stops lighting updates for more FPS. Light and shadows can look wrong.", kVoxelEffects, kOnTrue, 0, std::nullopt},
     {kCsg0,
