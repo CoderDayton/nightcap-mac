@@ -92,7 +92,7 @@ Rectangle {
     readonly property bool canLaunch: dock.studio.installed !== "" && !dock.studio.starting && !dock.studio.running
         && !dock.studioUpdates.downloading
     readonly property string studioVersion: dock.studio.installed === "" ? ""
-        : qsTr("Studio %1").arg(dock.short(dock.studio.installed))
+        : qsTr("Studio %1").arg(dock.shortVersion(dock.studio.installed))
     // What Studio reports, as `status` does for the game.
     readonly property string studioStatus: dock.studioError !== "" ? "error"
         : dock.studioUpdates.downloading ? "downloading"
@@ -130,12 +130,12 @@ Rectangle {
     readonly property bool failed: dock.player ? dock.error !== "" : dock.studioError !== ""
     // Home and the sidebar carry Nightcap's version.
     readonly property string versions: dock.missing || !dock.updates.known ? ""
-        : qsTr("Roblox %1").arg(dock.short(dock.updates.installedName))
+        : qsTr("Roblox %1").arg(dock.shortVersion(dock.updates.installedName))
 
     signal sideRequested(string side)
 
     // 0.751.0.7511598 as 0.751; Home has the full one.
-    function short(version: string): string {
+    function shortVersion(version: string): string {
         return version.split(".").slice(0, 2).join(".")
     }
 
