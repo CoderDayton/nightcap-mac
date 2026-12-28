@@ -47,6 +47,11 @@ while True:
         if reply:
             os.write(0, b"C" + reply.encode())
         break
+    if packet[:1] == b"K":
+        for path in os.environ.get("NIGHTCAP_TEST_DIALOG_FILES", "").split("|"):
+            if path:
+                os.write(0, b"O" + path.encode())
+        break
     if packet[:1] in (b"S", b"F"):
         if sys.argv[1] == "--alert":
             ready = select.select([0], [], [], 0.2)[0]
@@ -73,6 +78,7 @@ protected:
         ::unsetenv("NIGHTCAP_TEST_DIALOG_LOG");
         ::unsetenv("NIGHTCAP_TEST_DIALOG_EXIT");
         ::unsetenv("NIGHTCAP_TEST_DIALOG_COLOR");
+        ::unsetenv("NIGHTCAP_TEST_DIALOG_FILES");
     }
 
     fs::path helper() const { return dir_.path() / "fake_dialog"; }
@@ -171,6 +177,22 @@ TEST_F(DialogTest, AColorPickerAnswersCancelsAndStops) {
     });
     EXPECT_FALSE(helper->PickColor("#ff3300", stop.get_token()));
     EXPECT_FALSE(helper->PickColor("#ff3300", stop.get_token())) << "stopped before it started";
+}
+
+TEST_F(DialogTest, AFileWindowAnswersEveryPathOrNone) {
+    const std::optional<DialogHelper> helper = DialogHelper::Find(environment_);
+    ASSERT_TRUE(helper);
+    FileQuestion question;
+    question.kind = FileQuestion::Kind::kOpenMany;
+    question.title = "Import";
+    question.location = "/tmp/";
+    question.types = {"Places (*.rbxl)", "All files (*)"};
+    ::setenv("NIGHTCAP_TEST_DIALOG_FILES", "/tmp/a b.rbxl|/tmp/c.rbxl", 1);
+    EXPECT_EQ(helper->PickFiles(question), (std::vector<std::string>{"/tmp/a b.rbxl", "/tmp/c.rbxl"}));
+    EXPECT_EQ(ReadFile(log()), "HImport\nO/tmp/\nTPlaces (*.rbxl)\nTAll files (*)\nKmany\n");
+    ::setenv("NIGHTCAP_TEST_DIALOG_FILES", "", 1);
+    EXPECT_TRUE(helper->PickFiles(question).empty());
+    ::unsetenv("NIGHTCAP_TEST_DIALOG_FILES");
 }
 
 std::size_t thread_count() {

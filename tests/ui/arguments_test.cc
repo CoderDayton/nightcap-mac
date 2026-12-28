@@ -43,6 +43,7 @@ TEST(ArgumentsTest, MonitorsReadPackets) {
     EXPECT_EQ(Parse({"--alert"}).mode, Mode::kAlert);
     EXPECT_TRUE(Parse({"--alert"}).reads_packets());
     EXPECT_EQ(Parse({"--color"}).mode, Mode::kColor);
+    EXPECT_EQ(Parse({"--files"}).mode, Mode::kFiles);
 }
 
 TEST(ArgumentsTest, AnythingElseIsRefused) {
@@ -56,6 +57,7 @@ TEST(ArgumentsTest, AnythingElseIsRefused) {
              {"--progress-monitor", "x"},
              {"--alert", "x"},
              {"--color", "x"},
+             {"--files", "x"},
              {"message"},
              {""}}) {
         EXPECT_EQ(ParseArguments(arguments).mode, Mode::kInvalid) << arguments.front();

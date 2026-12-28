@@ -228,6 +228,28 @@ std::optional<std::string> ask_color(const std::string& color, const std::stop_t
     return g_alert_dialogs->PickColor(color, stop);
 }
 
+std::vector<std::string> ask_files(const nightcap::darwin::appkit::FilePanel& panel) {
+    using Panel = nightcap::darwin::appkit::FilePanel;
+    using Question = nightcap::desktop::FileQuestion;
+    Question question;
+    question.kind = panel.kind == Panel::Kind::kSave     ? Question::Kind::kSave
+                    : panel.kind == Panel::Kind::kFolder ? Question::Kind::kFolder
+                    : panel.many                         ? Question::Kind::kOpenMany
+                                                         : Question::Kind::kOpen;
+    question.title = panel.title;
+    question.accept = panel.accept;
+    if (!panel.folder.empty()) question.location = panel.folder + (panel.folder.ends_with('/') ? "" : "/");
+    question.location += panel.name;
+    for (const nightcap::darwin::appkit::FileType& type : panel.types) {
+        std::string patterns;
+        for (const std::string& extension : type.extensions) patterns += (patterns.empty() ? "*." : " *.") + extension;
+        // Qt reads the patterns from the last brackets, which the name may already have.
+        const std::string name = type.name.substr(0, type.name.find(" ("));
+        question.types.push_back(name + " (" + (patterns.empty() ? "*" : patterns) + ")");
+    }
+    return g_alert_dialogs->PickFiles(question);
+}
+
 std::string self_program() {
     const char* self = std::getenv("NIGHTCAP_RUN_BIN");
     return self != nullptr && self[0] == '/' && access(self, X_OK) == 0
@@ -2096,6 +2118,7 @@ int main(int argc, char** argv, char** envp) {
         if (g_alert_dialogs) {
             nightcap::darwin::set_alert_handler(ask_alert);
             nightcap::darwin::set_color_handler(ask_color);
+            nightcap::darwin::set_file_window_handler(ask_files);
         }
     }
 #ifdef NIGHTCAP_HAS_DESKTOP_GIO

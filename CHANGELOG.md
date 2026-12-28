@@ -15,6 +15,8 @@ This file lists Nightcap Mac's releases.
   Browser sign-in under Settings > System on the launcher's Studio side.
 - **Studio crashing on start:** it now opens when your system sets `QT_QPA_PLATFORM`, which many Wayland setups do.
 - **File windows in Studio:** opening and saving files uses your desktop's file window on every desktop, not only KDE.
+  Desktops without one get Nightcap's.
+- **Studio's size:** `QT_SCALE_FACTOR` and `QT_SCREEN_SCALE_FACTORS` no longer make Studio bigger than your other apps.
 - **Signing out of Studio:** it no longer gets stuck on "Closing down all open places..." or crashes afterwards.
 
 ## 0.3.0 - 2026-12-28

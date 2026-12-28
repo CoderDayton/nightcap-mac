@@ -453,7 +453,9 @@ TEST_F(DarwinSystem, AHomeOfItsOwnStandsInForTheHosts) {
 
 TEST_F(DarwinSystem, TheDesktopsQtSettingsAreHiddenFromTheMacsQt) {
     const auto variable = fn<const char* (*)(const char*)>("_probe_getenv");
-    for (const char* name : {"QT_QPA_PLATFORMTHEME", "QT_QPA_PLATFORM", "QT_STYLE_OVERRIDE", "QT_PLUGIN_PATH"}) {
+    for (const char* name :
+         {"QT_QPA_PLATFORMTHEME", "QT_QPA_PLATFORM", "QT_STYLE_OVERRIDE", "QT_PLUGIN_PATH", "QT_SCALE_FACTOR",
+          "QT_SCREEN_SCALE_FACTORS"}) {
         const char* const inherited = std::getenv(name);
         const std::optional<std::string> before =
             inherited != nullptr ? std::optional<std::string>(inherited) : std::nullopt;

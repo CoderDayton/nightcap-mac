@@ -354,6 +354,15 @@ TEST_F(SdlBackendTest, AFilePanelOpensTheDesktopsFileWindow) {
               std::string::npos)
         << arguments();
 
+    // One that doesn't start: Nightcap's own window is asked instead.
+    std::ofstream(tool) << "#!/bin/sh\n[ \"$1\" = --version ] && { echo 4.0.1; exit 0; }\nexit 5\n";
+    set_file_window_handler(+[](const appkit::FilePanel& asked_panel) {
+        return std::vector<std::string>{"/own/" + asked_panel.name + "." + asked_panel.types.at(0).extensions.at(0)};
+    });
+    EXPECT_EQ(pick(panel, ""), std::vector<std::string>{"/own/Place.rbxl.rbxl"});
+    set_file_window_handler(nullptr);
+    EXPECT_TRUE(pick(panel, "").empty());
+
     SDL_ResetHint(SDL_HINT_FILE_DIALOG_DRIVER);
     ::setenv("PATH", path.c_str(), 1);
     fs::remove_all(folder);

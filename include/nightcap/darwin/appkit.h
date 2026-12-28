@@ -398,6 +398,12 @@ void set_alert_handler(AlertHandler handler);
 using ColorHandler = std::optional<std::string> (*)(const std::string& color, const std::stop_token& stop);
 void set_color_handler(ColorHandler handler);
 
+// Shows a file window where the desktop has none and waits for the paths picked, on a thread of its own; none when
+// cancelled.
+using FileWindowHandler = std::vector<std::string> (*)(const appkit::FilePanel& panel);
+void set_file_window_handler(FileWindowHandler handler);
+FileWindowHandler file_window_handler();
+
 void set_appearance(appkit::Appearance appearance);
 
 void reset_app_launch_for_testing();
