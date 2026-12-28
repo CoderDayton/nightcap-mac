@@ -5,6 +5,7 @@
 
 #include <filesystem>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -27,6 +28,8 @@ public:
     // Where the sockets go: this folder, or a short one in the runtime folder when a socket's path would not fit here.
     const std::filesystem::path& sockets() const { return sockets_; }
     std::filesystem::path channel_path() const { return sockets_ / "channel.sock"; }
+    // Where the browser's answer to one sign-in goes. As long as channel.sock, so it fits wherever that does.
+    std::filesystem::path sign_in_path(std::string_view key) const { return sockets_ / ("in-" + std::string(key)); }
 
 private:
     InstanceDir(std::filesystem::path path, std::filesystem::path sockets)

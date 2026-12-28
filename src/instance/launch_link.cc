@@ -4,6 +4,8 @@
 #include "nightcap/instance/launch_link.h"
 
 #include <array>
+#include <cstdint>
+#include <format>
 
 namespace nightcap::instance {
 namespace {
@@ -55,6 +57,28 @@ bool ends_json_string_value(std::string_view text, std::size_t at) {
     return value <= 0x20 || value == 0x7f || (text[at] == '"' && (at == 0 || text[at - 1] != '\\'));
 }
 
+int hex_digit(char byte) {
+    if (byte >= '0' && byte <= '9') return byte - '0';
+    const char letter = lower(byte);
+    return letter >= 'a' && letter <= 'f' ? letter - 'a' + 10 : -1;
+}
+
+std::string percent_decoded(std::string_view text) {
+    std::string out;
+    out.reserve(text.size());
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        const bool escaped =
+            text[i] == '%' && i + 2 < text.size() && hex_digit(text[i + 1]) >= 0 && hex_digit(text[i + 2]) >= 0;
+        if (!escaped) {
+            out.push_back(text[i]);
+            continue;
+        }
+        out.push_back(static_cast<char>(hex_digit(text[i + 1]) * 16 + hex_digit(text[i + 2])));
+        i += 2;
+    }
+    return out;
+}
+
 }
 
 bool is_roblox_launch_link(std::string_view text) {
@@ -67,6 +91,26 @@ bool is_roblox_launch_link(std::string_view text) {
 bool is_studio_sign_in_link(std::string_view text) {
     return text.size() <= kMaximumLaunchLinkBytes && starts_with_folded(text, kStudioSignInPrefix) &&
            !has_control(text);
+}
+
+std::string studio_sign_in_key(std::string_view url) {
+    if (url.size() > kMaximumLaunchLinkBytes) return {};
+    constexpr std::string_view kState = "state=";
+    std::size_t at = url.find(kState);
+    while (at != std::string_view::npos && (at == 0 || (url[at - 1] != '?' && url[at - 1] != '&'))) {
+        at = url.find(kState, at + 1);
+    }
+    if (at == std::string_view::npos) return {};
+    const std::string_view value = url.substr(at + kState.size());
+    // FNV-1a over letters and digits: a browser may escape the rest differently on the way back.
+    std::uint64_t hash = 0xcbf29ce484222325;
+    std::size_t counted = 0;
+    for (const char byte : percent_decoded(value.substr(0, value.find_first_of("&#")))) {
+        if (!alphanumeric(byte)) continue;
+        hash = (hash ^ static_cast<unsigned char>(byte)) * 0x100000001b3;
+        ++counted;
+    }
+    return counted == 0 ? std::string() : std::format("{:09x}", hash >> 28);
 }
 
 bool opens_in_studio(std::string_view text) { return is_roblox_place_path(text) || is_studio_sign_in_link(text); }

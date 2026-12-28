@@ -16,6 +16,9 @@ bool is_roblox_launch_link(std::string_view text);
 bool is_roblox_place_path(std::string_view text);
 // The browser's answer to Studio's "Login via Browser"; it holds a login code.
 bool is_studio_sign_in_link(std::string_view text);
+// Names one sign-in: the same for the page Studio opens and for the browser's answer, and for no other sign-in. Made
+// from the OAuth `state` both carry, of which it gives nothing away. Empty when `url` has none.
+std::string studio_sign_in_key(std::string_view url);
 bool opens_in_studio(std::string_view text);
 std::string redact_launch_links(std::string_view text);
 

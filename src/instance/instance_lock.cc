@@ -83,6 +83,18 @@ Result<InstanceLock> InstanceLock::acquire_within(const fs::path& file, std::chr
     }
 }
 
+Result<InstanceLock> InstanceLock::adopt(const fs::path& file, int descriptor) {
+    struct stat ours{};
+    struct stat named{};
+    if (descriptor <= STDERR_FILENO || ::fstat(descriptor, &ours) != 0) return fail("no lock was handed over");
+    if (::stat(file.c_str(), &named) != 0) return fail_errno(file, "cannot stat the lock file", errno);
+    if (ours.st_dev != named.st_dev || ours.st_ino != named.st_ino) {
+        return fail(file.string() + ": the lock handed over is for another file");
+    }
+    if (::fcntl(descriptor, F_SETFD, FD_CLOEXEC) != 0) return fail_errno(file, "cannot keep the lock", errno);
+    return InstanceLock(file, UniqueFd(descriptor));
+}
+
 Result<bool> lock_held(const fs::path& file) {
     UniqueFd descriptor(open_retrying(file, O_RDONLY | O_CLOEXEC | O_NOFOLLOW, 0));
     if (descriptor.get() < 0) {

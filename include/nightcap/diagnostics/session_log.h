@@ -29,6 +29,8 @@ struct SessionLogOptions {
     std::chrono::system_clock::time_point started_at = std::chrono::system_clock::now();
     std::uint64_t byte_cap = kSessionLogByteCap;
     std::filesystem::path logs_root{};
+    // Processes this one started may write on after it ends, so the writer stays until the last of them closes.
+    bool outlives_us = false;
 };
 
 class SessionLog {
@@ -65,6 +67,7 @@ private:
     int original_stdout_ = -1;
     int original_stderr_ = -1;
     pid_t writer_ = -1;
+    bool outlives_us_ = false;
     std::chrono::system_clock::time_point started_at_{};
     std::filesystem::path path_;
     std::filesystem::path latest_path_;
