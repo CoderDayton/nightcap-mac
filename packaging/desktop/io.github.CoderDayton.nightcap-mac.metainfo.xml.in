@@ -62,6 +62,11 @@
   </content_rating>
 
   <releases>
+    <release version="0.3.1" date="2026-12-28">
+      <description>
+        <p>Studio fixes: signing in and out, missing menus and the desktop's file windows</p>
+      </description>
+    </release>
     <release version="0.3.0" date="2026-12-28">
       <description>
         <p>Roblox Studio now runs on Linux, on the same macOS layer Nightcap built for the Player. Games are lighter on your graphics card, input delay under a frame rate cap is lower, and with SGSR 2, FSR 3.1 or TAA on, moving characters stay sharp in a crowd.</p>
