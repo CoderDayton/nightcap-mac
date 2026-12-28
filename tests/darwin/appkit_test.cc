@@ -373,6 +373,10 @@ TEST_F(DarwinAppKit, AViewStudioRemovesLosesTheFocusAtOnceAndAMovedOneKeepsIt) {
     use_host_displays(false);
 }
 
+TEST_F(DarwinAppKit, AViewThePlayerMovesMayTakeTheFocus) {
+    EXPECT_EQ(call("_probe_first_responder_taken_in_a_move"), 11);
+}
+
 TEST_F(DarwinAppKit, ViewsThatOutliveTheirWindowForgetIt) { EXPECT_EQ(call("_probe_views_outlive_window"), 1); }
 
 TEST_F(DarwinAppKit, KeyDownGoesToTheFirstResponderWithAMacKeyCode) {

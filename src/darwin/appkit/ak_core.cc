@@ -325,7 +325,8 @@ void view_detach(Id self) {
 void view_add_subview(Id self, Sel, Id sub) {
     if (sub == nullptr || sub == self) return;
     Id window = S(self).window;
-    Id responder = window != nullptr && S(sub).window == window ? S(window).first_responder : nullptr;
+    const bool moves_within = host_displays() && window != nullptr && S(sub).window == window;
+    Id responder = moves_within ? S(window).first_responder : nullptr;
     if (S(sub).superview != nullptr) {
         objc::retain(sub);
         view_detach(sub);
