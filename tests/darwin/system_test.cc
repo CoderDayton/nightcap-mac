@@ -20,6 +20,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -448,6 +449,22 @@ TEST_F(DarwinSystem, AHomeOfItsOwnStandsInForTheHosts) {
     EXPECT_EQ(std::string(std::getenv("HOME")), before);
     set_home_directory({});
     EXPECT_EQ(std::string(variable("HOME")), before);
+}
+
+TEST_F(DarwinSystem, TheDesktopsQtSettingsAreHiddenFromTheMacsQt) {
+    const auto variable = fn<const char* (*)(const char*)>("_probe_getenv");
+    for (const char* name : {"QT_QPA_PLATFORMTHEME", "QT_QPA_PLATFORM", "QT_STYLE_OVERRIDE", "QT_PLUGIN_PATH"}) {
+        const char* const inherited = std::getenv(name);
+        const std::optional<std::string> before =
+            inherited != nullptr ? std::optional<std::string>(inherited) : std::nullopt;
+        ::setenv(name, "desktop", 1);
+        EXPECT_EQ(variable(name), nullptr) << name;
+        EXPECT_STREQ(std::getenv(name), "desktop");
+        before ? ::setenv(name, before->c_str(), 1) : ::unsetenv(name);
+    }
+    ::setenv("QT_MAC_WANTS_LAYER", "1", 1);
+    EXPECT_STREQ(variable("QT_MAC_WANTS_LAYER"), "1");
+    ::unsetenv("QT_MAC_WANTS_LAYER");
 }
 
 TEST_F(DarwinSystem, UserAndUsageMatchTheHost) {

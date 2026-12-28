@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <string_view>
 
 #include "errno.h"
 #include "nightcap/darwin/libsystem.h"
@@ -80,7 +81,14 @@ char*** ns_get_argv() { return &g_arguments; }
 std::string g_temporary_directory;
 std::string g_home_directory;
 
+// The desktop sets these for Linux's Qt. Studio's Qt takes a theme name it doesn't know as a plain theme, without the
+// system's file windows.
+bool is_desktop_qt_setting(std::string_view name) {
+    return name.starts_with("QT_QPA_") || name == "QT_STYLE_OVERRIDE" || name == "QT_PLUGIN_PATH";
+}
+
 char* client_getenv(const char* name) {
+    if (is_desktop_qt_setting(name)) return nullptr;
     if (!g_temporary_directory.empty() && std::strcmp(name, "TMPDIR") == 0) return g_temporary_directory.data();
     if (!g_home_directory.empty() && std::strcmp(name, "HOME") == 0) return g_home_directory.data();
     return std::getenv(name);
