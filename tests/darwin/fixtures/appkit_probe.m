@@ -497,6 +497,27 @@ int probe_first_responder_removed(void) {
     [view release];
     return kept * 10 + dropped;
 }
+@interface FocusTaker : Focusable
+@end
+@implementation FocusTaker
+- (void)viewDidMoveToWindow {
+    [[self window] makeFirstResponder:self];
+}
+@end
+int probe_first_responder_taken_in_a_move(void) {
+    FocusTaker* taker = [[FocusTaker alloc] initWithFrame:(NSRect){{0, 0}, {10, 10}}];
+    [[g_window contentView] addSubview:taker];
+    Focusable* holder = focused_view(g_window);
+    int held = [g_window firstResponder] == holder;
+    [[g_window contentView] addSubview:taker];
+    int taken = [g_window firstResponder] == taker;
+    [g_window makeFirstResponder:[g_window contentView]];
+    [taker removeFromSuperview];
+    [taker release];
+    [holder removeFromSuperview];
+    [holder release];
+    return held * 10 + taken;
+}
 int probe_first_responder_outlives_window(void) {
     NSWindow* window = [[NSWindow alloc] initWithContentRect:(NSRect){{0, 0}, {50, 50}} styleMask:0 backing:2 defer:NO];
     [window setContentView:[[NSView alloc] initWithFrame:(NSRect){{0, 0}, {50, 50}}]];
