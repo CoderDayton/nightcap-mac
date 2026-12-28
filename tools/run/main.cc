@@ -2031,7 +2031,12 @@ int main(int argc, char** argv, char** envp) {
     if (studio) {
         const std::filesystem::path auth = paths.data_root() / "studio" / "auth";
         nightcap::run::install_cookie_storage(environment, auth / "roblox.cookies.json", auth / "roblox.cookie", true);
-        if (child) nightcap::darwin::set_exit_observer([](int) { nightcap::run::flush_cookie_storage(); });
+        if (child) {
+            nightcap::darwin::set_exit_observer([](int) {
+                nightcap::run::flush_cookie_storage();
+                nightcap::darwin::flush_user_defaults();
+            });
+        }
     }
     if (session) {
         if (!studio) nightcap::run::install_cookie_storage(environment, paths);
@@ -2186,7 +2191,10 @@ int main(int argc, char** argv, char** envp) {
     std::string path_arg = "executable_path=" + executable.string();
     char* apple[] = {path_arg.data(), nullptr};
     const int status = reinterpret_cast<MainFn>(*entry)(count, args.data(), envp, apple);
-    if (studio) nightcap::run::flush_cookie_storage();
+    if (studio) {
+        nightcap::run::flush_cookie_storage();
+        nightcap::darwin::flush_user_defaults();
+    }
     std::fflush(nullptr);
     exit_report.status = status;
     return status;
