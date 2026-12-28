@@ -214,6 +214,31 @@ TEST_F(FFlagsEditorTest, ASaveAfterAnotherWindowSavedIsRefused) {
     EXPECT_EQ(Flags(), "{\n  \"A\": true\n}\n");
 }
 
+TEST_F(FFlagsEditorTest, ANumberGoesToEveryFlagInItsRowAndStaysIn32Bits) {
+    WriteFile(files().fflags, R"({"FIntFRMMaxGrassDistance": 12})");
+    FFlagsEditor editor = Open();
+    ASSERT_TRUE(editor.SetNumber("My setup", "FIntFRMMaxGrassDistance", std::int64_t{1} << 40));
+    ASSERT_TRUE(editor.Save());
+    const auto flags = config::ValidateFflags(Flags());
+    ASSERT_TRUE(flags);
+    EXPECT_EQ(*flags, (config::FflagValues{
+                          {"FIntFRMMaxGrassDistance", "2147483647"}, {"FIntFRMMinGrassDistance", "2147483647"}}));
+}
+
+TEST_F(FFlagsEditorTest, IntegerFlagsPast32BitsAreRefused) {
+    FFlagsEditor editor = Open();
+    ASSERT_TRUE(editor.SetFlag("My setup", "FIntA", std::int64_t{2147483647}));
+    ASSERT_TRUE(editor.SetFlag("My setup", "DFIntB", std::int64_t{-2147483648}));
+    ASSERT_TRUE(editor.SetFlag("My setup", "FStringC", std::string("99999999999")));
+    EXPECT_EQ(editor.SetFlag("My setup", "FIntA", std::int64_t{2147483648}).error(), PresetError::kOutOfRange);
+    EXPECT_EQ(editor.SetFlag("My setup", "SFIntD", std::string("99999999999999999999")).error(),
+              PresetError::kOutOfRange);
+    const auto fault = editor.ApplyText(R"({"DFIntB": -2147483649})");
+    ASSERT_FALSE(fault.has_value());
+    EXPECT_EQ(fault.error().kind, config::FflagsFault::Kind::kOutOfRange);
+    EXPECT_EQ(fault.error().name, "DFIntB");
+}
+
 TEST_F(FFlagsEditorTest, EnablingAPartialCatalogueGroupSavesItsMissingFlags) {
     WriteFile(files().fflags, R"({"FIntFRMMaxGrassDistance": 12})");
     FFlagsEditor editor = Open();

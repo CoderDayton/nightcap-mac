@@ -20,7 +20,8 @@ Open the FFlags tab in Settings, or edit `~/.config/nightcap/fflags.json`:
 }
 ```
 
-Flags apply on the next launch.
+Flags apply on the next launch. The editor keeps integer flags (`FInt`, `DFInt`, `SFInt`) within 32 bits,
+-2147483648 to 2147483647.
 
 ## Flags
 
@@ -32,7 +33,7 @@ These are the flags the client applies.
 | ------------------------------------------------------------------------------ | ---------------- | ------------------------------------------------------------------------------------------------------------- |
 | `DFIntDebugFRMQualityLevelOverride`                                            | 1 to 21          | Locks graphics quality, from 1 (fastest) to 21 (best). The in-game slider and automatic quality stop working. |
 | `DFIntTextureQualityOverride` with `DFFlagTextureQualityOverrideEnabled: true` | 0 to 3           | Texture quality. Lower uses less video memory; 2 suits 4 GB graphics cards, 3 is full quality.                |
-| `FIntFRMMaxGrassDistance`, `FIntFRMMinGrassDistance`                           | 0                | Turns grass off.                                                                                              |
+| `FIntFRMMaxGrassDistance`, `FIntFRMMinGrassDistance`                           | 0 and up         | How far away grass is drawn. 0 turns grass off.                                                               |
 | `DFFlagDebugPauseVoxelizer`                                                    | `true`           | Stops lighting updates. Light and shadows can look wrong.                                                     |
 | `DFIntCSGLevelOfDetailSwitchingDistance`                                       | Roblox uses 250  | How far away objects start losing detail. Lower is faster.                                                    |
 | `DFIntCSGLevelOfDetailSwitchingDistanceL12`                                    | Roblox uses 500  | Distance for the second detail step.                                                                          |

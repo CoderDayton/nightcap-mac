@@ -95,6 +95,7 @@ std::string FflagsFault::message() const {
     case Kind::kEmptyName: return "A flag has an empty name";
     case Kind::kRepeated: return "\"" + name + "\" is listed twice";
     case Kind::kBadValue: return "\"" + name + "\": the value must be text, true or false, or a whole number";
+    case Kind::kOutOfRange: return "\"" + name + "\": integer flags go from -2147483648 to 2147483647";
     }
     return reason;
 }

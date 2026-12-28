@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <algorithm>
+#include <cstdint>
 
 #include "nightcap/settings/fflags/editor.h"
 #include "presets_file.h"
@@ -118,6 +119,7 @@ PresetResult FFlagsEditor::SetFlag(std::string_view preset_name, std::string_vie
     if (preset == nullptr) return std::unexpected(PresetError::kNoSuchPreset);
     if (Trimmed(name).empty()) return std::unexpected(PresetError::kEmptyName);
     if (!ValidText(value)) return std::unexpected(PresetError::kBadValue);
+    if (!FitsFlagType(Trimmed(name), value)) return std::unexpected(PresetError::kOutOfRange);
     Put(*preset, Trimmed(name), value, true);
     Touched(preset_name);
     return {};
@@ -162,8 +164,17 @@ PresetResult FFlagsEditor::SetNumber(std::string_view preset_name, std::string_v
     if (preset == nullptr) return std::unexpected(PresetError::kNoSuchPreset);
     const std::optional<FlagRow> row = RowOf(*preset, row_name);
     if (!row) return std::unexpected(PresetError::kNoSuchFlag);
+    const std::int64_t held = std::clamp<std::int64_t>(number, INT32_MIN, INT32_MAX);
     for (PresetFlag& flag : preset->flags) {
-        if (std::ranges::find(row->names, flag.name) != row->names.end()) flag.value = number;
+        if (std::ranges::find(row->names, flag.name) != row->names.end()) flag.value = held;
+    }
+    // Flags set together all take the number, even ones the preset did not hold yet.
+    if (row->catalog != nullptr) {
+        for (std::string_view name : row->catalog->names) {
+            if (std::ranges::find(row->names, name) == row->names.end()) {
+                preset->flags.push_back({std::string(name), held, row->on});
+            }
+        }
     }
     Touched(preset_name);
     return {};
