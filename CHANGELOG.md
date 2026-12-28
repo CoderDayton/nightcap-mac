@@ -6,6 +6,7 @@ This file lists Nightcap Mac's releases.
 
 ### Fixed
 
+- **Studio plugins:** they load now if your home folder is a symlink, like on Fedora Atomic or Bazzite.
 - **Studio after it restarts itself:** File, Edit, View and the other menus no longer go missing.
   - Studio no longer closes by itself soon after.
   - Message boxes, the color picker and links to the browser work.
