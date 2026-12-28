@@ -274,6 +274,53 @@ void write_studio_mcp_launcher(const nightcap::runtime::Environment& environment
     }
 }
 
+// Each sign-in this Studio sent to the browser, and where its answer arrives.
+class SignIns {
+public:
+    void expect(const std::string& url) {
+        const std::string key = nightcap::instance::studio_sign_in_key(url);
+        const auto dir = nightcap::instance::InstanceDir::from_environment();
+        if (key.empty() || !dir) return;
+        nightcap::instance::ChannelOptions options;
+        options.opens = nightcap::instance::is_studio_sign_in_link;
+        options.sign_in_key = key;
+        const std::lock_guard hold(mutex_);
+        // The page opened a second time.
+        std::erase_if(waiting_, [&](const Waiting& one) { return one.key == key; });
+        auto started = nightcap::instance::Channel::start(*dir, std::move(options));
+        if (!started) {
+            std::fprintf(stderr, "[nightcap] sign-in: %s\n", started.error().message.c_str());
+            return;
+        }
+        // Earlier tries stay open in browser tabs, and any of them may be the one finished.
+        constexpr std::size_t kMostTries = 8;
+        if (waiting_.size() == kMostTries) waiting_.erase(waiting_.begin());
+        waiting_.push_back({key, std::move(*started)});
+    }
+
+    std::vector<std::string> take() {
+        const std::lock_guard hold(mutex_);
+        std::vector<std::string> links;
+        for (const Waiting& one : waiting_) {
+            for (std::string& link : one.channel->take_links()) links.push_back(std::move(link));
+        }
+        return links;
+    }
+
+private:
+    struct Waiting {
+        std::string key;
+        std::shared_ptr<nightcap::instance::Channel> channel;
+    };
+    std::mutex mutex_;
+    std::vector<Waiting> waiting_;
+};
+
+SignIns& sign_ins() {
+    static SignIns all;
+    return all;
+}
+
 std::vector<std::string> take_launch_links() {
     std::vector<std::string> links = std::exchange(g_unbrokered_links, {});
     if (const std::shared_ptr<nightcap::instance::Channel> channel = g_channel.load().lock()) {
@@ -300,7 +347,10 @@ std::atomic<bool> g_asked_browser{false};
 
 #ifdef NIGHTCAP_HAS_DESKTOP_GIO
 bool open_for_studio(const std::string& url) {
-    if (url.contains("roblox-studio-auth")) g_asked_browser.store(true);
+    if (url.contains("roblox-studio-auth")) {
+        g_asked_browser.store(true);
+        sign_ins().expect(url);
+    }
     return nightcap::desktop::OpenInDesktopBrowser(url);
 }
 #endif
@@ -317,6 +367,7 @@ void say_sign_in_ended() {
 std::vector<std::string> take_studio_sign_ins() {
     std::vector<std::string> links = take_studio(nightcap::instance::is_studio_sign_in_link);
     if (!links.empty() && !g_asked_browser.load()) say_sign_in_ended();
+    for (std::string& answer : sign_ins().take()) links.push_back(std::move(answer));
     return links;
 }
 
@@ -1303,6 +1354,7 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
     std::shared_ptr<nightcap::instance::Channel> channel;
     std::optional<nightcap::instance::InstanceLock> front;
     if (studio && !canary) {
+        nightcap::instance::remove_old_sign_ins(*dir);
         // A Studio that is closing may let go of its own lock just before this one.
         auto taken = nightcap::instance::InstanceLock::acquire_within(studio_front_path(*dir), std::chrono::seconds(1));
         if (taken) front = std::move(*taken);
@@ -2085,9 +2137,9 @@ int main(int argc, char** argv, char** envp) {
             // Studio takes none of the saved performance settings.
             if (!start_performance({}, performance)) return 1;
             nightcap::darwin::set_opened_link_observer(note_opened_link);
+            nightcap::darwin::set_open_url_source(take_studio_sign_ins);
             if (!runs_a_test({argv + first, static_cast<std::size_t>(argc - first)})) {
                 nightcap::darwin::set_open_file_source(take_studio_places);
-                nightcap::darwin::set_open_url_source(take_studio_sign_ins);
                 answer_when_first_closes(*parent);
             }
         }

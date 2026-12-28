@@ -10,6 +10,20 @@
 namespace nightcap::instance {
 namespace {
 
+TEST(LaunchLink, ASignInsPageAndItsAnswerShareAKey) {
+    const std::string page =
+        "https://authorize.roblox.com/?client_id=7&state=aB3%2B9_x%3D%3D&redirect_uri=roblox-studio-auth:/"
+        "&scope=openid";
+    const std::string key = studio_sign_in_key(page);
+    EXPECT_EQ(key.size(), 9u);
+    EXPECT_EQ(studio_sign_in_key("roblox-studio-auth:/?code=c&state=aB3+9_x=="), key);
+    EXPECT_EQ(studio_sign_in_key("roblox-studio-auth:/?state=aB3%2b9_x%3d%3d&code=c#end"), key);
+    EXPECT_NE(studio_sign_in_key("roblox-studio-auth:/?code=c&state=aB3+9_y=="), key);
+    EXPECT_EQ(studio_sign_in_key("roblox-studio-auth:/?code=c"), "");
+    EXPECT_EQ(studio_sign_in_key("roblox-studio-auth:/?code=c&state="), "");
+    EXPECT_EQ(studio_sign_in_key("roblox-studio-auth:/?code=c&oldstate=abc"), "");
+}
+
 TEST(LaunchLinkTest, StudiosSignInIsItsOwnKindAndStaysOutOfLogs) {
     EXPECT_TRUE(is_studio_sign_in_link("roblox-studio-auth:/?code=c&state=s"));
     EXPECT_FALSE(is_studio_sign_in_link("roblox-studio-auth:/?code=c\n"));

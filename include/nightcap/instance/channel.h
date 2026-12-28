@@ -46,6 +46,8 @@ struct ChannelOptions {
     std::function<bool(const std::string& activation_token)> on_raise;
     // What it takes to open: the Player's links, or Studio's place files.
     bool (*opens)(std::string_view) = is_roblox_launch_link;
+    // Set to listen for the answer to this one sign-in (see studio_sign_in_key) and nothing else.
+    std::string sign_in_key;
 };
 
 class Channel {
@@ -84,6 +86,10 @@ private:
     bool stopped_ = false;
 };
 
+// Removes what Studios that ended without closing left behind. Only while no Studio is open.
+void remove_old_sign_ins(const InstanceDir& dir);
+
+// A sign-in's answer goes to the Studio that asked for it; to the one that answers for the others when that has closed.
 Result<void> send_link(const InstanceDir& dir, std::string_view link,
                        std::chrono::milliseconds timeout = std::chrono::seconds(30));
 

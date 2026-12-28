@@ -10,6 +10,7 @@ This file lists Nightcap Mac's releases.
   - Studio no longer closes by itself soon after.
   - Message boxes, the color picker and links to the browser work.
   - Opening Studio again brings its window to the front.
+- **Login via Browser:** with two Studios open, the sign-in goes to the one that asked for it.
 - **Text in Studio:** letters in a word line up now. Some, like "u" and "d", sat a pixel too low.
 
 ## 0.3.1 - 2026-12-28
