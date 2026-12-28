@@ -24,6 +24,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -96,6 +97,7 @@ int env_int(const char* name, int fallback) {
 // What SDL reads until it answers.
 struct FileDialog {
     FilesPicked picked;
+    FilePanel panel;
     std::vector<std::pair<std::string, std::string>> types;
     std::vector<SDL_DialogFileFilter> filters;
 };
@@ -104,7 +106,13 @@ void SDLCALL file_dialog_done(void* context, const char* const* files, int) {
     const std::unique_ptr<FileDialog> dialog(static_cast<FileDialog*>(context));
     std::vector<std::string> paths;
     if (files == nullptr) {
-        std::fprintf(stderr, "[nightcap] The file window could not open: %s\n", SDL_GetError());
+        std::fprintf(stderr, "[nightcap] The desktop has no file window: %s\n", SDL_GetError());
+        if (const FileWindowHandler ask = file_window_handler()) {
+            std::thread([ask, panel = std::move(dialog->panel), picked = std::move(dialog->picked)] {
+                picked(ask(panel));
+            }).detach();
+            return;
+        }
     } else {
         for (; *files != nullptr; ++files) paths.emplace_back(*files);
     }
@@ -624,15 +632,17 @@ public:
             for (const std::string& extension : extensions) text += (text.empty() ? before : between) + extension;
             return text;
         };
-        for (const FileType& type : panel.types) {
+        dialog->panel = panel;
+        std::vector<FileType>& types = dialog->panel.types;
+        if (types.empty() && !panel.extensions.empty()) {
+            types.push_back({joined(panel.extensions, "*.", ", *."), panel.extensions});
+        }
+        if (panel.kind == Kind::kOpen && !types.empty() &&
+            std::ranges::none_of(types, [](const FileType& type) { return type.extensions.empty(); })) {
+            types.push_back({"All files", {}});
+        }
+        for (const FileType& type : types) {
             dialog->types.emplace_back(type.name, type.extensions.empty() ? "*" : joined(type.extensions, "", ";"));
-        }
-        if (dialog->types.empty() && !panel.extensions.empty()) {
-            dialog->types.emplace_back(joined(panel.extensions, "*.", ", *."), joined(panel.extensions, "", ";"));
-        }
-        if (panel.kind == Kind::kOpen && !dialog->types.empty() &&
-            std::ranges::none_of(dialog->types, [](const auto& type) { return type.second == "*"; })) {
-            dialog->types.emplace_back("All files", "*");
         }
         for (const auto& [name, pattern] : dialog->types) dialog->filters.push_back({name.c_str(), pattern.c_str()});
         const SDL_PropertiesID props = SDL_CreateProperties();

@@ -47,6 +47,7 @@ namespace {
 constexpr std::int64_t kAlertFirstButton = 1000;
 std::atomic<AlertHandler> g_alert_handler{nullptr};
 std::atomic<ColorHandler> g_color_handler{nullptr};
+std::atomic<FileWindowHandler> g_file_window_handler{nullptr};
 constexpr std::uint64_t kNotFound = ~std::uint64_t{0} >> 1;
 
 Id fresh(Class cls) { return msg(cmsg(cls, "alloc"), "init"); }
@@ -1865,6 +1866,8 @@ namespace nightcap::darwin {
 
 void set_alert_handler(AlertHandler handler) { ak::g_alert_handler.store(handler); }
 void set_color_handler(ColorHandler handler) { ak::g_color_handler.store(handler); }
+void set_file_window_handler(FileWindowHandler handler) { ak::g_file_window_handler.store(handler); }
+FileWindowHandler file_window_handler() { return ak::g_file_window_handler.load(); }
 void set_appearance(appkit::Appearance appearance) { ak::g_appearance.store(appearance, std::memory_order_relaxed); }
 
 }

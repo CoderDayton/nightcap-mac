@@ -29,6 +29,18 @@ std::string_view DialogText(std::string_view text);
 
 enum class DialogKind { kFailure, kWarning };
 
+struct FileQuestion {
+    enum class Kind { kOpen, kOpenMany, kSave, kFolder };
+    Kind kind = Kind::kOpen;
+    std::string title;
+    // The button that accepts; empty for the usual one.
+    std::string accept;
+    // A folder ends in a slash.
+    std::string location;
+    // As "Places (*.rbxl)".
+    std::vector<std::string> types;
+};
+
 class DialogMonitor;
 
 class DialogHelper {
@@ -46,6 +58,8 @@ public:
                                    const std::vector<std::string>& buttons) const;
     // The color picked, or nothing when cancelled or stopped. "#rrggbb", or "#aarrggbb" to offer the opacity too.
     std::optional<std::string> PickColor(std::string_view color, const std::stop_token& stop) const;
+    // The paths picked; none when cancelled.
+    std::vector<std::string> PickFiles(const FileQuestion& question) const;
 
 private:
     explicit DialogHelper(std::filesystem::path program) : program_(std::move(program)) {}

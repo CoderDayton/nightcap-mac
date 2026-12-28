@@ -47,6 +47,16 @@ private:
     bool ready_ = false;
 };
 
+std::string_view name_of(FileQuestion::Kind kind) {
+    switch (kind) {
+    case FileQuestion::Kind::kOpen: return "open";
+    case FileQuestion::Kind::kOpenMany: return "many";
+    case FileQuestion::Kind::kSave: return "save";
+    case FileQuestion::Kind::kFolder: return "folder";
+    }
+    return "open";
+}
+
 const char* flag_for(DialogKind kind) { return kind == DialogKind::kWarning ? "--warning" : "--message"; }
 
 std::optional<pid_t> spawn(const std::filesystem::path& program, std::vector<std::string> arguments,
@@ -143,6 +153,24 @@ std::optional<std::string> DialogHelper::PickColor(std::string_view color, const
     }
     if (count < 1 || reply[0] != kPacketColor || stop.stop_requested()) return std::nullopt;
     return std::string(reply.data() + 1, static_cast<std::size_t>(count - 1));
+}
+
+std::vector<std::string> DialogHelper::PickFiles(const FileQuestion& question) const {
+    std::optional<DialogMonitor> monitor = StartMonitor("--files");
+    if (!monitor) return {};
+    (void)monitor->Send(kPacketHeading, question.title);
+    if (!question.accept.empty()) (void)monitor->Send(kPacketButton, question.accept);
+    if (!question.location.empty()) (void)monitor->Send(kPacketFile, question.location);
+    for (const std::string& type : question.types) (void)monitor->Send(kPacketFileType, type);
+    if (!monitor->Send(kPacketFileKind, name_of(question.kind))) return {};
+    std::vector<std::string> paths;
+    std::array<char, kDialogPacketBytes> reply{};
+    for (;;) {
+        const ssize_t count = ::recv(monitor->channel(), reply.data(), reply.size(), 0);
+        if (count < 0 && errno == EINTR) continue;
+        if (count < 2 || reply[0] != kPacketFile) return paths;
+        paths.emplace_back(reply.data() + 1, static_cast<std::size_t>(count - 1));
+    }
 }
 
 std::optional<DialogMonitor> DialogHelper::StartMonitor(std::string_view mode_flag) const {

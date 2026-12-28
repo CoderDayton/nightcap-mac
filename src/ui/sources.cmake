@@ -9,6 +9,7 @@ set(NIGHTCAP_UI_DIALOG_SOURCES
   app/dialog_session.h
   app/dialog_state.cc
   app/dialog_state.h
+  app/file_window.cc
   app/identity.cc
   app/identity.h
   app/packet_channel.cc
