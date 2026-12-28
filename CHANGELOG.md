@@ -6,8 +6,9 @@ This file lists Nightcap Mac's releases.
 
 ### Launcher
 
-- **A more finished look:** darker violet-tinted colors, consistent lines and controls across Settings, a play bar that
-  joins the sidebar, clearer headings and hover feedback, and pages that fade in.
+- **A more finished look:** darker violet-tinted colors, consistent lines and controls across Settings, switches
+  grouped under dropdowns, a play bar that matches the sidebar, clearer headings and hover feedback, and pages that
+  fade in.
 
 ### Settings
 

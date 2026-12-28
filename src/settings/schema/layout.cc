@@ -19,15 +19,15 @@ constexpr Keys At(const std::string_view (&keys)[N], std::size_t first, std::siz
 constexpr std::string_view kFrameKeys[] = {"graphics.frame_rate_limit", "graphics.vsync", "graphics.present_mode"};
 constexpr Row kFrameRows[] = {
     {.keys = At(kFrameKeys, 0), .label = "Limit", .unit = "fps"},
-    {.keys = At(kFrameKeys, 1)},
-    {.keys = At(kFrameKeys, 2)}};
+    {.keys = At(kFrameKeys, 2)},
+    {.keys = At(kFrameKeys, 1)}};
 
 constexpr std::string_view kWindowKeys[] = {
     "window.width", "window.height", "window.high_dpi", "window.title", "window.close_on_leave"};
 constexpr Row kWindowRows[] = {
     {.keys = At(kWindowKeys, 0, 2), .label = "Starting size", .joiner = "×"},
-    {.keys = At(kWindowKeys, 2), .hint = "Sharper, but slower"},
     {.keys = At(kWindowKeys, 3), .hint = "Roblox", .short_text = true},
+    {.keys = At(kWindowKeys, 2), .hint = "Sharper, but slower"},
     {.keys = At(kWindowKeys, 4), .hint = "Teleports don't count"}};
 
 constexpr std::string_view kThemeKeys[] = {"appearance.theme"};
@@ -49,8 +49,8 @@ constexpr Row kBloomRows[] = {
 
 constexpr std::string_view kInputKeys[] = {"input.system_cursor", "input.controller_deadzone"};
 constexpr Row kInputRows[] = {
-    {.keys = At(kInputKeys, 0), .hint = "Your desktop's arrow and text cursors"},
-    {.keys = At(kInputKeys, 1), .hint = "For sticks that drift", .unit = "%", .zero_label = "Off"}};
+    {.keys = At(kInputKeys, 1), .hint = "For sticks that drift", .unit = "%", .zero_label = "Off"},
+    {.keys = At(kInputKeys, 0), .hint = "Your desktop's arrow and text cursors"}};
 
 constexpr std::string_view kTuningKeys[] = {
     "graphics.renderer", "performance.encode_thread", "performance.gamemode", "performance.cpu_cores",
@@ -77,8 +77,8 @@ constexpr Row kFontRows[] = {{.keys = At(kFontKeys, 0)}};
 
 constexpr std::string_view kLocationKeys[] = {"overlay.location_flag", "overlay.location_offset"};
 constexpr Row kLocationRows[] = {
-    {.keys = At(kLocationKeys, 0), .hint = "Instead of the country code"},
-    {.keys = At(kLocationKeys, 1), .hint = "12 lines it up with the top bar", .unit = "px"}};
+    {.keys = At(kLocationKeys, 1), .hint = "12 lines it up with the top bar", .unit = "px"},
+    {.keys = At(kLocationKeys, 0), .hint = "Instead of the country code"}};
 
 constexpr std::string_view kStatsKeys[] = {
     "overlay.fps", "overlay.ping", "overlay.position", "overlay.update_interval_ms", "performance.mangohud"};
@@ -130,8 +130,8 @@ constexpr Row kPresenceRows[] = {
 constexpr std::string_view kJoinKeys[] = {
     "integrations.discord_rpc.join.public_servers_only", "integrations.discord_rpc.join.button_label"};
 constexpr Row kJoinRows[] = {
-    {.keys = At(kJoinKeys, 0), .label = "Public only", .hint = "Never share a private or reserved server"},
-    {.keys = At(kJoinKeys, 1), .label = "Label", .short_text = true}};
+    {.keys = At(kJoinKeys, 1), .label = "Label", .short_text = true},
+    {.keys = At(kJoinKeys, 0), .label = "Public only", .hint = "Never share a private or reserved server"}};
 
 constexpr std::string_view kTextKeys[] = {
     "integrations.discord_rpc.text.title",   "integrations.discord_rpc.text.playing",
@@ -156,14 +156,14 @@ constexpr std::string_view kBackgroundKeys[] = {
     "launcher.background",      "launcher.background_file",  "launcher.background_fit", "launcher.background_dim",
     "launcher.background_blur", "launcher.background_scene", "launcher.renderer"};
 constexpr Row kLauncherRows[] = {
-    {.keys = At(kLauncherKeys, 0),
-     .label = "Skip the launcher",
-     .hint = "The app menu entry starts the game",
-     .section = "Starting"},
     {.keys = At(kLauncherKeys, 1), .label = "After Play", .section = "Starting"},
     {.keys = At(kLauncherKeys, 10),
      .label = "Reopen when the game closes",
      .hint = "Crashes included",
+     .section = "Starting"},
+    {.keys = At(kLauncherKeys, 0),
+     .label = "Skip the launcher",
+     .hint = "The app menu entry starts the game",
      .section = "Starting"},
     {.keys = At(kLauncherKeys, 2), .label = "Servers kept", .unit = "servers", .section = "Server list"},
     {.keys = At(kLauncherKeys, 3),

@@ -38,7 +38,9 @@ QtObject {
     readonly property real fill: 0.05
     // Cards and list rows, a step above the page.
     readonly property real raised: 0.06
-    // The sidebar and dock, one shade so they frame the page together.
+    // White laid over the page between the sidebar and dock.
+    readonly property real pageLight: 0.075
+    // The sidebar and dock share one shade.
     readonly property real chrome: 0.032
     // Buttons and dropdowns at rest, under the pointer and pressed.
     readonly property real face: 0.08

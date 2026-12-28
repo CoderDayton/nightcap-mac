@@ -19,8 +19,6 @@ Rectangle {
     property bool home: false
     // How solid the background is, from launcher.window_opacity.
     property real fill: 1
-    // The sidebar's width above the dock: no line runs there, so the two read as one frame around the page.
-    property real inset: 0
     readonly property UpdatesController updates: dock.backend.updates
     readonly property LaunchController launch: dock.backend.launch
     readonly property RestartController restart: dock.backend.restart
@@ -111,8 +109,7 @@ Rectangle {
     Accessible.name: qsTr("Play")
 
     Rectangle {
-        x: Math.max(0, dock.inset - 1)
-        width: parent.width - x
+        width: parent.width
         height: 1
         color: Qt.alpha(Kirigami.Theme.textColor, Style.divider)
     }
