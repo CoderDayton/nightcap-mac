@@ -86,5 +86,33 @@ TEST(MacKeysTest, ActiveTextInputKeepsTheSlashOnTheKeyPress) {
     EXPECT_EQ(KeyCharactersFor(SDL_SCANCODE_PERIOD, SDL_KMOD_NONE, true).text, "");
 }
 
+std::uint32_t GermanKey(std::uint32_t scancode, std::uint32_t keymod) {
+    if (scancode == SDL_SCANCODE_SLASH) return (keymod & SDL_KMOD_SHIFT) != 0 ? SDLK_UNDERSCORE : SDLK_MINUS;
+    if (scancode == SDL_SCANCODE_7) return (keymod & SDL_KMOD_SHIFT) != 0 ? SDLK_SLASH : SDLK_7;
+    return SDLK_UNKNOWN;
+}
+
+TEST(MacKeysTest, KeysThatTypeASlashOpenChatOnOtherLayouts) {
+    SlashKeys keys(&GermanKey);
+    EXPECT_TRUE(keys.Press(SDL_SCANCODE_7, SDL_KMOD_LSHIFT, false, false));
+    EXPECT_TRUE(keys.Press(SDL_SCANCODE_7, SDL_KMOD_NONE, true, true)) << "a repeat after chat opened";
+    EXPECT_TRUE(keys.Release(SDL_SCANCODE_7)) << "Shift came up first";
+    EXPECT_FALSE(keys.Release(SDL_SCANCODE_7));
+    EXPECT_TRUE(keys.Press(SDL_SCANCODE_KP_DIVIDE, SDL_KMOD_NUM, false, false));
+    EXPECT_TRUE(keys.Release(SDL_SCANCODE_KP_DIVIDE));
+}
+
+TEST(MacKeysTest, OtherKeysKeepTheirPlace) {
+    SlashKeys keys(&GermanKey);
+    EXPECT_FALSE(keys.Press(SDL_SCANCODE_7, SDL_KMOD_NONE, false, false));
+    EXPECT_FALSE(keys.Press(SDL_SCANCODE_7, SDL_KMOD_LSHIFT, false, true)) << "typing in a text box";
+    EXPECT_FALSE(keys.Press(SDL_SCANCODE_7, SDL_KMOD_LSHIFT | SDL_KMOD_LCTRL, false, false));
+    EXPECT_FALSE(keys.Press(SDL_SCANCODE_SLASH, SDL_KMOD_NONE, false, false)) << "already the slash key";
+    EXPECT_FALSE(keys.Release(SDL_SCANCODE_7));
+    SlashKeys us;
+    EXPECT_FALSE(us.Press(SDL_SCANCODE_KP_DIVIDE, SDL_KMOD_NUM, false, false));
+    EXPECT_FALSE(us.Press(SDL_SCANCODE_SLASH, SDL_KMOD_NONE, false, false));
+}
+
 }  // namespace
 }  // namespace nightcap::platform

@@ -5,6 +5,7 @@
 #define NIGHTCAP_PLATFORM_MAC_KEYS_H_
 
 #include <cstdint>
+#include <set>
 #include <string>
 
 namespace nightcap::platform {
@@ -20,6 +21,24 @@ std::uint32_t MacModifierFlags(std::uint32_t sdl_keymod);
 bool IsModifierScancode(std::uint32_t sdl_scancode);
 // UTF-8 for a printable key; empty for control keys and anything past the BMP.
 std::string KeyText(std::uint32_t sdl_keycode);
+// The SDL keycode a key types on the keyboard's own layout.
+std::uint32_t LayoutKey(std::uint32_t sdl_scancode, std::uint32_t sdl_keymod);
+
+// Roblox opens chat from the key where a US keyboard has "/". Where a layout has another character there, these are
+// the held keys that type "/" instead, to send as that key.
+class SlashKeys {
+public:
+    using Lookup = std::uint32_t (*)(std::uint32_t sdl_scancode, std::uint32_t sdl_keymod);
+    explicit SlashKeys(Lookup lookup = &LayoutKey) : lookup_(lookup) {}
+
+    // True when this press, repeat or release is the slash key's. A release follows its press, whatever Shift did since.
+    bool Press(std::uint32_t sdl_scancode, std::uint32_t sdl_keymod, bool repeat, bool text_box_focused);
+    bool Release(std::uint32_t sdl_scancode) { return held_.erase(sdl_scancode) != 0; }
+
+private:
+    Lookup lookup_;
+    std::set<std::uint32_t> held_;
+};
 
 struct KeyCharacters {
     std::string text;
