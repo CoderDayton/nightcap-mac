@@ -62,6 +62,11 @@
   </content_rating>
 
   <releases>
+    <release version="0.3.0" date="2026-12-28">
+      <description>
+        <p>Roblox Studio now runs on Linux, on the same macOS layer Nightcap built for the Player. Games are lighter on your graphics card, input delay under a frame rate cap is lower, and with SGSR 2, FSR 3.1 or TAA on, moving characters stay sharp in a crowd.</p>
+      </description>
+    </release>
     <release version="0.2.7" date="2026-12-24">
       <description>
         <p>AppImage sign-ins are saved in every language, moving characters stay sharp, Shift Lock no longer turns the camera, and you can copy server links to share with friends.</p>
