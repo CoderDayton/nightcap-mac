@@ -487,6 +487,7 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
   add_test(NAME nightcap_reports_a_trap COMMAND nightcap --headless "${fixture_dir}/trap")
   set_tests_properties(nightcap_reports_a_trap PROPERTIES
     PASS_REGULAR_EXPRESSION "nightcap: signal 5,.*rip 0x[0-9a-f]+  .*failed_check.*frame 0x[0-9a-f]+  .*main"
+    RESOURCE_LOCK nightcap_instance
     ENVIRONMENT "XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/run_trap/config;XDG_STATE_HOME=${CMAKE_CURRENT_BINARY_DIR}/run_trap/state;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/run_trap/data;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/run_trap/cache;NIGHTCAP_CONFIG_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_trap/config/nightcap;NIGHTCAP_STATE_ROOT=${CMAKE_CURRENT_BINARY_DIR}/run_trap/state/nightcap")
   add_dependencies(darwin_test darwin_fixture_trap)
   nightcap_macho_fixture(darwin_fixture_exit_handler

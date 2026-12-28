@@ -1,9 +1,11 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <SDL3/SDL_video.h>
 #include <gtest/gtest.h>
 
 #include <cstdlib>
+#include <string_view>
 
 #include "nightcap/darwin/appkit.h"
 #include "nightcap/darwin/coregraphics.h"
@@ -184,8 +186,9 @@ TEST_F(DarwinMetal, SplitLayersStackAsTheirViewsAndLeaveWithThem) {
     LoadWithGpu();
     if (IsSkipped()) return;
     ASSERT_EQ(call("_probe_layer_setup"), 1);
+    // Before anything is drawn: a skip with frames still queued exits while they are being presented.
+    if (std::string_view(SDL_GetCurrentVideoDriver()) != "wayland") GTEST_SKIP() << "needs a Wayland window";
     ASSERT_EQ(call("_probe_panel_setup"), 1);
-    if (mtl::layers_over_window().empty()) GTEST_SKIP() << "needs a Wayland window";
     const auto layer = [&](const char* name) { return static_cast<fnd::Id>(probe<void* (*)()>(linker_, name)()); };
     const fnd::Id content = layer("_probe_content_layer");
     const fnd::Id panel = layer("_probe_panel_layer");
@@ -220,8 +223,9 @@ TEST_F(DarwinMetal, APageShowsOverTheLayersItsViewIsOver) {
     LoadWithGpu();
     if (IsSkipped()) return;
     ASSERT_EQ(call("_probe_layer_setup"), 1);
+    // Before anything is drawn: a skip with frames still queued exits while they are being presented.
+    if (std::string_view(SDL_GetCurrentVideoDriver()) != "wayland") GTEST_SKIP() << "needs a Wayland window";
     ASSERT_EQ(call("_probe_panel_setup"), 1);
-    if (mtl::layers_over_window().empty()) GTEST_SKIP() << "needs a Wayland window";
     const auto layer = [&](const char* name) { return static_cast<fnd::Id>(probe<void* (*)()>(linker_, name)()); };
     const fnd::Id content = layer("_probe_content_layer");
     const fnd::Id panel = layer("_probe_panel_layer");
