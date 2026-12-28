@@ -61,6 +61,17 @@ TEST(RobloxDataPathsTest, NamesTheDataRootAndLock) {
     EXPECT_EQ(StudioHome(paths), "/home/u/.local/share/nightcap/studio/mac-home");
 }
 
+TEST(RobloxDataPathsTest, ResolvesASymlinkedStudioHome) {
+    const ScratchDir dir;
+    fs::create_directories(dir.path() / "real");
+    fs::create_directory_symlink(dir.path() / "real", dir.path() / "link");
+    const Paths paths =
+        Paths::FromEnvironment(MapEnvironment({{"NIGHTCAP_DATA_ROOT", (dir.path() / "link").string()}}));
+    EXPECT_EQ(ResolvedStudioHome(paths), StudioHome(paths));
+    fs::create_directories(StudioHome(paths));
+    EXPECT_EQ(ResolvedStudioHome(paths), fs::canonical(dir.path() / "real") / "studio/mac-home");
+}
+
 TEST_F(RobloxCacheTest, CountsOnlyTheCache) { EXPECT_EQ(RobloxCacheBytes(root()), 210u); }
 
 TEST_F(RobloxCacheTest, MissingRootIsEmpty) { EXPECT_EQ(RobloxCacheBytes(dir_.path() / "absent"), 0u); }
