@@ -26,7 +26,7 @@ SettingsCard {
             enabled: card.menu.available
             label: qsTr("Show in the app menu")
             hint: card.menu.available ? qsTr("Also offers it for .rbxl and .rbxlx files")
-                : qsTr("Turn on “Show in the app menu” below first, then restart Nightcap")
+                : qsTr("Turn on “In the app menu” below first, then restart Nightcap")
 
             Toggle {
                 objectName: "studioInAppMenu"

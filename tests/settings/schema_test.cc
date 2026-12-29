@@ -53,9 +53,9 @@ TEST(LayoutTest, TabsInTheDesignOrderWithUniqueGroupIds) {
             EXPECT_FALSE(group.title.empty());
         }
     }
-    EXPECT_EQ(titles,
-              (std::vector<std::string_view>{
-                  "Game", "Graphics", "Appearance", "Mods", "Sounds", "Network", "Discord", "FFlags", "System"}));
+    EXPECT_EQ(titles, (std::vector<std::string_view>{
+                          "Game", "Graphics", "Appearance", "Mods", "Sounds", "Network", "Discord", "Launcher",
+                          "Desktop", "System", "FFlags"}));
     EXPECT_EQ(FindPage("nowhere"), nullptr);
 }
 

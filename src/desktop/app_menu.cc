@@ -74,6 +74,7 @@ Result<void> remove_entry(const AppMenuPlaces& places) {
     }
     if (places.studio_entry.empty()) return {};
     NIGHTCAP_TRY_VOID(remove_file(places.studio_entry));
+    NIGHTCAP_TRY_VOID(release_roblox_links(places.user_link_defaults, kStudioMenuEntryName));
     if (!places.studio_types.empty()) NIGHTCAP_TRY_VOID(remove_file(places.studio_types));
     if (!present(places.studio_icon_choice)) {
         NIGHTCAP_TRY_VOID(remove_file(places.studio_icon));

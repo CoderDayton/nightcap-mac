@@ -218,14 +218,16 @@ constexpr Row kSignInRows[] = {
 constexpr std::string_view kStorageKeys[] = {"roblox_cache", "config_folder"};
 constexpr Row kStorageRows[] = {
     {.keys = At(kStorageKeys, 0), .label = "Roblox cache"}, {.keys = At(kStorageKeys, 1), .label = "Config folder"}};
-constexpr std::string_view kRuntimeKeys[] = {"runtime.headless", "runtime.app_menu_entry", "runtime.do_not_disturb"};
+constexpr std::string_view kRuntimeKeys[] = {"runtime.headless", "runtime.do_not_disturb"};
 constexpr Row kRuntimeRows[] = {
     {.keys = At(kRuntimeKeys, 0), .label = "No window", .hint = "For testing; the game can't be seen or played"},
-    {.keys = At(kRuntimeKeys, 1),
+    {.keys = At(kRuntimeKeys, 1), .label = "Do not disturb", .hint = "Remove pre-game annoyances"}};
+constexpr std::string_view kAppMenuKeys[] = {"runtime.app_menu_entry"};
+constexpr Row kAppMenuRows[] = {
+    {.keys = At(kAppMenuKeys, 0),
      .label = "In the app menu",
-     .hint = "This AppImage, and the Roblox links it opens",
-     .appimage_only = true},
-    {.keys = At(kRuntimeKeys, 2), .label = "Do not disturb", .hint = "Remove pre-game annoyances"}};
+     .hint = "This AppImage, and the links and files it opens",
+     .appimage_only = true}};
 
 constexpr auto kPlain = GroupKind::kSettings;
 
@@ -364,21 +366,24 @@ constexpr Group kDiscord[] = {
      kImageRows,
      {},
      GroupKind::kTemplates}};
-constexpr Group kSystem[] = {
-    {"launcher",
-     "Launcher",
-     "What the app menu entry opens, and the server list",
-     kLauncherRows,
-     {},
-     kPlain,
-     "Launcher"},
+constexpr Group kLauncher[] = {
+    {"launcher", "Launcher", "What the app menu entry opens, and the server list", kLauncherRows},
     {"launch",
      "Launch",
      "What the game starts through and with. Applies the next time it starts",
      kLaunchRows,
      {},
-     GroupKind::kLaunch,
-     "Launcher"},
+     GroupKind::kLaunch},
+    {"runtime", "Runtime", "How Nightcap starts", kRuntimeRows}};
+constexpr Group kDesktop[] = {
+    {"links", "Links and files", "What Nightcap opens from your browser and file manager", {}, {}, GroupKind::kLinks},
+    {"app_icon",
+     "App menu and icon",
+     "What your app menu and taskbar show for Nightcap",
+     kAppMenuRows,
+     {},
+     GroupKind::kAppIcon}};
+constexpr Group kSystem[] = {
     {"updates",
      "Updates",
      "Roblox stops old builds from joining after a while",
@@ -387,30 +392,6 @@ constexpr Group kSystem[] = {
      GroupKind::kUpdates,
      "Account and updates"},
     {"sign_in", "Sign-in", "Where the Roblox sign-in is kept", kSignInRows, {}, kPlain, "Account and updates"},
-    {"app_icon",
-     "App icon",
-     "What your app menu and taskbar show for Nightcap",
-     {},
-     {},
-     GroupKind::kAppIcon,
-     "Desktop"},
-    {"links",
-     "Roblox links",
-     "What opens roblox-player: and roblox: links from the website",
-     {},
-     {},
-     GroupKind::kLinks,
-     "Desktop",
-     Side::kPlayer},
-    {"studio_links",
-     "Browser sign-in",
-     "What takes you back to Studio after Login via Browser",
-     {},
-     {},
-     GroupKind::kStudioLinks,
-     "Desktop",
-     Side::kStudio},
-    {"runtime", "Runtime", "How Nightcap starts", kRuntimeRows, {}, kPlain, "Desktop"},
     {"storage",
      "Storage",
      "Downloaded game assets and Nightcap's own files",
@@ -432,9 +413,12 @@ constexpr Page kPages[] = {
      PageKind::kSettings, "Personalize"},
     {"network", "Network", "How Roblox reaches the internet", "network", kNetwork, PageKind::kSettings, "Online"},
     {"discord", "Discord", "What Discord shows while you play", "discord", kDiscord, PageKind::kSettings, "Online"},
+    {"launcher", "Launcher", "What happens around Play, and what the game starts with", "launcher", kLauncher,
+     PageKind::kSettings, "Nightcap"},
+    {"desktop", "Desktop", "Links, place files, the app menu and the icon", "desktop", kDesktop, PageKind::kSettings,
+     "Nightcap"},
+    {"system", "System", "Updates, sign-in, storage and logs", "system", kSystem, PageKind::kSettings, "Nightcap"},
     {"fflags", "FFlags", "The flags Roblox starts with", "flag", {}, PageKind::kFlags, "Advanced"},
-    {"system", "System", "Launcher, updates, sign-in, app icon, storage and logs", "system", kSystem,
-     PageKind::kSettings, "Advanced"},
 };
 
 }

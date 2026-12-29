@@ -44,7 +44,7 @@ protected:
     std::vector<fs::path> lookup_;
 };
 
-TEST_F(LinkHandler, StudioSignInAndJoinLinksAreSwitchedApart) {
+TEST_F(LinkHandler, JoinLinksStudioLinksAndPlaceFilesAreSwitchedApart) {
     const std::string vinegar = "[Default Applications]\nx-scheme-handler/roblox-studio-auth=vinegar.desktop;\n";
     put(user_, vinegar);
     ASSERT_TRUE(set_roblox_link_default(user_, kOurs));
@@ -52,10 +52,18 @@ TEST_F(LinkHandler, StudioSignInAndJoinLinksAreSwitchedApart) {
     ASSERT_TRUE(clear_roblox_link_default(user_, kOurs));
     EXPECT_EQ(slurp(user_), vinegar);
 
-    ASSERT_TRUE(set_roblox_link_default(user_, kOurs, LinkKind::kStudioSignIn));
+    ASSERT_TRUE(set_roblox_link_default(user_, kOurs, LinkKind::kStudio));
     EXPECT_EQ(roblox_link_defaults(lookup_).studio_sign_in, kOurs);
+    EXPECT_EQ(roblox_link_defaults(lookup_).studio_edit, kOurs);
+    EXPECT_EQ(roblox_link_defaults(lookup_).place_files, "");
     EXPECT_EQ(roblox_link_defaults(lookup_).player, "");
-    ASSERT_TRUE(clear_roblox_link_default(user_, kOurs, LinkKind::kStudioSignIn));
+    ASSERT_TRUE(clear_roblox_link_default(user_, kOurs, LinkKind::kStudio));
+    EXPECT_EQ(slurp(user_), vinegar);
+
+    ASSERT_TRUE(set_roblox_link_default(user_, kOurs, LinkKind::kPlaceFiles));
+    EXPECT_EQ(roblox_link_defaults(lookup_).place_files, kOurs);
+    EXPECT_EQ(roblox_link_defaults(lookup_).studio_edit, "");
+    ASSERT_TRUE(clear_roblox_link_default(user_, kOurs, LinkKind::kPlaceFiles));
     EXPECT_EQ(slurp(user_), vinegar);
 }
 

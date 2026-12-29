@@ -163,7 +163,7 @@ TEST_F(ServicesBridgeTest, TheDesktopBlurSwitchFollowsKWinWhenTheWindowComesBack
 TEST_F(ServicesBridgeTest, ThePagesFollowTheLayoutAndEveryRowHoldsItsSettings) {
     Backend& backend = Start();
     RecordList* pages = backend.pages();
-    ASSERT_EQ(pages->count(), 9);
+    ASSERT_EQ(pages->count(), 11);
     EXPECT_EQ(pages->value(0, QStringLiteral("title")).toString(), QStringLiteral("Game"));
     EXPECT_EQ(pages->value(0, QStringLiteral("heading")).toString(), QStringLiteral("Play"));
     const int flags = pages->Find("pageId", QStringLiteral("fflags"));
@@ -252,13 +252,13 @@ TEST_F(ServicesBridgeTest, SearchKeepsToThePagesItIsGiven) {
     SearchIndex* search = backend.search();
     search->setQuery(QStringLiteral("vsync"));
     ASSERT_GT(search->results()->count(), 0);
-    const int system = backend.pages()->Find("pageId", QStringLiteral("system"));
-    search->setPages({system});
+    const int launcher = backend.pages()->Find("pageId", QStringLiteral("launcher"));
+    search->setPages({launcher});
     EXPECT_EQ(search->results()->count(), 0) << "the query runs again for the new pages";
     search->setQuery(QStringLiteral("disturb"));
     ASSERT_GT(search->results()->count(), 0);
     for (int row = 0; row < search->results()->count(); ++row)
-        EXPECT_EQ(search->results()->value(row, QStringLiteral("page")).toInt(), system);
+        EXPECT_EQ(search->results()->value(row, QStringLiteral("page")).toInt(), launcher);
     search->setPages({});
     search->setQuery(QStringLiteral("vsync"));
     EXPECT_GT(search->results()->count(), 0);
