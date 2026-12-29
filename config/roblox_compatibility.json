@@ -2,13 +2,13 @@
   "schema_version": 1,
   "profiles": [
     {
-      "version_name": "0.751.0.7511608",
-      "client_version": "version-fa2c38e97b164862",
-      "macho_uuid": "82be96bb7e6937e8a51c93f6f1198618",
-      "executable_sha256": "9145d3761e9afffc37eac6ff737e855f62d444110259c7c6f98b042119a63aca",
+      "version_name": "0.753.0.7530000",
+      "client_version": "version-59e78f132afa431f",
+      "macho_uuid": "76dba9d8729536229566c22536a37d81",
+      "executable_sha256": "fe06ce2aa12f07acb45938428639e2d877aeba18f3b783063133b10866dfe5bf",
       "status": "supported",
       "default_allowed": true,
-      "reason": "Adds no imports Nightcap lacks over 0.751.0.7511605."
+      "reason": "Adds no imports Nightcap lacks over 0.751.0.7511608."
     }
   ]
 }
