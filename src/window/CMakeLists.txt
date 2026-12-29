@@ -8,6 +8,7 @@ if(NOT TARGET Nightcap::Platform)
 endif()
 
 add_library(nightcap_window_support STATIC
+  held_motion.cc
   ime.cc
   mouse_grab.cc
   pan_jump_log.cc

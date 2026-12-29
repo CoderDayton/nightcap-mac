@@ -6,8 +6,10 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
+#include "window/held_motion.h"
 #include "window/mouse_grab.h"
 
 struct SDL_Cursor;
@@ -67,10 +69,13 @@ public:
     void Pin();
     void Release();
     SDL_Window* window() const { return window_; }
+    // How far a motion event of the held window moved the pointer, or nothing for one to drop.
+    std::optional<WindowPoint> Motion(WindowPoint at, WindowPoint delta) { return motion_.Take(at, delta, anchor_); }
 
 private:
     SDL_Window* window_ = nullptr;
     WindowPoint anchor_;
+    HeldMotion motion_;
 };
 
 class SdlMouse final : public MouseDevice {
