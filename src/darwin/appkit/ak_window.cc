@@ -346,7 +346,23 @@ public:
         SDL_Window* w = find(window);
         return w != nullptr && (SDL_GetWindowFlags(w) & SDL_WINDOW_MAXIMIZED) != 0;
     }
+    void set_bordered(int window, bool on) override {
+        SDL_Window* const w = find(window);
+        if (w == nullptr) return;
+        constexpr SDL_WindowFlags kSizedByDesktop =
+            SDL_WINDOW_HIDDEN | SDL_WINDOW_MAXIMIZED | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MINIMIZED;
+        int width = 0, height = 0;
+        const bool keep = (SDL_GetWindowFlags(w) & kSizedByDesktop) == 0 && SDL_GetWindowSize(w, &width, &height);
+        const nightcap::graphics::SurfaceCommits::Hold commits = nightcap::graphics::WindowSurfaceCommits().ForCommit();
+        SDL_SetWindowBordered(w, on);
+        // An open window gets the size of its frame too.
+        if (keep) SDL_SyncWindow(w), SDL_SetWindowSize(w, width, height);
+    }
 #if NIGHTCAP_HAVE_METAL
+    bool start_move(int window) override { return nightcap::graphics::MoveWindowWithPointer(find(window)); }
+    bool start_resize(int window, int x, int y) override {
+        return nightcap::graphics::ResizeWindowWithPointer(find(window), x, y);
+    }
     void set_title_bar(int window, std::optional<std::uint32_t> rgb) override {
         nightcap::graphics::SetTitleBarColor(find(window), rgb, looks_);
     }

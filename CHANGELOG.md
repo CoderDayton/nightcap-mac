@@ -4,6 +4,11 @@ This file lists Nightcap Mac's releases.
 
 ## 0.3.2 - unreleased
 
+### Added
+
+- **Mac title bar for Studio:** a switch in Studio's settings hides your desktop's window frame and puts close, minimize
+  and zoom buttons beside File, Edit and View. Off by default.
+
 ### Fixed
 
 - **Studio plugins:** they load now if your home folder is a symlink, like on Fedora Atomic or Bazzite.

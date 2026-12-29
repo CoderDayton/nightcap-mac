@@ -138,6 +138,9 @@ add_library(nightcap_darwin STATIC
   appkit/ak_print.cc
   appkit/ak_qt.cc
   appkit/ak_qt.h
+  appkit/ak_qt_object.h
+  appkit/ak_title_row.cc
+  appkit/ak_title_row.h
   appkit/ak_nib.cc
   appkit/ak_window.cc
   graphics/coregraphics.cc
@@ -295,7 +298,7 @@ endif()
 # context. Without -fexceptions their locals are not destroyed on the way out.
 set(_unwind_through
   objc/libobjc.cc objc/objc_call.cc objc/objc_class.cc objc/objc_forward.cc objc/objc_object.cc
-  appkit/appkit.cc appkit/carbon.cc appkit/ak_app.cc appkit/ak_core.cc appkit/ak_drag.cc appkit/ak_gl.cc appkit/ak_misc.cc appkit/ak_nib.cc appkit/ak_menu.cc appkit/ak_pasteboard.cc appkit/ak_print.cc appkit/ak_qt.cc
+  appkit/appkit.cc appkit/carbon.cc appkit/ak_app.cc appkit/ak_core.cc appkit/ak_drag.cc appkit/ak_gl.cc appkit/ak_misc.cc appkit/ak_nib.cc appkit/ak_menu.cc appkit/ak_pasteboard.cc appkit/ak_print.cc appkit/ak_qt.cc appkit/ak_title_row.cc
   graphics/opengl.cc graphics/coregraphics.cc graphics/cg_geometry.cc graphics/cg_context.cc graphics/cg_color.cc coretext/coretext.cc coretext/ct_line.cc coretext/graphics_font.cc graphics/corevideo.cc graphics/metal.cc graphics/quartzcore.cc
   media/coreaudio.cc media/audiounit.cc media/audioconverter.cc media/coremedia.cc media/videotoolbox.cc
   input/iokit.cc input/forcefeedback.cc webkit/panel.cc webkit/webkit.cc

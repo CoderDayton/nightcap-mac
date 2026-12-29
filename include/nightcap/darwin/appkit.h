@@ -163,6 +163,11 @@ public:
     // NSWindow's zoom: maximized by the window system, so it keeps its title bar and edges.
     virtual void set_maximized(int, bool) {}
     virtual bool maximized(int) { return false; }
+    virtual void set_bordered(int, bool) {}
+    // The window system moves the window, or resizes it from an edge, until the button is released. For `x` and `y`, -1
+    // is the left or top edge and 1 the right or bottom. False when it doesn't, and the caller sets the frame itself.
+    virtual bool start_move(int) { return false; }
+    virtual bool start_resize(int, int, int) { return false; }
     // 0xRRGGBB. A shadow is for a window without a title bar and shows from its next drawing; opacity is 0 to 1.
     virtual void set_title_bar(int, std::optional<std::uint32_t>) {}
     virtual void set_shadow(int, bool) {}
@@ -359,6 +364,9 @@ void set_system_cursors(bool on);
 void read_cursor_theme_with(CursorTheme (*read)());
 // How Studio learns the desktop's double-click time in milliseconds, the first time it asks.
 void read_double_click_time_with(std::optional<int> (*read)());
+// Gives a window with a Qt menu bar no frame, and puts a Mac's close, minimize and zoom buttons in the menu bar. Call
+// before the client starts.
+void use_mac_title_bar();
 // For the loader's `replacements`: has Studio's menus name shortcuts as Ctrl+C, not with a Mac's symbols.
 std::map<std::string, std::uintptr_t, std::less<>> studio_replacements();
 void set_game_session_active(bool active);

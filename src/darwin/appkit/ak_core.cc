@@ -1372,7 +1372,7 @@ appkit::WindowSpec backend_spec(Id self) {
     spec.y = static_cast<int>(corner.y - origin.y);
     spec.resizable = (s.style_mask & 8) != 0;
     // Qt's frameless windows are miniaturizable, which draws nothing. The Player keeps its frames.
-    spec.borderless = (s.style_mask & (host_displays() ? kStyleTitled : 0xf)) == 0;
+    spec.borderless = s.own_title_bar || (s.style_mask & (host_displays() ? kStyleTitled : 0xf)) == 0;
     // A window is made for one renderer: Metal's when the client gets a device.
     spec.surface = mtl::shared_device() != nullptr ? appkit::Surface::kVulkan : appkit::Surface::kOpenGl;
     if (s.popup_of != nullptr) {
@@ -1593,10 +1593,6 @@ bool shown_elsewhere(Id self, bool shown) {
 void window_order_out(Id self, Sel, Id);
 bool close_window(Id self);
 bool rehost(Id self, Id owner);
-
-bool is_open(Id window) {
-    return window != nullptr && std::ranges::contains(all_windows(), window) && S(window).visible;
-}
 
 bool touches(const Rect& a, const Rect& b) {
     constexpr double kGap = 8;
@@ -1919,6 +1915,8 @@ void window_perform_close(Id self, Sel, Id) {
     window_close(self, nullptr);
 }
 void window_miniaturize(Id self, Sel, Id) {
+    // A tiling desktop may have no way to minimize. The window system says so when it did.
+    if (S(self).own_title_bar) return appkit_backend().minimize(S(self).backend_id);
     S(self).miniaturized = true;
     appkit_backend().minimize(S(self).backend_id);
     post("NSWindowDidMiniaturizeNotification", self);
@@ -2168,6 +2166,10 @@ void refit_open_windows(int shorter) {
     }
 }
 
+bool is_open(Id window) {
+    return window != nullptr && std::ranges::contains(all_windows(), window) && S(window).visible;
+}
+
 bool menu_is_open_over(Id window) {
     return std::ranges::any_of(g_open_popups, [&](Id popup) {
         return !is_tool_panel(popup) && !passes_clicks(popup) && popup_root(popup) == window;
@@ -2176,11 +2178,19 @@ bool menu_is_open_over(Id window) {
 
 bool has_edges(Id window) {
     constexpr std::uint64_t kResizable = 1U << 3;
-    return is_open(window) && S(window).popup_of != nullptr && is_floating_dock(S(window)) &&
-           (S(window).style_mask & kResizable) != 0;
+    if (!is_open(window) || (S(window).style_mask & kResizable) == 0) return false;
+    if (S(window).own_title_bar) return !S(window).fullscreen && window_is_zoomed(window, nullptr) == 0;
+    return S(window).popup_of != nullptr && is_floating_dock(S(window));
 }
 
-void resize_popup(Id window, Rect frame) {
+bool take_title_bar(Id window) {
+    State& s = S(window);
+    if (s.popup_of != nullptr || (s.style_mask & kStyleTitled) == 0 || is_floating_dock(s)) return false;
+    if (!std::exchange(s.own_title_bar, true)) appkit_backend().set_bordered(s.backend_id, false);
+    return true;
+}
+
+void set_dragged_frame(Id window, Rect frame) {
     window_set_frame_display(window, nullptr, frame, 1);
     tell_moved(window);
 }

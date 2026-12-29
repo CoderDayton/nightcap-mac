@@ -322,6 +322,15 @@ std::unique_ptr<Drags> Open(SDL_Window* window) {
     return drags;
 }
 
+// The toplevel of a window the button is held in, or null.
+Proxy* HeldToplevel(SDL_Window* window) {
+    if (g_drags == nullptr || window == nullptr) return nullptr;
+    g_drags->w.dispatch_queue_pending(g_drags->display, g_drags->queue);
+    Proxy* const surface = WindowPointer(window, SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER);
+    if (g_drags->held <= 0 || surface == nullptr || g_drags->pressed_surface != surface) return nullptr;
+    return WindowPointer(window, SDL_PROP_WINDOW_WAYLAND_XDG_TOPLEVEL_POINTER);
+}
+
 }  // namespace
 
 void WatchForWindowDrags(SDL_Window* any) {
@@ -370,6 +379,27 @@ void CancelWindowDrag() {
     g_drags->Finish();
     g_drags->steps.clear();
     if (ran) g_drags->steps.push_back({DragStep::Kind::kCancelled});
+}
+
+bool MoveWindowWithPointer(SDL_Window* window) {
+    Proxy* const toplevel = HeldToplevel(window);
+    if (toplevel == nullptr) return false;
+    constexpr std::uint32_t kMoveRequest = 5;
+    const wl::Wayland& w = g_drags->w;
+    w.marshal(toplevel, kMoveRequest, nullptr, w.version(toplevel), 0, g_drags->seat, g_drags->press);
+    w.flush(g_drags->display);
+    return true;
+}
+
+bool ResizeWindowWithPointer(SDL_Window* window, int x, int y) {
+    Proxy* const toplevel = HeldToplevel(window);
+    if (toplevel == nullptr) return false;
+    constexpr std::uint32_t kResizeRequest = 6, kTop = 1, kBottom = 2, kLeft = 4, kRight = 8;
+    const std::uint32_t edges = (y < 0 ? kTop : y > 0 ? kBottom : 0) | (x < 0 ? kLeft : x > 0 ? kRight : 0);
+    const wl::Wayland& w = g_drags->w;
+    w.marshal(toplevel, kResizeRequest, nullptr, w.version(toplevel), 0, g_drags->seat, g_drags->press, edges);
+    w.flush(g_drags->display);
+    return true;
 }
 
 void CloseWindowDrags() {

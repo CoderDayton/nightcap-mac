@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "../libsystem/images.h"
+#include "ak_qt_object.h"
 #include "nightcap/darwin/appkit.h"
 #include "nightcap/darwin/dispatch.h"
 
@@ -36,17 +37,8 @@ struct QtSize {
     int width, height;
     bool operator==(const QtSize&) const = default;
 };
-// What QWidget's `data` points to.
-struct QtWidgetData {
-    std::uint64_t window;
-    std::uint32_t low_attributes, flags, states;
-    int left, top, right, bottom;
-};
-constexpr std::size_t kWidgetData = 0x28;
-constexpr std::uint32_t kVisibleAttribute = 1U << 15;
 constexpr int kPolishedAttribute = 66;
 constexpr int kTranslucentAttribute = 120;
-constexpr int kMetacast = 1;
 // QStyle's first virtuals after QObject's twelve.
 constexpr int kPolish = 12;
 constexpr int kUnpolish = 13;
@@ -58,14 +50,6 @@ struct Qt {
     void* (*style)(const void*);
     void (*resize)(void*, const QtSize*);
 };
-
-template <typename F>
-bool find(F& function, const char* name) {
-    bool known = false;
-    const auto address = find_loaded_symbol(name, &known);
-    if (address) function = reinterpret_cast<F>(*address);
-    return address.has_value();
-}
 
 std::optional<Qt> find_qt() {
     Qt qt{};
@@ -99,20 +83,11 @@ void polish_again(const Qt& qt) {
     }
 }
 
-const QtWidgetData& data_of(const void* widget) {
-    return **reinterpret_cast<const QtWidgetData* const*>(static_cast<const std::byte*>(widget) + kWidgetData);
-}
 QtSize size_of(const void* widget) {
     const QtWidgetData& data = data_of(widget);
     return {data.right - data.left + 1, data.bottom - data.top + 1};
 }
-bool is_a(void* object, const char* name) {
-    using Metacast = void* (*)(void* object, const char* name);
-    return (*static_cast<const Metacast**>(object))[kMetacast](object, name) != nullptr;
-}
-bool is_visible_engine_view(void* widget) {
-    return (data_of(widget).low_attributes & kVisibleAttribute) != 0 && is_a(widget, "RBX::Studio::QEngineWidget");
-}
+bool is_visible_engine_view(void* widget) { return is_visible(widget) && is_a(widget, "RBX::Studio::QEngineWidget"); }
 
 struct Narrowed {
     void* widget;
@@ -143,20 +118,8 @@ void narrow_engine_views(const Qt& qt) {
 
 // ---- Right-click menus.
 
-struct QtString {
-    struct Data {
-        int references, size;
-    };
-    Data* data;
-};
-struct QtEvent {
-    void* methods;
-    void* unused;
-    std::uint16_t type;
-};
 constexpr std::uint16_t kMouseMoveEvent = 5;
 constexpr std::uint16_t kPolishEvent = 75;
-constexpr int kEventNotifyCallback = 0;
 
 struct QtMenus {
     bool (*listen)(int callback, bool (*)(void**));
@@ -252,7 +215,6 @@ constexpr std::chrono::milliseconds kRowCheck{40};
 void* g_hovered_menu = nullptr;  // set while a check is due
 void* g_hovered_row = nullptr;
 
-bool is_visible(const void* widget) { return (data_of(widget).low_attributes & kVisibleAttribute) != 0; }
 void* closed_submenu_row(const void* menu) {
     void* row = g_menus->active_action(menu);
     const void* submenu = row != nullptr ? g_menus->submenu(row) : nullptr;

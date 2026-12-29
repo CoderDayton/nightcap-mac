@@ -264,6 +264,7 @@ struct VrSettings {
 // What only a Studio launch reads.
 struct StudioSettings {
     FrameRateLimit frame_rate_limit;
+    bool mac_title_bar = false;
 };
 
 // launch.wrapper is a command line; launch.environment holds NAME=value lines (runtime/launch_options.h).

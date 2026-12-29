@@ -2193,6 +2193,13 @@ int main(int argc, char** argv, char** envp) {
     if (studio) options.replacements = nightcap::darwin::appkit::studio_replacements();
     nightcap::darwin::attach_thread();
     nightcap::darwin::AudioDevices audio;
+    if (studio) {
+        // Studio opens another place in a copy of itself, which reads no settings.
+        constexpr const char* kMacTitleBar = "NIGHTCAP_STUDIO_MAC_TITLE_BAR";
+        if (session) ::setenv(kMacTitleBar, session->settings.studio.mac_title_bar ? "1" : "0", 1);
+        const char* const wanted = std::getenv(kMacTitleBar);
+        if (wanted != nullptr && std::string_view(wanted) == "1") nightcap::darwin::appkit::use_mac_title_bar();
+    }
     if (session) audio = {session->settings.audio.output_device, session->settings.audio.input_device};
     nightcap::darwin::start_audio(audio);
     // Never destroyed: exit handlers and threads of the client still run its code after main returns.

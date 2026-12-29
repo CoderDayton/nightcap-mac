@@ -111,6 +111,7 @@ struct State : Obj {
     std::size_t told_display = 0;
     bool told_zoomed = false;  // the window system's maximize, as last told to the client
     bool fullscreen = false;
+    bool own_title_bar = false;  // its menu bar is its title bar, and it has no frame
     bool shadow = false;
     bool layer_dirty = false;  // on a view: its layer, if any, is to be displayed
     bool solid = false;        // on a view: when last drawn, it left nothing under it showing
@@ -213,9 +214,11 @@ void follow_click(Id window);
 bool menu_is_open_over(Id window);
 // Moves an open popup to a frame origin and tells the client. False for any other window.
 bool move_popup(Id window, Point origin);
-// Whether the user can drag this popup's edges, and its new frame while they do.
+// Whether this window's edges are ours to drag, and its new frame while the user drags it.
 bool has_edges(Id window);
-void resize_popup(Id window, Rect frame);
+void set_dragged_frame(Id window, Rect frame);
+// Takes away the system's frame. False for a window that keeps its own look, such as a panel.
+bool take_title_bar(Id window);
 // -performWindowDragWithEvent:. Only popups move: the window system doesn't let an app place its other windows.
 void start_window_drag(Id window, Sel, Id event);
 const std::vector<Id>& open_windows();
@@ -223,6 +226,7 @@ bool any_window_visible();
 void note_window_closed();
 // Whether a dialog or sheet keeps the user from `window`.
 bool blocked_by_modal(Id window);
+bool is_open(Id window);
 // Ties a dialog about to show to `owner`, or with none to the window in use. Studio only.
 void open_dialog_over(Id dialog, Id owner = nullptr);
 void open_in_app(std::string link, std::string_view origin);

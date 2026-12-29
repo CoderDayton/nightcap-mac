@@ -22,6 +22,7 @@
 
 #include "ak.h"
 #include "ak_qt.h"
+#include "ak_title_row.h"
 #include "keyboard.h"
 #include "graphics/cg.h"
 #include "libsystem/images.h"
@@ -360,7 +361,7 @@ bool follow_window_drag(std::int64_t type) {
     return false;
 }
 
-// The window system draws no edges on a floating panel, so they are ours, as they are the system's on a Mac.
+// The window system draws no edges on a window without a frame, so they are ours, as they are the system's on a Mac.
 struct Edges {
     int x = 0, y = 0;  // -1 left or bottom, 1 right or top, 0 neither
     explicit operator bool() const { return x != 0 || y != 0; }
@@ -370,6 +371,7 @@ struct EdgeDrag {
     Edges edges;
     Rect from;
     Point pressed;
+    bool by_desktop = false;
 };
 std::optional<EdgeDrag> g_edge_drag;
 bool g_on_edge = false;
@@ -400,27 +402,84 @@ Rect dragged_frame(const EdgeDrag& drag, Point at) {
     return to;
 }
 
-// Takes the presses and moves that belong to a panel's edges.
+// Takes the presses and moves that belong to a window's edges.
 bool follow_edges(Id window, std::int64_t type) {
     if (!host_displays()) return false;
     const Point at = mouse_location_class(nullptr, nullptr);
     if (g_edge_drag) {
         const EdgeDrag drag = *g_edge_drag;
+        if (type == kLeftDrag && drag.by_desktop) return true;
         if (type == kLeftDrag && has_edges(drag.window)) {
-            resize_popup(drag.window, dragged_frame(drag, at));
+            set_dragged_frame(drag.window, dragged_frame(drag, at));
             return true;
         }
         if (type == kLeftDrag || type == kLeftUp || type == kMoved) g_edge_drag.reset();
         return type == kLeftUp;
     }
     if (type != kMoved && type != kLeftDown) return false;
-    const Edges edges = edges_at(window, at);
+    const bool taken = S(window).own_title_bar && (!mouse_associated() || menu_is_open_over(window));
+    const Edges edges = taken ? Edges{} : edges_at(window, at);
     if (std::exchange(g_on_edge, static_cast<bool>(edges)) && !edges) g_cursor_view = nullptr;
     if (!edges) return false;
-    if (type == kLeftDown) g_edge_drag = EdgeDrag{window, edges, S(window).frame, at};
+    if (type == kLeftDown) {
+        const bool by_desktop =
+            S(window).own_title_bar && appkit_backend().start_resize(S(window).backend_id, edges.x, -edges.y);
+        g_edge_drag = EdgeDrag{window, edges, S(window).frame, at, by_desktop};
+    }
     constexpr int kLeftRight = 5, kUpDown = 6, kRising = 7, kFalling = 8;
     const int shape = edges.y == 0 ? kLeftRight : edges.x == 0 ? kUpDown : edges.x == edges.y ? kRising : kFalling;
     appkit_backend().set_cursor(shape, nullptr, 0, 0, 0, 0);
+    return true;
+}
+
+struct TitleDrag {
+    Id window;
+    Rect from;
+    Point pressed;
+    enum class By : std::uint8_t { kNothingYet, kDesktop, kUs, kIgnored } by = By::kNothingYet;
+};
+std::optional<TitleDrag> g_title_drag;
+
+// Takes the presses on the empty part of a menu bar that is its window's title bar.
+bool follow_title_row(Id window, std::int64_t type, int clicks) {
+    using By = TitleDrag::By;
+    // From the desktop: the window moves under the pointer, so a place inside it would lag behind.
+    const auto pointer = [] {
+        double x = 0, y = 0;
+        appkit_backend().mouse_position(x, y);
+        return Point{x, screen_height() - y};
+    };
+    if (g_title_drag) {
+        TitleDrag& drag = *g_title_drag;
+        if (type != kLeftDrag) {
+            if (type == kLeftUp || type == kMoved) g_title_drag.reset();
+            return type == kLeftUp;
+        }
+        if (!is_open(drag.window)) return true;
+        const Point at = pointer();
+        const double x = at.x - drag.pressed.x, y = at.y - drag.pressed.y;
+        constexpr double kStarts = 4;
+        if (drag.by == By::kNothingYet && std::hypot(x, y) >= kStarts) {
+            const State& s = S(drag.window);
+            drag.by = appkit_backend().start_move(s.backend_id)  ? By::kDesktop
+                      : appkit_backend().maximized(s.backend_id) ? By::kIgnored
+                                                                 : By::kUs;
+        }
+        if (drag.by == By::kUs) {
+            const Point& from = drag.from.origin;
+            set_dragged_frame(drag.window,
+                              rect_of(from.x + x, from.y + y, drag.from.size.width, drag.from.size.height));
+        }
+        return true;
+    }
+    if (type != kLeftDown || !S(window).own_title_bar || S(window).fullscreen || menu_is_open_over(window) ||
+        blocked_by_modal(window) || !on_title_row(window, g_pointer.x, g_pointer.y))
+        return false;
+    g_title_drag = TitleDrag{window, S(window).frame, pointer()};
+    if (clicks == 2) {
+        g_title_drag->by = By::kIgnored;
+        msg<void>(window, "zoom:", static_cast<Id>(nullptr));
+    }
     return true;
 }
 
@@ -612,7 +671,8 @@ void convert_raw(const appkit::RawEvent& raw, Id app) {
         } else {
             g_pointer.x = x, g_pointer.y = y;
         }
-        if (follow_window_drag(type) || follow_edges(window, type)) return;
+        if (follow_window_drag(type) || follow_edges(window, type) || follow_title_row(window, type, raw.click_count))
+            return;
     }
     const bool motion = type == kMoved || type == kLeftDrag || type == kRightDrag || type == kOtherDrag;
     if (motion && window != nullptr && g_client_inside == false) {
@@ -753,7 +813,7 @@ void draw_qt_menu_bars_in_windows() {
 Id app_shared(Class cls, Sel) {
     if (g_app == nullptr) {
         draw_qt_menu_bars_in_windows();
-        if (host_displays()) style_qt_menus();
+        if (host_displays()) style_qt_menus(), watch_for_menu_bars();
         Class principal = cls;
         if (!objc::class_inherits(principal, objc::class_named("NSApplication")))
             principal = objc::class_named("NSApplication");

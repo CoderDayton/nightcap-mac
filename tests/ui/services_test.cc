@@ -182,7 +182,8 @@ TEST_F(ServicesBridgeTest, ThePagesFollowTheLayoutAndEveryRowHoldsItsSettings) {
     EXPECT_EQ(pages->value(drawn, QStringLiteral("studioSection")).toString(), QStringLiteral("Create"));
     auto* studio = pages->value(drawn, QStringLiteral("studioCards")).value<RecordList*>();
     ASSERT_NE(studio, nullptr);
-    ASSERT_EQ(studio->count(), 2);
+    ASSERT_EQ(studio->count(), 3);
+    EXPECT_EQ(studio->value(2, QStringLiteral("cardId")).toString(), QStringLiteral("studio_window"));
     EXPECT_EQ(studio->value(0, QStringLiteral("cardId")).toString(), QStringLiteral("frame_rate"));
     EXPECT_EQ(studio->value(1, QStringLiteral("cardId")).toString(), QStringLiteral("performance"));
     EXPECT_EQ(studio->value(1, QStringLiteral("heading")).toString(), QStringLiteral("Performance"));

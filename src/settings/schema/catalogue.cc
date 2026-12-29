@@ -180,6 +180,10 @@ std::vector<Setting> Rows() {
                 "• Unlimited: no cap; uses the most power\n"
                 "• Custom: your own number",
          .choices = kStudioFrameRates},
+        Toggle(
+            "studio.mac_title_bar", "Mac title bar",
+            "Hides the desktop's window frame and puts a Mac's close, minimize and zoom buttons beside Studio's File "
+            "menu. Applies the next time Studio starts."),
         {.key = "graphics.anti_aliasing",
          .control = Control::kChoice,
          .label = "Anti-aliasing",
