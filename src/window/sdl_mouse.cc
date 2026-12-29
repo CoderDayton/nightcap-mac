@@ -6,6 +6,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <cstring>
 #include <utility>
 
 #include "nightcap/graphics/surface_commits.h"
@@ -137,18 +138,27 @@ void OutsideLock::Follow(SDL_Window* window, bool xwayland) {
     SDL_GetMouseState(&x, &y);
     const graphics::SurfaceCommits::Hold commits = graphics::WindowSurfaceCommits().ForCommit();
     if (!SDL_SetWindowRelativeMouseMode(window, true)) return;
+    // SDL drops a held pointer's positions without this.
+    const char* const driver = SDL_GetCurrentVideoDriver();
+    if (driver != nullptr && std::strcmp(driver, "wayland") == 0) SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_WARP_MOTION, "1");
     window_ = window;
     anchor_ = WindowPoint{x, y};
+    motion_.Begin();
 }
 
 void OutsideLock::Pin() {
     // Without keyboard focus relative mode is suspended, and a warp would move the real pointer.
-    if (window_ != nullptr && SDL_GetKeyboardFocus() == window_) SDL_WarpMouseInWindow(window_, anchor_.x, anchor_.y);
+    if (window_ == nullptr || SDL_GetKeyboardFocus() != window_) return;
+    // Each warp comes back as an event, so one where the pointer already is would wake every poll.
+    float x = 0.0F, y = 0.0F;
+    SDL_GetMouseState(&x, &y);
+    if (x != anchor_.x || y != anchor_.y) SDL_WarpMouseInWindow(window_, anchor_.x, anchor_.y);
 }
 
 void OutsideLock::Release() {
     if (window_ == nullptr) return;
     const graphics::SurfaceCommits::Hold commits = graphics::WindowSurfaceCommits().ForCommit();
+    SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_WARP_MOTION, "0");
     Pin();
     SDL_SetWindowRelativeMouseMode(window_, false);
     window_ = nullptr;

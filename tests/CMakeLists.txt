@@ -876,6 +876,7 @@ if(TARGET Nightcap::WindowSupport)
   find_package(Threads REQUIRED)
   add_executable(window_test
     window/client_hook_test.cc
+    window/held_motion_test.cc
     window/ime_test.cc
     window/mouse_grab_policy_test.cc
     window/mouse_grab_test.cc

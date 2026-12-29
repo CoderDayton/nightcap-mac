@@ -489,6 +489,12 @@ void HandleEvent(Host& host, const SDL_Event& event, GameMouse* mouse) {
             motion->delta_x = moved.x;
             motion->delta_y = moved.y;
         }
+        if (motion->relative && event_window != nullptr && event_window == host.outside_lock.window()) {
+            const std::optional<WindowPoint> moved = host.outside_lock.Motion(
+                WindowPoint{motion->x, motion->y}, WindowPoint{motion->delta_x, motion->delta_y});
+            if (!moved) return;
+            motion->delta_x = moved->x, motion->delta_y = moved->y;
+        }
         for (const PanNote& note : host.pan_log.Feed(*motion)) std::fputs(Describe(note).c_str(), stderr);
         if (for_game && !motion->relative && mouse != nullptr) {
             const bool has_delta = motion->delta_x != 0.0F || motion->delta_y != 0.0F;
