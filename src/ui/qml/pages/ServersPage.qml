@@ -150,7 +150,7 @@ Flickable {
             glyph: "servers"
             heading: page.servers.historyOff ? qsTr("Server history is off") : qsTr("No servers yet")
             text: page.servers.historyOff
-                ? qsTr("Set Servers kept above 0 in Settings, under System > Launcher, to list the servers you play on.")
+                ? qsTr("Set Servers kept above 0 under Settings > Launcher to list the servers you play on.")
                 : qsTr("Servers you play on show up here, so you can get back into them.")
         }
         Repeater {

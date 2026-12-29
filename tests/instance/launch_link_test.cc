@@ -10,6 +10,24 @@
 namespace nightcap::instance {
 namespace {
 
+TEST(LaunchLinkTest, AnEditLinkNamesItsPlace) {
+    const auto place = studio_edit_place(
+        "roblox-studio:1+launchmode:edit+task:EditPlace+placeId:95206881+universeId:28220420+gameinfo:SECRET");
+    ASSERT_TRUE(place);
+    EXPECT_EQ(place->place_id, 95206881);
+    EXPECT_EQ(place->universe_id, 28220420);
+    EXPECT_EQ(studio_edit_link(*place),
+              "roblox-studio:1+launchmode:edit+task:EditPlace+placeId:95206881+universeId:28220420");
+    EXPECT_TRUE(opens_in_studio(studio_edit_link(*place)));
+    EXPECT_FALSE(opens_in_studio("roblox-studio:1"));
+    EXPECT_FALSE(studio_edit_place("roblox-studio:1+placeId:1"));
+    EXPECT_FALSE(studio_edit_place("roblox-studio:1+placeId:0+universeId:2"));
+    EXPECT_FALSE(studio_edit_place("roblox-studio:1+placeId:1x+universeId:2"));
+    EXPECT_FALSE(studio_edit_place("roblox-studio:1+task:Other+placeId:1+universeId:2"));
+    EXPECT_FALSE(is_studio_edit_link("roblox-studio-auth:/?code=c"));
+    EXPECT_EQ(redact_launch_links("got roblox-studio:1+gameinfo:SECRET end"), "got roblox-studio:[redacted] end");
+}
+
 TEST(LaunchLink, ASignInsPageAndItsAnswerShareAKey) {
     const std::string page =
         "https://authorize.roblox.com/?client_id=7&state=aB3%2B9_x%3D%3D&redirect_uri=roblox-studio-auth:/"

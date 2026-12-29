@@ -165,7 +165,7 @@ TEST_F(ServicesBridgeTest, ThePagesFollowTheLayoutAndEveryRowHoldsItsSettings) {
     RecordList* pages = backend.pages();
     ASSERT_EQ(pages->count(), 9);
     EXPECT_EQ(pages->value(0, QStringLiteral("title")).toString(), QStringLiteral("Game"));
-    EXPECT_EQ(pages->value(0, QStringLiteral("heading")).toString(), QStringLiteral("Play"));
+    EXPECT_EQ(pages->value(0, QStringLiteral("heading")).toString(), QStringLiteral("Roblox"));
     const int flags = pages->Find("pageId", QStringLiteral("fflags"));
     ASSERT_GE(flags, 0);
     EXPECT_EQ(pages->value(flags, QStringLiteral("kind")).toString(), QStringLiteral("flags"));
@@ -179,7 +179,7 @@ TEST_F(ServicesBridgeTest, ThePagesFollowTheLayoutAndEveryRowHoldsItsSettings) {
     EXPECT_EQ(graphics->value(1, QStringLiteral("heading")).toString(), QStringLiteral("Image quality"));
     EXPECT_EQ(graphics->value(2, QStringLiteral("heading")).toString(), QString());
     const int drawn = pages->Find("pageId", QStringLiteral("graphics"));
-    EXPECT_EQ(pages->value(drawn, QStringLiteral("studioSection")).toString(), QStringLiteral("Create"));
+    EXPECT_EQ(pages->value(drawn, QStringLiteral("studioSection")).toString(), QStringLiteral("Roblox Studio"));
     auto* studio = pages->value(drawn, QStringLiteral("studioCards")).value<RecordList*>();
     ASSERT_NE(studio, nullptr);
     ASSERT_EQ(studio->count(), 3);
@@ -252,13 +252,13 @@ TEST_F(ServicesBridgeTest, SearchKeepsToThePagesItIsGiven) {
     SearchIndex* search = backend.search();
     search->setQuery(QStringLiteral("vsync"));
     ASSERT_GT(search->results()->count(), 0);
-    const int system = backend.pages()->Find("pageId", QStringLiteral("system"));
-    search->setPages({system});
+    const int game = backend.pages()->Find("pageId", QStringLiteral("game"));
+    search->setPages({game});
     EXPECT_EQ(search->results()->count(), 0) << "the query runs again for the new pages";
     search->setQuery(QStringLiteral("disturb"));
     ASSERT_GT(search->results()->count(), 0);
     for (int row = 0; row < search->results()->count(); ++row)
-        EXPECT_EQ(search->results()->value(row, QStringLiteral("page")).toInt(), system);
+        EXPECT_EQ(search->results()->value(row, QStringLiteral("page")).toInt(), game);
     search->setPages({});
     search->setQuery(QStringLiteral("vsync"));
     EXPECT_GT(search->results()->count(), 0);

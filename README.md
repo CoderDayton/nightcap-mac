@@ -105,7 +105,7 @@ chmod +x Nightcap-Mac-x86_64.AppImage
 The first run asks to add it to your app menu, where it also opens Roblox
 links from the website unless another app already does. Move the AppImage and run it once from its new place
 and the entry follows; delete it and the entry goes at the next start of any
-Nightcap. Settings > System > Runtime turns the entry on or off.
+Nightcap. Settings > Launcher turns the entry on or off.
 
 ### Arch Linux
 
@@ -148,7 +148,7 @@ flatpak run io.github.CoderDayton.nightcap-mac
 ```
 
 Updates arrive through `flatpak update`. To open Roblox links, the Flatpak
-needs your `~/.config/mimeapps.list`; Settings > System > Roblox links shows
+needs your `~/.config/mimeapps.list`; Settings > Launcher shows
 the command that shares it. A desktop's own list, such as
 `gnome-mimeapps.list`, stays outside the sandbox and is read first.
 
@@ -196,9 +196,9 @@ website skips it and starts the game.
   launcher" opens the game directly from then on, and `launcher.after_play`
   keeps the launcher open, hides it to the tray or closes it once the game
   shows. `launcher.reopen_after_game` brings it back when the game closes.
-- **Settings**: nine pages under Play, Personalize, Online and Advanced.
-  Ctrl+F searches every setting and FFlag. System > Roblox links makes
-  Nightcap the app that opens join links.
+- **Settings**: nine pages under Roblox, Online and Nightcap. Ctrl+F searches
+  every setting and FFlag. Launcher has the switches that make Nightcap the
+  app for join links, Studio links and place files.
 
 ```sh
 nightcap --launcher   # Home

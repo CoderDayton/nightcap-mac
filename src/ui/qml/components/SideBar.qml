@@ -21,8 +21,18 @@ Rectangle {
     property bool compact: false
     // "player" or "studio"; the list fades in again when it changes.
     property string side: "player"
-    // The pageIds to list, each under its own section; empty lists every page.
+    // The pageIds to list, under their Studio sections; empty lists every page.
     property var only: []
+
+    // A page's Studio section, or empty when the listed page before it already shows it.
+    function studioHeading(index: int): string {
+        const section = bar.pages.value(index, "studioSection")
+        for (let before = index - 1; before >= 0; --before) {
+            if (bar.only.includes(bar.pages.value(before, "pageId")))
+                return bar.pages.value(before, "studioSection") === section ? "" : section
+        }
+        return section
+    }
     // The brand row's icon and the version under the name.
     property string iconSource: ""
     property string version: ""
@@ -250,9 +260,15 @@ Rectangle {
             QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
         }
 
-        // Every entry fits at the launcher's first size; a shorter window scrolls the list.
+        // The list scrolls when the window is too short for every entry.
         Flickable {
             id: list
+
+            function reveal(item: Item) {
+                const top = item.mapToItem(nav, 0, 0).y
+                const lowest = Math.max(0, list.contentHeight - list.height)
+                list.contentY = Math.min(lowest, top, Math.max(list.contentY, top + item.height - list.height))
+            }
 
             objectName: "pageList"
             Layout.fillWidth: true
@@ -355,9 +371,9 @@ Rectangle {
                         required property string title
                         required property string glyph
                         required property string heading
-                        required property string studioSection
                         required property int index
-                        readonly property string shownHeading: bar.only.length === 0 ? entry.heading : entry.studioSection
+                        readonly property string shownHeading: bar.only.length === 0 ? entry.heading
+                            : bar.studioHeading(entry.index)
 
                         visible: bar.only.length === 0 || bar.only.includes(entry.pageId)
                         Layout.fillWidth: true
@@ -387,6 +403,14 @@ Rectangle {
                             Accessible.role: Accessible.Heading
                         }
                         NavItem {
+                            id: pageNav
+
+                            // A page opened from search or a banner may have its entry out of view.
+                            onCurrentChanged: {
+                                if (pageNav.current)
+                                    Qt.callLater(list.reveal, pageNav)
+                            }
+
                             Layout.fillWidth: true
                             text: entry.title
                             glyph: entry.glyph
@@ -394,7 +418,7 @@ Rectangle {
                             compact: bar.compact
                             onClicked: bar.picked(entry.index)
                         }
-                        // AI tools is a view, not a settings page; it sits with Graphics under Create.
+                        // AI tools is a view, not a settings page; it sits with Graphics under Roblox Studio.
                         NavItem {
                             objectName: entry.pageId === "graphics" ? "aiToolsNav" : ""
                             visible: bar.side === "studio" && entry.pageId === "graphics"

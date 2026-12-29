@@ -63,6 +63,7 @@ inline BackendOptions ScratchOptions(const std::filesystem::path& root,
         root / "config" / "mimeapps.list",
         {root / "apps"},
         {root / "apps" / "io.github.CoderDayton.nightcap-mac.desktop"}};
+    test_support::WriteFile(options.links.entries.front(), "[Desktop Entry]\nName=Nightcap\n");
     options.game_program = root / "bin" / "nightcap";
     options.studio_entry.entry = root / "apps" / "io.github.CoderDayton.nightcap-mac-studio.desktop";
     options.studio_entry.program = options.game_program;

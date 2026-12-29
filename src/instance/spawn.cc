@@ -150,7 +150,8 @@ LaunchCommand this_launch(int argc, char** argv) {
             ++i;
             continue;
         }
-        if (is_roblox_launch_link(argument) || is_studio_sign_in_link(argument)) continue;
+        if (is_roblox_launch_link(argument) || is_studio_sign_in_link(argument) || is_studio_edit_link(argument))
+            continue;
         command.arguments.emplace_back(argument);
     }
     const char* app_dir = std::getenv("APPDIR");

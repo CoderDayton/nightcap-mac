@@ -1,8 +1,9 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Which app opens Roblox's join links (roblox-player: and roblox:) and the
-// browser's sign-in for Studio (roblox-studio-auth:), read and set in mimeapps.list the way `xdg-mime default` does.
+// Which app opens Roblox's join links (roblox-player: and roblox:), Studio's links (roblox-studio: from the website's
+// Edit button and roblox-studio-auth: from the browser's sign-in) and place files, read and set in mimeapps.list the way
+// `xdg-mime default` does.
 
 #pragma once
 
@@ -16,13 +17,15 @@
 
 namespace nightcap::desktop {
 
-enum class LinkKind { kJoin, kStudioSignIn };
+enum class LinkKind { kJoin, kStudio, kPlaceFiles };
 
 struct RobloxLinkDefaults {
     // Empty when no list names an app.
     std::string player;
     std::string deeplink;
     std::string studio_sign_in;
+    std::string studio_edit;
+    std::string place_files;
 };
 
 // With `application_dirs`, apps that aren't installed in one of them are skipped.
