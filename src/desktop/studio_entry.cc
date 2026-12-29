@@ -33,18 +33,6 @@ bool present(const fs::path& path) {
 
 bool packaged(const StudioEntryPlaces& places) { return std::ranges::any_of(places.package_entries, present); }
 
-// The command that starts Nightcap, without the link field its own entry ends in.
-Result<std::string> start_command(const StudioEntryPlaces& places) {
-    std::string_view command;
-    const std::vector<std::string> player = read_lines(places.player_entry, kLimit);
-    command = entry_value(player, "Exec");
-    for (const std::string_view field : {" %u", " %U"}) {
-        if (command.ends_with(field)) command.remove_suffix(field.size());
-    }
-    if (!command.empty()) return std::string(trim(command));
-    return exec_argument(places.program);
-}
-
 // An icon named by its path has Studio's beside it.
 std::string icon(const StudioEntryPlaces& places) {
     const fs::path player(entry_value(read_lines(places.player_entry, kLimit), "Icon"));
@@ -56,7 +44,7 @@ std::string icon(const StudioEntryPlaces& places) {
 }
 
 Result<std::string> new_entry(const StudioEntryPlaces& places) {
-    NIGHTCAP_TRY(command, start_command(places));
+    NIGHTCAP_TRY(command, start_command({places.player_entry}, places.program));
     return std::string(kGroup) + "\nType=Application\nName=" + kStudioName + "\nGenericName=" + kStudioGenericName +
            "\nComment=" + kStudioComment + "\nIcon=" + icon(places) + "\nExec=" + command +
            " --studio %f\nTerminal=false\nCategories=Development;\nMimeType=" + kPlaceType +
@@ -78,6 +66,18 @@ std::string_view entry_value(const std::vector<std::string>& lines, std::string_
         }
     }
     return {};
+}
+
+Result<std::string> start_command(const std::vector<fs::path>& entries, const fs::path& program) {
+    for (const fs::path& entry : entries) {
+        const std::vector<std::string> lines = read_lines(entry, kLimit);
+        std::string_view command = entry_value(lines, "Exec");
+        for (const std::string_view field : {" %u", " %U"}) {
+            if (command.ends_with(field)) command.remove_suffix(field.size());
+        }
+        if (!command.empty()) return std::string(trim(command));
+    }
+    return exec_argument(program);
 }
 
 bool entry_hidden(const std::vector<std::string>& lines) { return entry_value(lines, "Hidden") == "true"; }

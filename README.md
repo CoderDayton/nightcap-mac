@@ -189,8 +189,9 @@ website skips it and starts the game.
 - **Home**: Download Roblox on first start, then the last three servers you
   can rejoin. Rejoin repeats the original join, private servers included.
 - **Servers**: up to `launcher.server_history` past servers with their game
-  icons and a button that copies a link friends can join with, plus a box that
-  joins any game by place ID, roblox.com link or copied server link.
+  icons, plus a box that joins any game by place ID, roblox.com link or copied
+  server link. The ⋯ menu copies a link friends can join with, and puts the game
+  on the desktop or in the app menu (not in the Flatpak).
 - **Play** sits at the bottom of every page. "Skip
   launcher" opens the game directly from then on, and `launcher.after_play`
   keeps the launcher open, hides it to the tray or closes it once the game

@@ -107,6 +107,8 @@ set(NIGHTCAP_UI_SETTINGS_SOURCES
   bridge/studio_mcp_controller.h
   bridge/thumbnails.cc
   bridge/thumbnails.h
+  bridge/shortcuts_controller.cc
+  bridge/shortcuts_controller.h
   bridge/studio_menu_controller.cc
   bridge/studio_menu_controller.h
   bridge/updates_controller.cc

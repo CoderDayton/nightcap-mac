@@ -41,6 +41,7 @@
 #include "bridge/search_index.h"
 #include "bridge/experiences_controller.h"
 #include "bridge/servers_controller.h"
+#include "bridge/shortcuts_controller.h"
 #include "bridge/theme_controller.h"
 #include "bridge/storage_controller.h"
 #include "bridge/studio_controller.h"
@@ -94,6 +95,8 @@ struct BackendOptions {
     std::filesystem::path appimage_studio_icon;
     LinkPlaces links;
     desktop::StudioEntryPlaces studio_entry;
+    // Empty in a Flatpak, which can't write the host's folders.
+    desktop::GameShortcutPlaces shortcuts;
     StudioMcpSetup studio_mcp;
     // Studio's preferences, which hold what it opened lately, and where the paths in them really are.
     std::filesystem::path studio_preferences;
@@ -143,6 +146,7 @@ class Backend : public QObject {
     // "player" or "studio": which app the launcher shows, kept across starts.
     Q_PROPERTY(QString side READ side WRITE setSide NOTIFY sideChanged)
     Q_PROPERTY(nightcap::ui::ServersController* servers READ servers CONSTANT)
+    Q_PROPERTY(nightcap::ui::ShortcutsController* shortcuts READ shortcuts CONSTANT)
     Q_PROPERTY(nightcap::ui::ExperiencesController* experiences READ experiences CONSTANT)
     Q_PROPERTY(nightcap::ui::SearchIndex* search READ search CONSTANT)
     Q_PROPERTY(nightcap::ui::PresencePreview* presence READ presence CONSTANT)
@@ -187,6 +191,7 @@ public:
     QString side() const { return side_; }
     void setSide(const QString& side);
     ServersController* servers() const { return servers_; }
+    ShortcutsController* shortcuts() const { return shortcuts_; }
     ExperiencesController* experiences() const { return experiences_; }
     SearchIndex* search() const { return search_; }
     PresencePreview* presence() const { return presence_; }
@@ -276,6 +281,7 @@ private:
     StudioController* studio_;
     QString side_ = QStringLiteral("player");
     ServersController* servers_;
+    ShortcutsController* shortcuts_;
     ExperiencesController* experiences_;
     SearchIndex* search_;
     PresencePreview* presence_;

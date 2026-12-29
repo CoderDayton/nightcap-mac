@@ -961,20 +961,54 @@ TestCase {
         verify(details.text.indexOf("City 15") >= 0, details.text)
     }
 
+    // Opens a server's menu, checks the entry's words and clicks it.
+    function chooseForServer(servers, name, text) {
+        const button = findChild(servers, "serverMore")
+        verify(button !== null && button.visible, "a server has a menu")
+        const menu = button.resources.find(entry => entry.objectName === "serverMenu")
+        mouseClick(button)
+        tryVerify(() => menu.opened)
+        const entry = findChild(menu.contentItem, name)
+        verify(entry !== null && entry.visible, name)
+        compare(entry.text, text)
+        mouseClick(entry)
+    }
+
     function test_servers_copies_a_link_to_the_server() {
         window.show("servers")
         harness.settle()
         const servers = findChild(window.contentItem, "servers")
         tryCompare(harness.backend.servers.list, "count", 15, 5000)
-        const button = findChild(servers, "copyServerLink")
-        verify(button !== null && button.visible, "a public server has a copy button")
-        mouseClick(button)
+        chooseForServer(servers, "copyServerLink", "Copy server link")
         compare(harness.backend.status, "Copied the server link")
         const field = findChild(servers, "joinGame")
         field.text = ""
         field.paste()
         compare(field.text, "https://coderdayton.github.io/nightcap/join.html#placeId=15&gameInstanceId=0000-15")
         field.text = ""
+    }
+
+    function test_servers_adds_and_removes_a_game_shortcut() {
+        window.show("servers")
+        harness.settle()
+        const servers = findChild(window.contentItem, "servers")
+        tryCompare(harness.backend.servers.list, "count", 15, 5000)
+        const place = harness.backend.servers.list.value(0, "placeId")
+        const shortcuts = harness.backend.shortcuts
+        const menu = findChild(servers, "serverMore").resources.find(entry => entry.objectName === "serverMenu")
+        const choose = (name, text) => {
+            chooseForServer(servers, name, text)
+            tryVerify(() => !menu.visible)
+        }
+        choose("desktopShortcut", "Add to desktop")
+        verify(shortcuts.onDesktop(place))
+        verify(!shortcuts.inAppMenu(place))
+        choose("appMenuShortcut", "Add to app menu")
+        verify(shortcuts.inAppMenu(place))
+        choose("desktopShortcut", "Remove from desktop")
+        verify(!shortcuts.onDesktop(place))
+        choose("appMenuShortcut", "Remove from app menu")
+        verify(!shortcuts.inAppMenu(place))
     }
 
     function test_servers_pages_through_the_history() {
