@@ -160,6 +160,7 @@ Flickable {
                 id: entry
 
                 required property int index
+                required placeId
                 required name
                 required played
                 required publicServer
@@ -173,6 +174,7 @@ Flickable {
                 visible: entry.index >= page.first && entry.index < page.first + page.pageSize
                 Layout.fillWidth: true
                 removable: true
+                shortcuts: page.backend.shortcuts
                 busy: !page.backend.launch.available || page.backend.launch.starting || page.backend.updates.downloading
                     || page.backend.updates.notInstalled || page.servers.joining
                 onRejoined: page.servers.rejoin(entry.index)

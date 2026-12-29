@@ -4,8 +4,14 @@ This file lists Nightcap Mac's releases.
 
 ## 0.3.3 - unreleased
 
+### Added
+
+- **Game shortcuts:** the ⋯ button next to a game on the Servers page puts it on your desktop or in the app menu, with
+  its icon. The shortcut opens straight into the game. Not in the Flatpak.
+
 ### Changed
 
+- **Servers page:** copying a server's link and removing it from the list moved into the ⋯ menu.
 - **Test launches after a Roblox update:** they run without a window. One only opens if the hidden run fails.
 
 ### Fixed

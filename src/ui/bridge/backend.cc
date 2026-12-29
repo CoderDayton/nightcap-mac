@@ -9,6 +9,7 @@
 #include <QCoreApplication>
 #include <QFile>
 #include <QSaveFile>
+#include <QStandardPaths>
 #include <QTimer>
 
 #include <unistd.h>
@@ -118,6 +119,18 @@ BackendOptions BackendOptions::FromEnvironment(const runtime::Environment& envir
     options.running = instance::InstanceDir::from_environment();
     options.game_program = runtime::FindGameProgram(environment);
     options.studio_entry = desktop::studio_entry_places(menu, options.game_program, options.appimage);
+    if (!environment.HasNonEmpty("FLATPAK_ID")) {
+        // With desktop icons off, the desktop folder is often the home folder itself.
+        std::filesystem::path desktop_dir =
+            QStandardPaths::writableLocation(QStandardPaths::DesktopLocation).toStdString();
+        std::error_code ignored;
+        if (!std::filesystem::is_directory(desktop_dir, ignored) ||
+            std::filesystem::equivalent(desktop_dir, paths.home(), ignored)) {
+            desktop_dir.clear();
+        }
+        options.shortcuts = desktop::game_shortcut_places(menu, desktop_dir, options.data_root, options.game_program,
+                                                          desktop::running_appimage(environment));
+    }
     options.studio_mcp = StudioMcpSetup::Find(environment, options.game_program);
     options.refresh_app_cache = instance::refresh_app_cache;
     const std::string appimage = environment.GetOr("APPIMAGE", "");
@@ -164,6 +177,7 @@ Backend::Backend(BackendOptions options, QObject* parent)
                                    options_.game_program, &network_worker_, this)),
       servers_(
           new ServersController(options_.server_history, options_.config.config_file, launch_, options_.online, this)),
+      shortcuts_(new ShortcutsController(options_.shortcuts, options_.refresh_app_cache, this)),
       experiences_(new ExperiencesController(
           {options_.studio_preferences, options_.studio_path_prefixes, options_.home,
            options_.thumbnails.empty() ? options_.thumbnails : options_.thumbnails / "studio",
@@ -206,6 +220,7 @@ Backend::Backend(BackendOptions options, QObject* parent)
     connect(font_, &FontController::applied, this, applied);
     connect(replacements_, &ReplacementsController::applied, this, applied);
     connect(desktop_, &Desktop::failed, this, &Backend::say);
+    connect(shortcuts_, &ShortcutsController::said, this, &Backend::say);
     DesktopBlur::OnAvailabilityChange(this, [this] { RecheckBlur(); });
     connect(app_icon_, &AppIconController::applied, this, &Backend::say);
     connect(studio_icon_, &AppIconController::applied, this, &Backend::say);
@@ -320,6 +335,7 @@ void Backend::start() {
     }
     nightcap_updates_->load();
     servers_->load();
+    shortcuts_->refresh();
 }
 
 bool Backend::StoredBool(const char* key) const {

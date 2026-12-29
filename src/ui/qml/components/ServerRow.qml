@@ -25,8 +25,11 @@ Rectangle {
     property bool publicServer: true
     // False when the join has nothing to repeat (a party, say); Play then opens the place.
     property bool rejoinable: true
-    // Shows the copy button; empty where the server has no link to share.
+    // Empty where the server has no link to share.
     property string inviteLink: ""
+    property string placeId: ""
+    property ShortcutsController shortcuts: null
+    // Shows the menu, which holds Remove.
     property bool removable: false
     property bool busy: false
     // Replaces Rejoin and Play, for a row that isn't a server.
@@ -183,15 +186,55 @@ Rectangle {
                 color: Qt.alpha(Kirigami.Theme.textColor, Style.muted)
             }
         }
-        // Before Rejoin, so a row without it keeps its other buttons in line with the rest.
         PushButton {
-            objectName: "copyServerLink"
-            visible: row.inviteLink !== ""
+            id: more
+
+            objectName: "serverMore"
+            visible: row.removable
             quiet: true
-            glyph: "copy"
-            tip: qsTr("Copy a link friends can join this server with")
-            Accessible.name: qsTr("Copy a link to %1").arg(row.name)
-            onClicked: row.copied()
+            glyph: "more"
+            tip: qsTr("More for %1").arg(row.name)
+            onClicked: menu.open()
+
+            ActionMenu {
+                id: menu
+
+                property bool onDesktop: false
+                property bool inAppMenu: false
+
+                objectName: "serverMenu"
+                name: more.tip
+                // Read each time: a shortcut can be deleted outside the launcher.
+                onAboutToShow: {
+                    menu.onDesktop = row.shortcuts?.onDesktop(row.placeId) ?? false
+                    menu.inAppMenu = row.shortcuts?.inAppMenu(row.placeId) ?? false
+                }
+
+                MenuEntry {
+                    objectName: "copyServerLink"
+                    visible: row.inviteLink !== ""
+                    text: qsTr("Copy server link")
+                    onChosen: row.copied()
+                }
+                MenuEntry {
+                    objectName: "desktopShortcut"
+                    visible: row.shortcuts?.desktop ?? false
+                    text: menu.onDesktop ? qsTr("Remove from desktop") : qsTr("Add to desktop")
+                    onChosen: row.shortcuts.toggleDesktop(row.placeId, row.name, row.thumbnail)
+                }
+                MenuEntry {
+                    objectName: "appMenuShortcut"
+                    visible: row.shortcuts?.appMenu ?? false
+                    text: menu.inAppMenu ? qsTr("Remove from app menu") : qsTr("Add to app menu")
+                    onChosen: row.shortcuts.toggleAppMenu(row.placeId, row.name, row.thumbnail)
+                }
+                MenuEntry {
+                    objectName: "removeServer"
+                    danger: true
+                    text: qsTr("Remove from this list")
+                    onChosen: row.removed()
+                }
+            }
         }
         PushButton {
             objectName: "rejoin"
@@ -206,15 +249,6 @@ Rectangle {
                 : qsTr("Joins the private server the way you joined it before")
             enabled: !row.busy
             onClicked: row.rejoined()
-        }
-        PushButton {
-            objectName: "removeServer"
-            visible: row.removable
-            quiet: true
-            glyph: "close"
-            tip: qsTr("Remove from the list")
-            Accessible.name: qsTr("Remove %1").arg(row.name)
-            onClicked: row.removed()
         }
     }
 }
