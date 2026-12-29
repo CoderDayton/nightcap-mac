@@ -2196,9 +2196,18 @@ int main(int argc, char** argv, char** envp) {
     if (studio) {
         // Studio opens another place in a copy of itself, which reads no settings.
         constexpr const char* kMacTitleBar = "NIGHTCAP_STUDIO_MAC_TITLE_BAR";
-        if (session) ::setenv(kMacTitleBar, session->settings.studio.mac_title_bar ? "1" : "0", 1);
-        const char* const wanted = std::getenv(kMacTitleBar);
-        if (wanted != nullptr && std::string_view(wanted) == "1") nightcap::darwin::appkit::use_mac_title_bar();
+        constexpr const char* kTitleButtons = "NIGHTCAP_STUDIO_TITLE_BUTTONS";
+        if (session) {
+            const nightcap::config::StudioSettings& chosen = session->settings.studio;
+            ::setenv(kMacTitleBar, chosen.mac_title_bar ? "1" : "0", 1);
+            ::setenv(kTitleButtons, chosen.title_buttons == nightcap::config::TitleButtons::kRight ? "right" : "left",
+                     1);
+        }
+        const auto is = [](const char* name, std::string_view value) {
+            const char* const held = std::getenv(name);
+            return held != nullptr && held == value;
+        };
+        if (is(kMacTitleBar, "1")) nightcap::darwin::appkit::use_mac_title_bar(is(kTitleButtons, "right"));
     }
     if (session) audio = {session->settings.audio.output_device, session->settings.audio.input_device};
     nightcap::darwin::start_audio(audio);

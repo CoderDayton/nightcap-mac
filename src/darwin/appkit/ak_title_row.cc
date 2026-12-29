@@ -18,9 +18,12 @@
 namespace nightcap::darwin::ak {
 namespace {
 
-bool g_wanted = false;
+bool g_wanted = false, g_on_right = false;
 
 constexpr std::size_t kButtons = 3;
+// NSWindowButton numbers: 0 closes, 1 minimizes, 2 zooms.
+constexpr std::array<std::size_t, kButtons> kLeftOrder{0, 1, 2}, kRightOrder{1, 2, 0};
+const std::array<std::size_t, kButtons>& order() { return g_on_right ? kRightOrder : kLeftOrder; }
 constexpr double kWidth = 72, kHeight = 28;
 constexpr double kFirst = 16, kApart = 20, kRadius = 6, kButtonSize = 14;
 
@@ -63,9 +66,9 @@ std::vector<std::uint32_t> draw_buttons(const Look& look) {
     for (std::size_t i = 0; i < out.size(); ++i) {
         const double x = (static_cast<double>(i % width) + 0.5) / look.scale;
         const double y = (static_cast<double>(i / width) + 0.5) / look.scale;
-        const auto button =
-            static_cast<std::size_t>(std::clamp(std::round((x - kFirst) / kApart), 0.0, kButtons - 1.0));
-        const double from_x = x - kFirst - static_cast<double>(button) * kApart, from_y = y - look.height / 2;
+        const auto spot = static_cast<std::size_t>(std::clamp(std::round((x - kFirst) / kApart), 0.0, kButtons - 1.0));
+        const double from_x = x - kFirst - static_cast<double>(spot) * kApart, from_y = y - look.height / 2;
+        const std::size_t button = order()[spot];
         const auto cover = [&](double inside) { return std::clamp(inside * look.scale + 0.5, 0.0, 1.0); };
         const bool lit = look.enabled[button] && (look.active || look.hovered);
         const Color fill = lit ? kFills[button] : kIdle;
@@ -152,7 +155,8 @@ public:
         }
         if (views_changed && !s.fullscreen) {
             const double height = row_height(s.content_view).value_or(kHeight);
-            if (height != look_.height) {
+            const bool moved = g_on_right && S(s.content_view).frame.size.width != window_width_;
+            if (height != look_.height || moved) {
                 place(height);
                 // Studio measures the buttons again when it hears this.
                 post("NSWindowDidUpdateNotification", window_);
@@ -164,6 +168,7 @@ public:
         if (std::exchange(look_.hovered, inside) != inside) refresh();
     }
     bool contains(double x, double y) const {
+        x -= left();
         return !fullscreen_ && x >= kFirst - kApart / 2 && x < kFirst + kApart * (kButtons - 0.5) && y >= 0 &&
                y < look_.height;
     }
@@ -192,21 +197,25 @@ private:
     std::optional<std::size_t> button_at(double x, double y) const {
         constexpr double kReach = 8;
         for (std::size_t i = 0; i < kButtons; ++i) {
-            const bool there = !look_.hidden[i] && !fullscreen_;
-            if (there && std::hypot(x - kFirst - static_cast<double>(i) * kApart, y - look_.height / 2) <= kReach)
-                return i;
+            const std::size_t button = order()[i];
+            const bool there = !look_.hidden[button] && !fullscreen_;
+            const double middle = left() + kFirst + static_cast<double>(i) * kApart;
+            if (there && std::hypot(x - middle, y - look_.height / 2) <= kReach) return button;
         }
         return std::nullopt;
     }
+    double left() const { return g_on_right ? std::max(0.0, window_width_ - kWidth) : 0; }
     void place(double height) {
         look_.height = height;
         const Id content = S(window_).content_view;
+        window_width_ = content != nullptr ? S(content).frame.size.width : 0;
         const bool flipped = content == nullptr || msg<signed char>(content, "isFlipped") != 0;
         const double y = flipped ? 0 : S(content).frame.size.height - height;
-        msg<void>(view_, "setFrame:", rect_of(0, y, kWidth, height));
+        msg<void>(view_, "setFrame:", rect_of(left(), y, kWidth, height));
         for (std::size_t i = 0; i < kButtons; ++i) {
             const double x = kFirst + static_cast<double>(i) * kApart - kButtonSize / 2;
-            msg<void>(buttons_[i], "setFrame:", rect_of(x, (height - kButtonSize) / 2, kButtonSize, kButtonSize));
+            msg<void>(buttons_[order()[i]],
+                      "setFrame:", rect_of(x, (height - kButtonSize) / 2, kButtonSize, kButtonSize));
         }
     }
     void refresh() {
@@ -231,6 +240,7 @@ private:
     Look look_, drawn_;
     std::vector<std::uint32_t> picture_;
     std::optional<std::size_t> pressed_;
+    double window_width_ = 0;
     bool fullscreen_ = false;
 };
 std::vector<std::unique_ptr<Row>> g_rows;
@@ -254,7 +264,8 @@ void move_title_buttons(Id window) {
     if (Row* const row = row_of(window)) row->move();
 }
 Id title_button(Id window, std::int64_t which) {
-    const Row* const row = row_of(window);
+    // Studio only leaves room on the left, so on the right it must not hear of them.
+    const Row* const row = g_on_right ? nullptr : row_of(window);
     if (row == nullptr || which < 0 || which >= static_cast<std::int64_t>(kButtons)) return nullptr;
     return row->button(static_cast<std::size_t>(which));
 }
@@ -291,6 +302,9 @@ bool release_title_button(double x, double y) {
 
 namespace nightcap::darwin::appkit {
 
-void use_mac_title_bar() { ak::g_wanted = true; }
+void use_mac_title_bar(bool on_right) {
+    ak::g_wanted = true;
+    ak::g_on_right = on_right;
+}
 
 }  // namespace nightcap::darwin::appkit

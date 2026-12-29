@@ -367,8 +367,8 @@ void read_cursor_theme_with(CursorTheme (*read)());
 // How Studio learns the desktop's double-click time in milliseconds, the first time it asks.
 void read_double_click_time_with(std::optional<int> (*read)());
 // A window that draws its own title bar gets no frame, and has a Mac's close, minimize and zoom buttons in it. Call
-// before the client starts.
-void use_mac_title_bar();
+// before the client starts. `on_right` puts them at the right end instead, close last.
+void use_mac_title_bar(bool on_right);
 // For the loader's `replacements`: has Studio's menus name shortcuts as Ctrl+C, not with a Mac's symbols.
 std::map<std::string, std::uintptr_t, std::less<>> studio_replacements();
 void set_game_session_active(bool active);

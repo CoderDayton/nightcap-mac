@@ -64,7 +64,8 @@ Studio out of the tool again.
 | Key | Default | What it does |
 |---|---|---|
 | `studio.frame_rate_limit` | unset | Studio's frame rate cap: `display`, `unlimited` or a positive integer. Unset runs at the screen's rate when it is above 60, unless Studio's own settings hold a cap |
-| `studio.mac_title_bar` | `false` | replaces the desktop's frame around Studio with a Mac's close, minimize and zoom buttons beside its File menu. Drag the empty part of that row to move the window, and double-click it to maximize |
+| `studio.mac_title_bar` | `false` | replaces the desktop's frame around Studio with a Mac's close, minimize and zoom buttons in its File menu's row. Drag the empty part of that row to move the window, and double-click it to maximize |
+| `studio.title_buttons` | `left` | which side the Mac title bar's buttons are on: `left`, or `right` with close in the corner |
 | `updates.automatic` | `true` | installs newer versions of Studio and the Player by itself |
 
 The Player's graphics settings, FFlags and mods don't apply to Studio. [Configuration](CONFIGURATION.md) lists every

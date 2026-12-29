@@ -14,7 +14,8 @@ void add_title_buttons(Id window);
 void remove_title_buttons(Id window);
 // The window has another content view, or none.
 void move_title_buttons(Id window);
-// Close, minimize and zoom are 0, 1 and 2, as in NSWindowButton. Null for any other, or without a Mac title bar.
+// Close, minimize and zoom are 0, 1 and 2, as in NSWindowButton. Null for any other, without a Mac title bar, or
+// with its buttons on the right.
 Id title_button(Id window, std::int64_t which);
 // Once a pump. `views_changed` says that views may have moved since the last one.
 void follow_title_buttons(bool views_changed);

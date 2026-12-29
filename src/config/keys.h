@@ -93,6 +93,8 @@ inline constexpr Named<VrMode> kVrModes[] = {{VrMode::kOff, "off"}, {VrMode::kOn
 inline constexpr Named<VrHandPose> kVrHandPoses[] = {{VrHandPose::kAim, "aim"}, {VrHandPose::kGrip, "grip"}};
 inline constexpr Named<VrSrgb> kVrSrgbModes[] = {{VrSrgb::kAuto, "auto"}, {VrSrgb::kOn, "on"}, {VrSrgb::kOff, "off"}};
 
+inline constexpr Named<TitleButtons> kTitleButtons[] = {{TitleButtons::kLeft, "left"}, {TitleButtons::kRight, "right"}};
+
 inline constexpr Whole kPositive{1, 0x7fffffff, "a positive integer"};
 inline constexpr Whole kPort{1, 65535, "a port from 1 to 65535"};
 inline constexpr Whole kMegabytes{0, INT64_MAX / (1024 * 1024), "a non-negative integer"};
@@ -239,6 +241,8 @@ void Visit(S& s, F&& key) {
     key("vr.spatial_toolbar", "NIGHTCAP_VR_SPATIAL_TOOLBAR", s.vr.spatial_toolbar, Flag{});
     key("studio.frame_rate_limit", "NIGHTCAP_STUDIO_FRAME_RATE_LIMIT", s.studio.frame_rate_limit, Rate{});
     key("studio.mac_title_bar", "NIGHTCAP_STUDIO_MAC_TITLE_BAR", s.studio.mac_title_bar, Flag{});
+    key("studio.title_buttons", "NIGHTCAP_STUDIO_TITLE_BUTTONS", s.studio.title_buttons,
+        Names<TitleButtons>{kTitleButtons});
 }
 
 // Keys only Nightcap 0.x (the Android client) read. A 0.x file that sets them
@@ -460,6 +464,8 @@ inline constexpr KeyDoc kKeyDocs[] = {
      "unlimited or a positive number replace that (default: -1)."},
     {"studio.mac_title_bar", "false", false,
      "Replace the desktop's frame around Studio with a Mac's buttons beside its\nFile menu (default: false)."},
+    {"studio.title_buttons", "left", false,
+     "Which side the Mac title bar's buttons are on, left or right\n(default: left)."},
 };
 
 inline constexpr std::string_view kNoDefaultInSettings[] = {

@@ -171,7 +171,8 @@ Dotted names are nested keys. Defaults are what a missing key means.
 | `vr.srgb` | `auto` | `NIGHTCAP_VR_SRGB` | `auto`, `on` or `off`: sRGB eye images |
 | `vr.spatial_toolbar` | `true` | `NIGHTCAP_VR_SPATIAL_TOOLBAR` | Roblox's floating VR toolbar flags, unless `fflags.json` sets them |
 | `studio.frame_rate_limit` | unset | `NIGHTCAP_STUDIO_FRAME_RATE_LIMIT` | Studio's own cap: `display`, `unlimited` or a positive integer. Unset runs at the screen's rate when it is above 60, unless Studio's settings hold a cap |
-| `studio.mac_title_bar` | `false` | `NIGHTCAP_STUDIO_MAC_TITLE_BAR` | replaces the desktop's frame around Studio with a Mac's close, minimize and zoom buttons beside its File menu. Drag the empty part of that row to move the window, and double-click it to maximize |
+| `studio.mac_title_bar` | `false` | `NIGHTCAP_STUDIO_MAC_TITLE_BAR` | replaces the desktop's frame around Studio with a Mac's close, minimize and zoom buttons in its File menu's row. Drag the empty part of that row to move the window, and double-click it to maximize |
+| `studio.title_buttons` | `left` | `NIGHTCAP_STUDIO_TITLE_BUTTONS` | which side the Mac title bar's buttons are on: `left`, or `right` with close in the corner |
 
 Text fields reject control bytes. `launch_after_update` under `updates` is
 accepted and ignored; `testing_latest_only` is ignored with a warning; any

@@ -32,9 +32,10 @@ constexpr Row kWindowRows[] = {
     {.keys = At(kWindowKeys, 2), .hint = "Sharper, but slower"},
     {.keys = At(kWindowKeys, 4), .hint = "Teleports don't count"}};
 
-constexpr std::string_view kStudioWindowKeys[] = {"studio.mac_title_bar"};
+constexpr std::string_view kStudioWindowKeys[] = {"studio.mac_title_bar", "studio.title_buttons"};
 constexpr Row kStudioWindowRows[] = {
-    {.keys = At(kStudioWindowKeys, 0), .hint = "Close, minimize and zoom beside the File menu"}};
+    {.keys = At(kStudioWindowKeys, 0), .hint = "Close, minimize and zoom in the File menu's row"},
+    {.keys = At(kStudioWindowKeys, 1)}};
 
 constexpr std::string_view kThemeKeys[] = {"appearance.theme"};
 constexpr Row kThemeRows[] = {{.keys = At(kThemeKeys, 0)}};

@@ -7,7 +7,7 @@ This file lists Nightcap Mac's releases.
 ### Added
 
 - **Mac title bar for Studio:** a switch in Studio's settings hides your desktop's window frame and puts close, minimize
-  and zoom buttons beside File, Edit and View. Off by default.
+  and zoom buttons in the File, Edit and View row, on the left or the right. Off by default.
 
 ### Fixed
 
