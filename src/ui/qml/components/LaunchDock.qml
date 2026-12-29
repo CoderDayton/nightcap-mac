@@ -75,7 +75,7 @@ Rectangle {
         case "looking": return [qsTr("Looking for Roblox…"), "", "plain"]
         case "missing": return [qsTr("Roblox isn't installed"), qsTr("Download it to play"), "bad"]
         case "tooOld":
-            return [qsTr("Roblox %1 is too old to join games").arg(have), qsTr("Download the new one to join games"), "bad"]
+            return [qsTr("Roblox %1 can't join games").arg(have), qsTr("Download %1 to join games").arg(roblox), "bad"]
         case "robloxNew":
             return [qsTr("Roblox %1 is out").arg(roblox), qsTr("You have %1, which still joins games").arg(have), "warn"]
         default: return [qsTr("Ready"), dock.versions, "good"]

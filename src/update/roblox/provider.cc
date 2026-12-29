@@ -48,13 +48,9 @@ void RecordLatest(const Path& state_path, const ReleaseInfo& discovered) {
     (void)UpdateState(state_path, [&](nlohmann::json& state) {
         state["metadata_status"] = "available";
         state["checked_at"] = NowEpoch();
-        const std::string seen = state.contains("latest_seen") && state["latest_seen"].is_object()
-                                     ? JsonString(state["latest_seen"], "version_name")
-                                     : std::string();
-        if (seen.empty() || CompareVersionNames(discovered.version_name, seen) > 0) {
-            state["latest_seen"] = {
-                {"version_name", discovered.version_name}, {"client_version", discovered.client_version}};
-        }
+        // Set even when lower: Roblox sometimes takes a release back.
+        state["latest_seen"] = {
+            {"version_name", discovered.version_name}, {"client_version", discovered.client_version}};
     });
 }
 
@@ -351,23 +347,25 @@ Result<Plan> RobloxProduct::MakePlan(RunContext& context) {
             const bool staged = metadata && CheckLayout(directory) &&
                                 metadata->payload_id() == downloaded->payload_id &&
                                 metadata->version_name == downloaded->version_name;
-            if (staged && (!latest || CompareVersionNames(downloaded->version_name, latest->version_name) > 0)) {
+            if (latest && downloaded->client_version != latest->client_version) {
+                (void)UpdateState(state_path, [](nlohmann::json& value) { value.erase("latest_downloaded"); });
+            } else if (staged && !latest) {
                 latest = ReleaseFor(downloaded->version_name, downloaded->client_version);
             }
         }
     }
     plan.latest = latest;
 
-    const bool latest_newer =
-        latest && (!plan.current || CompareVersionNames(latest->version_name, plan.current->version_name) > 0);
-    if (plan.current && !latest_newer) {
+    const bool replace =
+        latest && (!plan.current || CompareVersionNames(latest->version_name, plan.current->version_name) != 0);
+    if (plan.current && !replace) {
         plan.finished = true;
         plan.message = "Roblox " + plan.current->version_name + " is installed";
         plan.run_gc = true;
         return plan;
     }
 
-    if (latest_newer) {
+    if (replace) {
         Candidate candidate;
         candidate.release = *latest;
         const CatalogProfile* profile = catalog_.Find(latest->version_name, latest->client_version);
@@ -549,7 +547,7 @@ bool RobloxProduct::IsStale(const std::optional<PayloadSummary>& active, const n
     if (!active) return false;
     if (state.contains("latest_seen") && state["latest_seen"].is_object()) {
         const std::string seen = JsonString(state["latest_seen"], "version_name");
-        if (!seen.empty() && CompareVersionNames(seen, active->version_name) > 0) return true;
+        if (!seen.empty() && CompareVersionNames(seen, active->version_name) != 0) return true;
     }
     return false;
 }

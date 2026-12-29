@@ -310,7 +310,7 @@ erased from the process's arguments after parsing.
 |---|---|
 | `update [--startup-preflight] [--no-latest-check] [--skip-canary] [--automatic]` | install or update the client; prints the active payload ID. `--startup-preflight` never asks Roblox for the latest build; `--automatic` (the launcher's own installs) does nothing while `updates.automatic` is off |
 | `update --product studio [--automatic]` | the same for Roblox Studio |
-| `assess [--product studio] [--offline]` | print `<state> <installed> <newest> [stale] [size=<bytes>]` without downloading. The state is `missing`, `current`, `available` (newer build out, this one still joins) or `required` (more than `required_after` minor versions behind, or an older major version). `stale`: Roblox didn't answer, so `<newest>` is the newest build seen last. `size`: the download size of `<newest>`, given only while Roblox is missing and Roblox answered. `--offline` uses that build instead of asking Roblox. Studio is never `required` |
+| `assess [--product studio] [--offline]` | print `<state> <installed> <newest> [stale] [size=<bytes>]` without downloading. The state is `missing`, `current`, `available` (newer build out, this one still joins) or `required` (more than `required_after` minor versions behind, an older major version, or a release Roblox took back). `stale`: Roblox didn't answer, so `<newest>` is the build it served last. `size`: the download size of `<newest>`, given only while Roblox is missing and Roblox answered. `--offline` uses that build instead of asking Roblox. Studio is never `required` |
 | `check-latest [--product studio]` | print the published version name and client version |
 | `verify-current` | fully verify the installed client; prints its payload ID |
 | `status` | print `update.json` and `current.json` as JSON |
@@ -325,7 +325,8 @@ window showing, for about 8 s. A build that fails them is installed
 anyway, with a warning and the test launch's log in the updater's message, since
 an older build can't join games either. `required_after`
 in `roblox_compatibility.json` (0 to 100, default 1) sets how many minor versions
-an installed build may fall behind before it counts as too old to join games. Old builds
+an installed build may fall behind before it counts as too old to join games. When Roblox takes
+a release back, the updater installs the build it serves instead. Old builds
 are deleted except the current one and a newer one already downloaded;
 `NIGHTCAP_KEEP_OLD_PAYLOADS=1` keeps them all. Downloads
 come from `setup.rbxcdn.com`, capped at 1 GiB. The updater takes a lock and

@@ -189,15 +189,8 @@ private:
         return UpdateState(state_path_, change);
     }
 
-    void RaiseLatestDownloaded(const PayloadSummary& summary) {
-        (void)UpdateState(state_path_, [&](nlohmann::json& state) {
-            const auto existing = state.contains("latest_downloaded")
-                                      ? PayloadSummary::FromJson(state["latest_downloaded"])
-                                      : std::nullopt;
-            if (!existing || product_.Compare(summary.version_name, existing->version_name) > 0) {
-                state["latest_downloaded"] = summary.ToJson();
-            }
-        });
+    void RecordDownloaded(const PayloadSummary& summary) {
+        (void)UpdateState(state_path_, [&](nlohmann::json& state) { state["latest_downloaded"] = summary.ToJson(); });
     }
 
     Result<StagedPayload> Acquire(const Candidate& candidate) {
@@ -246,7 +239,7 @@ private:
                 }
                 payload = std::move(*acquired);
             }
-            RaiseLatestDownloaded(payload->summary);
+            RecordDownloaded(payload->summary);
             SetPhase("verifying");
             progress_.Send("Verifying " + display_ + "...");
             const Acceptance accepted = product_.Accept(context_, *payload, candidate);
@@ -311,7 +304,7 @@ private:
         phase_ = product_.StaleBlocks() ? "blocked" : "current";
         message_ = "kept " + Label(plan.current->version_name, plan.current->client_version) + "; " + last;
         if (product_.StaleBlocks() && plan.latest &&
-            product_.Compare(plan.latest->version_name, plan.current->version_name) > 0) {
+            product_.Compare(plan.latest->version_name, plan.current->version_name) != 0) {
             message_ += "; " + display_ + " " + plan.latest->version_name +
                         " is published, so this session can be rejected as outdated";
         }

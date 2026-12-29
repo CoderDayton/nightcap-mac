@@ -325,6 +325,50 @@ TEST(Flow, DiscoveryFailureWarnsAndContinues) {
     EXPECT_EQ(outcome.message, std::string("Roblox ") + kOld + " is installed");
 }
 
+TEST(Flow, ABuildRobloxTookBackIsReplacedByTheOneItServes) {
+    Harness h;
+    REQUIRE_FIXTURE(h);
+    h.Catalog({kOld, kNewer});
+    h.Install(kOld);
+    h.release_ = h.AddBuild(kNewer);
+    EXPECT_EQ(h.Run().exit_code, 0);
+    ASSERT_EQ(h.Current()["version_name"], kNewer);
+
+    h.release_ = h.AddBuild(kOld);
+    RobloxProduct product(h.env_);
+    auto assessed = product.Assess(product.OpenStore(std::chrono::milliseconds(0)), true);
+    ASSERT_TRUE(assessed) << assessed.error().message;
+    EXPECT_EQ(assessed->state, RobloxState::kRequired);
+    EXPECT_EQ(assessed->newest, kOld);
+
+    EXPECT_EQ(h.Run().exit_code, 0);
+    EXPECT_EQ(h.Current()["version_name"], kOld);
+    EXPECT_EQ(h.State()["stale"], false);
+    EXPECT_EQ(h.Entries(h.env_.data_root / "payloads").size(), 1u);
+
+    h.discover_ok_ = false;
+    EXPECT_EQ(h.Run().exit_code, 0);
+    EXPECT_EQ(h.Current()["version_name"], kOld) << "offline, the build Roblox took back stays gone";
+}
+
+TEST(Flow, AWaitingBuildRobloxTookBackIsForgotten) {
+    Harness h;
+    REQUIRE_FIXTURE(h);
+    h.Catalog({kOld, kNewer});
+    h.Install(kOld);
+    const auto waiting = h.Install(kNewer, false);
+    ASSERT_TRUE(UpdateState(h.env_.data_root / "update.json", [&](nlohmann::json& state) {
+        state["latest_downloaded"] =
+            PayloadSummary{waiting.metadata.payload_id(), kNewer, waiting.metadata.client_version}.ToJson();
+    }));
+    h.release_ = h.AddBuild(kOld);
+    EXPECT_EQ(h.Run().exit_code, 0);
+    EXPECT_EQ(h.Current()["version_name"], kOld);
+    h.discover_ok_ = false;
+    EXPECT_EQ(h.Run().exit_code, 0);
+    EXPECT_EQ(h.Current()["version_name"], kOld);
+}
+
 TEST(Flow, StaleWhenTheNewerBuildCannotBePrepared) {
     Harness h;
     REQUIRE_FIXTURE(h);

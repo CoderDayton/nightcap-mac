@@ -59,13 +59,15 @@ std::string_view StateName(RobloxState state) {
 
 RobloxState AssessRoblox(std::string_view installed, std::string_view newest, int required_after) {
     if (installed.empty()) return RobloxState::kMissing;
-    if (newest.empty() || CompareVersionNames(newest, installed) <= 0) return RobloxState::kCurrent;
+    if (newest.empty() || CompareVersionNames(newest, installed) == 0) return RobloxState::kCurrent;
     // Roblox numbers its releases by the second part: 0.749 is one version after 0.748.
     const std::vector<std::uint64_t> have = Parts(installed);
     const std::vector<std::uint64_t> want = Parts(newest);
     const std::uint64_t from = have.size() > 1 ? have[1] : 0;
     const std::uint64_t to = want.size() > 1 ? want[1] : 0;
     const bool newer_major = !have.empty() && !want.empty() && want[0] > have[0];
+    const bool older_major = !have.empty() && !want.empty() && want[0] < have[0];
+    if (older_major || (!newer_major && to < from)) return RobloxState::kRequired;
     const std::uint64_t behind = to > from ? to - from : 0;
     if (newer_major || behind > static_cast<std::uint64_t>(std::max(required_after, 0))) return RobloxState::kRequired;
     return RobloxState::kAvailable;
