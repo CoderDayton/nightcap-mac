@@ -457,6 +457,8 @@ Result<void> VulkanSwapchain::Present(const Frame& frame) {
     info.pSwapchains = &swapchain_;
     info.pImageIndices = &frame.index;
     const SurfaceCommits::Hold commits = WindowSurfaceCommits().ForPresent();
+    const SurfacePixels picture{static_cast<int>(frame.extent.width), static_cast<int>(frame.extent.height)};
+    if (target_ && target_->before_present) target_->before_present(picture);
     const std::uint64_t present_start = NowNs();
     watch_.Begin(present_start);
     TraceScope present(ActiveProfileTrace(), "vkQueuePresentKHR", "present");
@@ -464,8 +466,9 @@ Result<void> VulkanSwapchain::Present(const Frame& frame) {
     DriverWaitTotals().present_ns.fetch_add(NowNs() - present_start, std::memory_order_relaxed);
     present.Arg("result", result);
     watch_.End();
+    if (target_ && target_->after_present) target_->after_present();
     if ((result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR) && target_ && target_->presented != nullptr) {
-        *target_->presented = {static_cast<int>(frame.extent.width), static_cast<int>(frame.extent.height)};
+        *target_->presented = picture;
     }
     if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR || result == VK_ERROR_SURFACE_LOST_KHR) {
         if (result == VK_ERROR_SURFACE_LOST_KHR) surface_lost_.store(true, std::memory_order_release);

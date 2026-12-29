@@ -57,6 +57,21 @@ TEST(WaylandSubsurfaces, KeepsAPanelsLastPictureAtItsOwnSize) {
     EXPECT_EQ(PartToKeep({1200, 60}, 600, 90, 1.5), (Kept{{0, 0, 900, 60}, 600, 40}));
 }
 
+TEST(LastPictureTest, AViewThatSticksOutIsCutAtTheWindowsEdge) {
+    using Inside = graphics::InsidePart;
+    using Kept = graphics::KeptPicture;
+    EXPECT_EQ(graphics::PartInside(0, 0, 700, 528, 700, 528), std::nullopt);
+    EXPECT_EQ(graphics::PartInside(0, 0, 700, 600, 700, 528), (Inside{0, 0, 700, 528}));
+    EXPECT_EQ(graphics::PartInside(-20, 500, 100, 60, 700, 528), (Inside{20, 0, 80, 28}));
+    EXPECT_EQ(graphics::PartInside(0, 600, 100, 60, 700, 528), (Inside{0, 0, 100, 1})) << "never an empty part";
+
+    const Kept whole{{0, 0, 1400, 1200}, 700, 600};
+    EXPECT_EQ(graphics::CutTo(whole, {0, 0, 700, 528}), (Kept{{0, 0, 1400, 1056}, 700, 528}));
+    EXPECT_EQ(graphics::CutTo(whole, {20, 10, 80, 28}), (Kept{{40, 20, 160, 56}, 80, 28}));
+    EXPECT_EQ(graphics::CutTo({{0, 0, 100, 50}, 100, 50}, {150, 0, 50, 90}), (Kept{{99, 0, 1, 50}, 1, 50}))
+        << "a last picture smaller than its view is never read past its end";
+}
+
 TEST(WindowLooks, ATitleBarsTextReadsOnItsColor) {
     const std::string dark = TitleBarScheme(0x1f1f23), light = TitleBarScheme(0xf2d06b);
     EXPECT_NE(dark.find("\nactiveBackground=31,31,35\n"), std::string::npos) << dark;

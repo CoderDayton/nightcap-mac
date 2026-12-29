@@ -13,7 +13,10 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -116,11 +119,37 @@ KeptPicture PartToKeep(SurfacePixels picture, int width, int height, double scal
     return {{0, 0, used_across, used_down}, across, down};
 }
 
+std::optional<InsidePart> PartInside(int x, int y, int width, int height, int window_width, int window_height) {
+    if (x >= 0 && y >= 0 && x + width <= window_width && y + height <= window_height) return std::nullopt;
+    const int left = std::clamp(-x, 0, width - 1), top = std::clamp(-y, 0, height - 1);
+    return InsidePart{
+        left, top, std::max(std::min(width, window_width - x) - left, 1),
+        std::max(std::min(height, window_height - y) - top, 1)};
+}
+
+KeptPicture CutTo(const KeptPicture& picture, const InsidePart& inside) {
+    const auto side = [](double from, double pixels, int points, int start, int length) {
+        start = std::min(start, points - 1);
+        length = std::min(length, points - start);
+        const double scale = pixels / points;
+        return std::tuple(from + start * scale, length * scale, length);
+    };
+    const PicturePart& part = picture.part;
+    const auto [x, across, width] = side(part.x, part.width, picture.width, inside.x, inside.width);
+    const auto [y, down, height] = side(part.y, part.height, picture.height, inside.y, inside.height);
+    return {{x, y, across, down}, width, height};
+}
+
 struct WaylandSubsurfaces::Child : ViewSurfaces::Child {
     Proxy* surface = nullptr;
     Proxy* subsurface = nullptr;
     Proxy* viewport = nullptr;
     int x = 0, y = 0, width = 0, height = 0;
+    LastPicture last = LastPicture::kKeepsSize;
+    // Set while the child is on the screen and sticks out of the window. The presenting thread reads it.
+    std::mutex inside_lock;
+    std::optional<InsidePart> inside;
+    bool present_cut = false;
     // Out of sight: a single pixel below the window's own surface.
     bool under = false;
     // Hidden or shown since its surface was last committed.
@@ -144,6 +173,7 @@ struct WaylandSubsurfaces::Impl {
     Proxy* shm = nullptr;
     Fills fills;
     bool blank = true;
+    bool cuts = false;
     std::uint32_t format = kXrgb8888;
     std::vector<Child*> children;
     // A new child starts above everything, a window attached to this one included, until the next `Stack`.
@@ -178,24 +208,53 @@ struct WaylandSubsurfaces::Impl {
         delete child;
     }
 
+    void MoveTo(const Child& child, int x, int y) const {
+        w.marshal(child.subsurface, 1, nullptr, w.version(child.subsurface), 0,
+                  x + (child.inside ? child.inside->x : 0), y + (child.inside ? child.inside->y : 0));
+    }
+
+    // True when what is inside the window has changed.
+    bool Cut(Child& child) const {
+        int across = 0, down = 0;
+        std::optional<InsidePart> inside;
+        if (cuts && !child.under && child.viewport != nullptr && SDL_GetWindowSize(window, &across, &down)) {
+            inside = PartInside(child.x, child.y, child.width, child.height, across, down);
+        }
+        if (child.inside == inside) return false;  // Only this thread changes it.
+        const std::lock_guard guard(child.inside_lock);
+        child.inside = inside;
+        return true;
+    }
+
+    // For the next commit only: a part that reaches past the buffer it comes with is a protocol error.
+    void ShowPart(const Child& child, const KeptPicture& picture) const {
+        const auto fixed = [](double pixels) { return static_cast<int>(pixels * 256); };
+        const PicturePart& part = picture.part;
+        w.marshal(child.viewport, 1, nullptr, 1, 0, fixed(part.x), fixed(part.y), std::max(fixed(part.width), 1),
+                  std::max(fixed(part.height), 1));
+        w.marshal(child.viewport, 2, nullptr, 1, 0, picture.width, picture.height);
+    }
+    void ShowWhole(const Child& child) const {
+        constexpr int kUnset = -256;
+        w.marshal(child.viewport, 1, nullptr, 1, 0, kUnset, kUnset, kUnset, kUnset);
+        w.marshal(child.viewport, 2, nullptr, 1, 0, child.width, child.height);
+    }
+
     // A hidden child at its full size would stick out of a window made smaller, or show through a clear one.
-    void Fit(const Child& child) const {
+    void Fit(Child& child) const {
         const bool hidden = child.under && child.viewport != nullptr;
-        w.marshal(child.subsurface, 1, nullptr, w.version(child.subsurface), 0, hidden ? 0 : child.x,
-                  hidden ? 0 : child.y);
+        Cut(child);
+        MoveTo(child, hidden ? 0 : child.x, hidden ? 0 : child.y);
         if (child.viewport == nullptr) return;
         w.marshal(child.viewport, 2, nullptr, 1, 0, hidden ? 1 : child.width, hidden ? 1 : child.height);
     }
 
-    // Fits what the child shows now to its new size, as its next present may be a while off. The part is for this
-    // commit only: one that reaches past the next buffer is a protocol error.
-    void ShowLast(const Child& child, LastPicture last) const {
-        constexpr std::chrono::milliseconds kWait{5};
-        const SurfaceCommits::Hold hold = WindowSurfaceCommits().ForCommit(kWait);
+    // Fits what the child shows now to its new size, as its next present may be a while off. Call with the commits held.
+    void ShowLast(const Child& child) const {
         const SurfacePixels shown = child.presented;
-        if (!hold.held() || shown.width <= 0 || shown.height <= 0) return;
+        if (shown.width <= 0 || shown.height <= 0) return;
         KeptPicture kept{PartToFill(shown, child.width, child.height), child.width, child.height};
-        if (last == LastPicture::kKeepsSize) {
+        if (child.last == LastPicture::kKeepsSize) {
             int points = 0, pixels = 0;
             if (!SDL_GetWindowSize(window, &points, nullptr) || !SDL_GetWindowSizeInPixels(window, &pixels, nullptr) ||
                 points <= 0 || pixels <= 0) {
@@ -203,15 +262,9 @@ struct WaylandSubsurfaces::Impl {
             }
             kept = PartToKeep(shown, child.width, child.height, static_cast<double>(pixels) / points);
         }
-        const PicturePart& part = kept.part;
-        const auto fixed = [](double pixels) { return static_cast<int>(pixels * 256); };
-        w.marshal(child.viewport, 1, nullptr, 1, 0, fixed(part.x), fixed(part.y), std::max(fixed(part.width), 1),
-                  std::max(fixed(part.height), 1));
-        w.marshal(child.viewport, 2, nullptr, 1, 0, kept.width, kept.height);
+        ShowPart(child, child.inside ? CutTo(kept, *child.inside) : kept);
         w.marshal(child.surface, 6, nullptr, w.version(child.surface), 0);
-        constexpr int kUnset = -256;
-        w.marshal(child.viewport, 1, nullptr, 1, 0, kUnset, kUnset, kUnset, kUnset);
-        w.marshal(child.viewport, 2, nullptr, 1, 0, child.width, child.height);
+        ShowWhole(child);
         w.flush(display);
     }
 
@@ -302,6 +355,10 @@ struct WaylandSubsurfaces::Impl {
     void Commit(Fill* fill, const Damage* damage = nullptr) {
         for (Child* child : children) {
             if (std::exchange(child->switched, false)) {
+                if (child->inside && child->presented.width > 0) {
+                    ShowLast(*child);
+                    continue;
+                }
                 w.marshal(child->surface, 6, nullptr, w.version(child->surface), 0);
             }
         }
@@ -367,11 +424,26 @@ std::unique_ptr<WaylandSubsurfaces> WaylandSubsurfaces::Open(SDL_Window* window,
     return std::make_unique<WaylandSubsurfaces>(std::move(impl));
 }
 
+void WaylandSubsurfaces::CutToWindow() { impl_->cuts = true; }
+
 VulkanSwapchain::SurfaceTarget WaylandSubsurfaces::Target(ViewSurfaces::Child& child) const {
     VulkanSwapchain::SurfaceTarget target;
     target.display = impl_->display;
     target.wayland_surface = static_cast<Child&>(child).surface;
     target.presented = &child.presented;
+    if (!impl_->cuts) return target;
+    auto& shown = static_cast<Child&>(child);
+    target.before_present = [impl = impl_.get(), &shown](SurfacePixels next) {
+        const std::lock_guard guard(shown.inside_lock);
+        shown.present_cut = shown.inside.has_value() && next.width > 0 && next.height > 0;
+        if (!shown.present_cut) return;
+        const KeptPicture whole{
+            {0, 0, static_cast<double>(next.width), static_cast<double>(next.height)}, shown.width, shown.height};
+        impl->ShowPart(shown, CutTo(whole, *shown.inside));
+    };
+    target.after_present = [impl = impl_.get(), &shown] {
+        if (std::exchange(shown.present_cut, false)) impl->ShowWhole(shown);
+    };
     return target;
 }
 
@@ -414,25 +486,28 @@ void WaylandSubsurfaces::Place(ViewSurfaces::Child& placed, int x, int y, int wi
     auto& child = static_cast<Child&>(placed);
     width = std::max(width, 1);
     height = std::max(height, 1);
-    if (child.x == x && child.y == y && child.width == width && child.height == height) return;
-    const Wayland& w = impl_->w;
-    if (child.under) {
-        child.x = x, child.y = y, child.width = width, child.height = height;
-        return;
-    }
-    if (child.x != x || child.y != y) {
-        w.marshal(child.subsurface, 1, nullptr, w.version(child.subsurface), 0, x, y);
-        impl_->moved = true;
-    }
+    const bool moved = child.x != x || child.y != y;
     const bool resized = child.width != width || child.height != height;
+    child.last = last;
     child.x = x;
     child.y = y;
-    child.width = width;
-    child.height = height;
-    if (child.viewport == nullptr || !resized) return;
+    if (resized) {
+        const std::lock_guard guard(child.inside_lock);
+        child.width = width;
+        child.height = height;
+    }
+    if (child.under) return;
+    const bool cut = impl_->Cut(child);
+    if (moved || cut) {
+        impl_->MoveTo(child, x, y);
+        impl_->moved = true;
+    }
+    if (child.viewport == nullptr || (!resized && !cut)) return;
     // Applied by the child's next present, which scales its buffer to this size.
-    w.marshal(child.viewport, 2, nullptr, 1, 0, width, height);
-    impl_->ShowLast(child, last);
+    impl_->w.marshal(child.viewport, 2, nullptr, 1, 0, width, height);
+    constexpr std::chrono::milliseconds kWait{5};
+    const SurfaceCommits::Hold hold = WindowSurfaceCommits().ForCommit(kWait);
+    if (hold.held()) impl_->ShowLast(child);
 }
 
 std::vector<const ViewSurfaces::Child*> WaylandSubsurfaces::Over() const {
