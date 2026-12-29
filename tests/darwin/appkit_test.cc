@@ -776,6 +776,52 @@ TEST_F(DarwinAppKitPopups, APressOnTheTitleBarReachesQtOnlyWhileAMenuIsOpen) {
     press();
     EXPECT_EQ(call("_probe_overlay_downs"), 3);
 }
+// Studio misses the click that closes a menu by its name now and then, and spends the next one on that.
+TEST_F(DarwinAppKitPopups, AMenuNameThatStaysSilentAfterClosingIsClickedAgain) {
+    ASSERT_EQ(call("_probe_add_caption_overlay"), 1);
+    int presses = 0;
+    const auto click = [&](double x) {
+        for (const auto kind : {appkit::EventKind::kMouseDown, appkit::EventKind::kMouseUp}) {
+            appkit::RawEvent event;
+            event.kind = kind;
+            event.x = x;
+            event.y = 10;
+            deliver(event);
+        }
+    };
+    const auto heard = [&] {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(400);
+        while (std::chrono::steady_clock::now() < until) {
+            call("_probe_pump");
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        const int all = call("_probe_overlay_downs") + call("_probe_qt_downs");
+        return all - std::exchange(presses, all);
+    };
+    const auto open_and_close = [&](double name, double press) {
+        click(name);
+        call("_probe_open_popover");
+        click(press);
+        call("_probe_close_popups");
+        EXPECT_EQ(heard(), 2);
+    };
+    open_and_close(10, 10);
+    click(10);
+    EXPECT_EQ(heard(), 2) << "nothing opened, so the click is repeated";
+    EXPECT_EQ(heard(), 0) << "once";
+    click(10);
+    EXPECT_EQ(heard(), 1);
+
+    open_and_close(10, 10);
+    click(10);
+    call("_probe_open_popover");
+    EXPECT_EQ(heard(), 1) << "the menu opened";
+    call("_probe_close_popups");
+
+    open_and_close(10, 90);
+    click(90);
+    EXPECT_EQ(heard(), 1) << "another button's click is its own";
+}
 TEST_F(DarwinAppKitPopups, AClearLayerMakesItsPopupClearButNotAWindow) {
     call("_probe_open_popover");
     const auto layer_in = probe<void* (*)(int)>(linker_, "_probe_metal_layer");

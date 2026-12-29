@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "ak.h"
+#include "ak_menu_names.h"
 #include "ak_qt.h"
 #include "ak_title_row.h"
 #include "keyboard.h"
@@ -599,6 +600,24 @@ const char* pointer_trace_name(appkit::EventKind kind) {
     }
 }
 
+MenuNameClicks g_name_clicks;
+struct HeldRepeat {
+    MenuNameClicks::Spot at;
+    MenuNameClicks::Time until;
+};
+std::optional<HeldRepeat> g_held_repeat;
+
+void follow_name_click(std::int64_t type, Id window, double x, double y) {
+    if (!host_displays() || g_held_repeat) return;
+    switch (type) {
+    case kMoved:
+    case kLeftDrag: g_name_clicks.pointer_at({window, x, y}); break;
+    case kLeftDown: g_name_clicks.pressed({window, x, y}, menu_is_open_over(window)); break;
+    case kLeftUp: g_name_clicks.released(std::chrono::steady_clock::now()); break;
+    default: g_name_clicks.forget(); break;
+    }
+}
+
 void convert_raw(const appkit::RawEvent& raw, Id app) {
     using appkit::EventKind;
     if (raw.kind >= EventKind::kMouseDown && raw.kind <= EventKind::kFlagsChanged)
@@ -668,6 +687,7 @@ void convert_raw(const appkit::RawEvent& raw, Id app) {
         } else {
             g_pointer.x = x, g_pointer.y = y;
         }
+        follow_name_click(type, window, x, y);
         if (follow_window_drag(type) || follow_title_drag(type) || follow_edges(window, type) ||
             follow_title_buttons_press(window, type))
             return;
@@ -743,6 +763,30 @@ void convert_raw(const appkit::RawEvent& raw, Id app) {
     objc::release(event);
     const bool menu_key = type == kKeyDown && raw.key == platform::kMacMenuKey && !raw.repeat && !raw.text.empty();
     if (menu_key && key_window() != nullptr && is_qt_input(S(key_window()).first_responder)) open_qt_context_menu();
+}
+
+void click_name(appkit::EventKind kind, const MenuNameClicks::Spot& at, Id app) {
+    if (!is_open(at.window)) return;
+    appkit::RawEvent event;
+    event.kind = kind;
+    event.window = S(at.window).backend_id;
+    event.x = at.x, event.y = at.y;
+    convert_raw(event, app);
+}
+
+void end_name_repeat(Id app) {
+    if (!g_held_repeat) return;
+    click_name(appkit::EventKind::kMouseUp, g_held_repeat->at, app);
+    g_held_repeat.reset();
+}
+
+void repeat_name_click(Id app) {
+    const auto now = std::chrono::steady_clock::now();
+    if (g_held_repeat && now >= g_held_repeat->until) end_name_repeat(app);
+    const auto click = g_name_clicks.due(now);
+    if (!click || g_pressed_buttons != 0 || !is_open(click->window) || menu_is_open_over(click->window)) return;
+    g_held_repeat = HeldRepeat{*click, now + MenuNameClicks::kHeldFor};
+    click_name(appkit::EventKind::kMouseDown, *click, app);
 }
 
 Id event_add_monitor(Class, Sel, std::uint64_t mask, const void* handler) {
@@ -1176,6 +1220,8 @@ void app_run_until(const bool& done) {
     while (!done && !g_terminating) wait_and_pump(kLongestWaitSeconds);
 }
 
+void note_menu_opened(Id over) { g_name_clicks.menu_opened(over); }
+
 std::uint32_t current_modifier_flags() { return g_modifier_flags.load(std::memory_order_relaxed); }
 
 Id* app_variable() {
@@ -1189,6 +1235,8 @@ void app_pump(int timeout_ms) {
     const auto now = [trace] { return trace != nullptr ? perf::TraceClockNanos() : 0; };
     std::vector<appkit::RawEvent> raw;
     if (!g_waiting.empty()) timeout_ms = 0;
+    constexpr int kRepeatPollMs = 10;
+    if (g_held_repeat || g_name_clicks.waiting()) timeout_ms = std::min(timeout_ms, kRepeatPollMs);
     const std::uint64_t polled = now();
     const std::uint64_t wait_start = timeout_ms > 0 ? graphics::pacing::Now() : 0;
     text_input_follow_text_box();
@@ -1213,6 +1261,7 @@ void app_pump(int timeout_ms) {
         while (!g_waiting.empty()) {
             const appkit::RawEvent event = std::move(g_waiting.front());
             g_waiting.pop_front();
+            if (event.kind == appkit::EventKind::kMouseDown) end_name_repeat(app);
             convert_raw(event, app);
             if (!g_waiting.empty() && typing(event.kind)) drain_main_queue(std::chrono::milliseconds(0));
         }
@@ -1226,6 +1275,7 @@ void app_pump(int timeout_ms) {
     follow_focus(app);
     follow_lock_crossing();
     follow_refit();
+    if (g_held_repeat || g_name_clicks.waiting()) repeat_name_click(app);
     const std::uint64_t ran = now();
     if (trace != nullptr && !raw.empty()) trace->Slice("deliver events", "input", delivered, ran);
     runloop_run(runloop_main(), 0, false);

@@ -219,6 +219,7 @@ Id key_holder(Id window);
 void follow_click(Id window);
 // Whether a menu or drop-down is open over `window`. Tooltips and tool windows don't count.
 bool menu_is_open_over(Id window);
+void note_menu_opened(Id over);
 // Moves an open popup to a frame origin and tells the client. False for any other window.
 bool move_popup(Id window, Point origin);
 // Whether this window's edges are ours to drag, and its new frame while the user drags it.

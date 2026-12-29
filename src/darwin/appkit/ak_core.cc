@@ -1766,6 +1766,7 @@ void window_order_front(Id self, Sel, Id) {
     appkit_backend().show(S(self).backend_id, !shown_elsewhere(self, true));
     if (!popup || !opens) return;
     g_open_popups.push_back(self);
+    if (!is_tool_panel(self) && !passes_clicks(self)) note_menu_opened(popup_root(self));
     // The window system reports no move for a popup that opens where it was asked to, and Qt 5 ignores input to a
     // window until it hears of one.
     tell_moved(self);
