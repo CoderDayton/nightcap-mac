@@ -264,12 +264,13 @@ QQC2.ApplicationWindow {
     }
     Component.onCompleted: {
         const back = window.backend.reopened
+        // Opens at a size that suits the text, then keeps it. Assigning drops the bindings on width and height, so a
+        // later Text size or desktop font can't resize the window, or lay it out smaller than the desktop's tile.
+        const sized = !back.maximized && back.width > 0 && back.height > 0
+        window.width = sized ? back.width : Style.px(1040)
+        window.height = sized ? back.height : Style.px(760)
         if (back.maximized)
             window.showMaximized()
-        else if (back.width > 0 && back.height > 0) {
-            window.width = back.width
-            window.height = back.height
-        }
         window.backend.start()
         window.returnToCard()
     }

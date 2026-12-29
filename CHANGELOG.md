@@ -16,6 +16,8 @@ This file lists Nightcap Mac's releases.
 
 ### Fixed
 
+- **Text size:** changing it no longer resizes the launcher's window, or leaves its contents in one corner of a tiled
+  window.
 - **Opening the launcher on Studio's side:** it no longer updates and test-launches the Player. That waits until you
   switch to the Player's side.
 
