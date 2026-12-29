@@ -2,13 +2,13 @@
   "schema_version": 1,
   "profiles": [
     {
-      "version_name": "0.751.0.7511605",
-      "client_version": "version-9949074535e54a0f",
-      "macho_uuid": "753263f71b9a32e6a2f43a04ce385133",
-      "executable_sha256": "30bb8fd6c40c4ec1719184cd3a4eb775f0f09917ea830e49fa5d9cc99fe881c2",
+      "version_name": "0.751.0.7511608",
+      "client_version": "version-fa2c38e97b164862",
+      "macho_uuid": "82be96bb7e6937e8a51c93f6f1198618",
+      "executable_sha256": "9145d3761e9afffc37eac6ff737e855f62d444110259c7c6f98b042119a63aca",
       "status": "supported",
       "default_allowed": true,
-      "reason": "Adds no imports Nightcap lacks over 0.751.0.7511587; installs through the update test launch and plays."
+      "reason": "Adds no imports Nightcap lacks over 0.751.0.7511605."
     }
   ]
 }
