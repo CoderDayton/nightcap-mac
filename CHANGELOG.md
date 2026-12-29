@@ -2,6 +2,13 @@
 
 This file lists Nightcap Mac's releases.
 
+## 0.3.3 - unreleased
+
+### Fixed
+
+- **Opening the launcher on Studio's side:** it no longer updates and test-launches the Player. That waits until you
+  switch to the Player's side.
+
 ## 0.3.2 - 2026-12-28
 
 ### Added

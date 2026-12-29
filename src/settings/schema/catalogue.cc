@@ -448,8 +448,9 @@ std::vector<Setting> Rows() {
         {.key = "updates.automatic",
          .control = Control::kToggle,
          .label = "Update Roblox automatically",
-         .help = "The launcher installs new Roblox and Roblox Studio builds when it opens. It starts none while you "
-                 "play or Studio is open, but a Studio download already running goes on. The first install and, with "
+         .help = "The launcher installs new Roblox and Roblox Studio builds when it opens. On Studio's side, a new "
+                 "Roblox waits until you switch to the Player's. It starts none while you play or Studio is open, but "
+                 "a Studio download already running goes on. The first install and, with "
                  "this off, every update wait for Download, even when Roblox is too old to join games.",
          .default_value = true},
         {.key = "updates.nightcap_automatic",
