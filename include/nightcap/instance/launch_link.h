@@ -28,6 +28,8 @@ struct StudioPlace {
 // roblox.com's Edit button.
 bool is_studio_edit_link(std::string_view text);
 std::optional<StudioPlace> studio_edit_place(std::string_view link);
+// Without the sign in ticket.
+std::string studio_edit_link(const StudioPlace& place);
 bool opens_in_studio(std::string_view text);
 std::string redact_launch_links(std::string_view text);
 

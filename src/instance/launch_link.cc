@@ -130,6 +130,11 @@ std::optional<StudioPlace> studio_edit_place(std::string_view link) {
     return place;
 }
 
+std::string studio_edit_link(const StudioPlace& place) {
+    return std::format("{}1+launchmode:edit+task:EditPlace+placeId:{}+universeId:{}", kStudioEditPrefix, place.place_id,
+                       place.universe_id);
+}
+
 std::string studio_sign_in_key(std::string_view url) {
     if (url.size() > kMaximumLaunchLinkBytes) return {};
     constexpr std::string_view kState = "state=";
@@ -150,7 +155,9 @@ std::string studio_sign_in_key(std::string_view url) {
     return counted == 0 ? std::string() : std::format("{:09x}", hash >> 28);
 }
 
-bool opens_in_studio(std::string_view text) { return is_roblox_place_path(text) || is_studio_sign_in_link(text); }
+bool opens_in_studio(std::string_view text) {
+    return is_roblox_place_path(text) || is_studio_sign_in_link(text) || studio_edit_place(text).has_value();
+}
 
 bool is_roblox_place_path(std::string_view text) {
     if (!text.starts_with('/') || text.size() > kMaximumLaunchLinkBytes) return false;

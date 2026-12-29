@@ -339,7 +339,35 @@ std::vector<std::string> take_studio(bool (*wanted)(std::string_view)) {
     return items;
 }
 
-std::vector<std::string> take_studio_places() { return take_studio(nightcap::instance::is_roblox_place_path); }
+std::string g_studio_executable;
+
+void open_studio_copy(const nightcap::instance::StudioPlace& place) {
+    nightcap::darwin::SpawnRequest request;
+    request.program = g_studio_executable;
+    request.arguments = {g_studio_executable,
+                         "-task",
+                         "EditPlace",
+                         "-placeId",
+                         std::to_string(place.place_id),
+                         "-universeId",
+                         std::to_string(place.universe_id)};
+    pid_t pid = 0;
+    if (const int error = nightcap::darwin::spawn_process(request, &pid); error != 0) {
+        std::fprintf(stderr, "[nightcap] cannot open another Studio: %s\n", std::strerror(error));
+        return;
+    }
+    std::thread([pid] {
+        while (::waitpid(pid, nullptr, 0) < 0 && errno == EINTR) {
+        }
+    }).detach();
+}
+
+std::vector<std::string> take_studio_places() {
+    for (const std::string& link : take_studio(nightcap::instance::is_studio_edit_link)) {
+        if (const auto place = nightcap::instance::studio_edit_place(link)) open_studio_copy(*place);
+    }
+    return take_studio(nightcap::instance::is_roblox_place_path);
+}
 
 // Whether this Studio sent a sign-in to the browser. Only the Studio that asked can finish it: the other half of the
 // login code never leaves its memory.
@@ -1220,10 +1248,11 @@ void answer_when_first_closes(const nightcap::instance::InstanceDir& dir) {
 // Config, instance lock, network setup and session log, in that order, so a
 // second launch hands its link over without touching files the running one
 // uses, and leaves no log behind. Returns nothing when the launch must stop.
-// `link` is the place file or sign-in link to open when `studio` is set; `opens_experience` when the arguments name one.
+// `link` is the place file or sign-in link to open when `studio` is set; `experience` names a published place, if asked.
 std::optional<Session> start_session(const nightcap::runtime::Environment& environment,
                                      const nightcap::runtime::Paths& paths, bool* headless, const std::string& link,
-                                     bool* forwarded, bool studio, bool opens_experience) {
+                                     bool* forwarded, bool studio,
+                                     const std::string& experience) {
     const auto say = [&](const std::string& message) {
         std::fprintf(stderr, "nightcap: %s\n", message.c_str());
         if (studio) show_studio_failure(environment, *headless, message);
@@ -1265,10 +1294,15 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
     // A cache clear holds Studio's lock for as long as it runs.
     constexpr std::chrono::seconds kCacheClear{5};
     auto lock = nightcap::instance::InstanceLock::acquire_within(dir->lock_path(), std::chrono::seconds(0));
-    if (lock && !lock->owned() && opens_experience) {
+    if (lock && !lock->owned() && !experience.empty()) {
         lock = nightcap::instance::InstanceLock::acquire_within(dir->lock_path(), std::chrono::seconds(1));
         if (lock && !lock->owned() && nightcap::instance::describe(*dir)) {
-            say("Studio is already open. Close it, then open the experience again.");
+            if (const auto sent = nightcap::instance::send_link(*dir, experience, kCacheClear); !sent) {
+                say("Could not ask the open Studio for another window: " + sent.error().message);
+                return std::nullopt;
+            }
+            std::fputs("nightcap: asked the running Studio to open the place\n", stderr);
+            *forwarded = true;
             return std::nullopt;
         }
         if (lock && !lock->owned())
@@ -2145,7 +2179,10 @@ int main(int argc, char** argv, char** envp) {
         }
     } else {
         bool forwarded = false;
-        session = start_session(environment, paths, &headless, link, &forwarded, studio, command.place_id > 0);
+        session = start_session(environment, paths, &headless, link, &forwarded, studio,
+                                command.place_id > 0 ? nightcap::instance::studio_edit_link(
+                                                           {command.place_id, command.universe_id})
+                                                     : std::string());
         if (!session) return forwarded ? 0 : 1;
         if (studio) share_studio_lock(session->lock);
         // While this process has one thread, and after the session log takes stderr.
@@ -2175,6 +2212,8 @@ int main(int argc, char** argv, char** envp) {
         if (!options.system_root) options.system_root = installed_system_root();
     }
 #endif
+
+    if (studio) g_studio_executable = std::filesystem::absolute(executable).string();
 
     std::vector<std::string> runner{self_program(), "--child"};
     if (options.unbound_calls_return_zero) runner.push_back("--continue");

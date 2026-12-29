@@ -16,6 +16,10 @@ TEST(LaunchLinkTest, AnEditLinkNamesItsPlace) {
     ASSERT_TRUE(place);
     EXPECT_EQ(place->place_id, 95206881);
     EXPECT_EQ(place->universe_id, 28220420);
+    EXPECT_EQ(studio_edit_link(*place),
+              "roblox-studio:1+launchmode:edit+task:EditPlace+placeId:95206881+universeId:28220420");
+    EXPECT_TRUE(opens_in_studio(studio_edit_link(*place)));
+    EXPECT_FALSE(opens_in_studio("roblox-studio:1"));
     EXPECT_FALSE(studio_edit_place("roblox-studio:1+placeId:1"));
     EXPECT_FALSE(studio_edit_place("roblox-studio:1+placeId:0+universeId:2"));
     EXPECT_FALSE(studio_edit_place("roblox-studio:1+placeId:1x+universeId:2"));
