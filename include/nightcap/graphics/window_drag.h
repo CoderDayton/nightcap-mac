@@ -39,6 +39,11 @@ void AcceptWindowDrag(bool accept);
 // Call after SDL's events were handled.
 std::vector<DragStep> TakeWindowDragSteps();
 void CancelWindowDrag();
+// Has the desktop move the window, or resize it from an edge, until the held button is released. SDL then reports the
+// button as released early. For `x` and `y`, -1 is the left or top edge and 1 the right or bottom. False when the
+// desktop can't, as on X11, where an app moves its windows itself.
+bool MoveWindowWithPointer(SDL_Window* window);
+bool ResizeWindowWithPointer(SDL_Window* window, int x, int y);
 void CloseWindowDrags();
 
 }  // namespace nightcap::graphics

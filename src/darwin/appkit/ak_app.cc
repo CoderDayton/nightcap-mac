@@ -21,7 +21,9 @@
 #include <vector>
 
 #include "ak.h"
+#include "ak_menu_names.h"
 #include "ak_qt.h"
+#include "ak_title_row.h"
 #include "keyboard.h"
 #include "graphics/cg.h"
 #include "libsystem/images.h"
@@ -360,7 +362,7 @@ bool follow_window_drag(std::int64_t type) {
     return false;
 }
 
-// The window system draws no edges on a floating panel, so they are ours, as they are the system's on a Mac.
+// The window system draws no edges on a window without a frame, so they are ours, as they are the system's on a Mac.
 struct Edges {
     int x = 0, y = 0;  // -1 left or bottom, 1 right or top, 0 neither
     explicit operator bool() const { return x != 0 || y != 0; }
@@ -370,6 +372,7 @@ struct EdgeDrag {
     Edges edges;
     Rect from;
     Point pressed;
+    bool by_desktop = false;
 };
 std::optional<EdgeDrag> g_edge_drag;
 bool g_on_edge = false;
@@ -400,28 +403,82 @@ Rect dragged_frame(const EdgeDrag& drag, Point at) {
     return to;
 }
 
-// Takes the presses and moves that belong to a panel's edges.
+// Takes the presses and moves that belong to a window's edges.
 bool follow_edges(Id window, std::int64_t type) {
     if (!host_displays()) return false;
     const Point at = mouse_location_class(nullptr, nullptr);
     if (g_edge_drag) {
         const EdgeDrag drag = *g_edge_drag;
+        if (type == kLeftDrag && drag.by_desktop) return true;
         if (type == kLeftDrag && has_edges(drag.window)) {
-            resize_popup(drag.window, dragged_frame(drag, at));
+            set_dragged_frame(drag.window, dragged_frame(drag, at));
             return true;
         }
         if (type == kLeftDrag || type == kLeftUp || type == kMoved) g_edge_drag.reset();
         return type == kLeftUp;
     }
     if (type != kMoved && type != kLeftDown) return false;
-    const Edges edges = edges_at(window, at);
+    const bool taken = S(window).own_title_bar && (!mouse_associated() || menu_is_open_over(window));
+    const Edges edges = taken ? Edges{} : edges_at(window, at);
     if (std::exchange(g_on_edge, static_cast<bool>(edges)) && !edges) g_cursor_view = nullptr;
     if (!edges) return false;
-    if (type == kLeftDown) g_edge_drag = EdgeDrag{window, edges, S(window).frame, at};
+    if (type == kLeftDown) {
+        const bool by_desktop =
+            S(window).own_title_bar && appkit_backend().start_resize(S(window).backend_id, edges.x, -edges.y);
+        g_edge_drag = EdgeDrag{window, edges, S(window).frame, at, by_desktop};
+    }
     constexpr int kLeftRight = 5, kUpDown = 6, kRising = 7, kFalling = 8;
     const int shape = edges.y == 0 ? kLeftRight : edges.x == 0 ? kUpDown : edges.x == edges.y ? kRising : kFalling;
     appkit_backend().set_cursor(shape, nullptr, 0, 0, 0, 0);
     return true;
+}
+
+struct TitleDrag {
+    Id window;
+    Rect from;
+    Point pressed;
+    enum class By : std::uint8_t { kNothingYet, kDesktop, kUs, kIgnored } by = By::kNothingYet;
+};
+std::optional<TitleDrag> g_title_drag;
+
+// From the desktop: a dragged window moves under the pointer, so a place inside it would lag behind.
+Point desktop_pointer() {
+    double x = 0, y = 0;
+    appkit_backend().mouse_position(x, y);
+    return Point{x, screen_height() - y};
+}
+
+bool follow_title_drag(std::int64_t type) {
+    using By = TitleDrag::By;
+    if (!g_title_drag) return false;
+    TitleDrag& drag = *g_title_drag;
+    if (type != kLeftDrag) {
+        if (type == kLeftUp || type == kMoved) g_title_drag.reset();
+        return type == kLeftUp;
+    }
+    if (!is_open(drag.window)) return true;
+    const Point at = desktop_pointer();
+    const double x = at.x - drag.pressed.x, y = at.y - drag.pressed.y;
+    constexpr double kStarts = 4;
+    if (drag.by == By::kNothingYet && std::hypot(x, y) >= kStarts) {
+        const State& s = S(drag.window);
+        drag.by = appkit_backend().start_move(s.backend_id)  ? By::kDesktop
+                  : appkit_backend().maximized(s.backend_id) ? By::kIgnored
+                                                             : By::kUs;
+    }
+    if (drag.by == By::kUs) {
+        const Point& from = drag.from.origin;
+        set_dragged_frame(drag.window, rect_of(from.x + x, from.y + y, drag.from.size.width, drag.from.size.height));
+    }
+    return true;
+}
+
+bool follow_title_buttons_press(Id window, std::int64_t type) {
+    const double x = g_pointer.x, y = g_pointer.y;
+    if ((type == kMoved || type == kLeftDrag) && mouse_associated()) hover_title_buttons(window, x, y);
+    if (type == kLeftDown) return !menu_is_open_over(window) && press_title_button(window, x, y);
+    if (type == kLeftUp) return release_title_button(x, y);
+    return type == kLeftDrag && title_button_is_held();
 }
 
 Point window_mouse_location(Id window, Sel) {
@@ -440,7 +497,7 @@ void place_pointer_in(Id window) {
 void deliver_crossing(Id window, bool entered) {
     if (window == nullptr || S(window).content_view == nullptr) return;
     g_client_inside = entered;
-    if (!entered) note_pointer_view(nullptr), g_cursor_view = nullptr;
+    if (!entered) note_pointer_view(nullptr), hover_title_buttons(nullptr, 0, 0), g_cursor_view = nullptr;
     cross_view(S(window).content_view, window, entered);
 }
 
@@ -543,6 +600,24 @@ const char* pointer_trace_name(appkit::EventKind kind) {
     }
 }
 
+MenuNameClicks g_name_clicks;
+struct HeldRepeat {
+    MenuNameClicks::Spot at;
+    MenuNameClicks::Time until;
+};
+std::optional<HeldRepeat> g_held_repeat;
+
+void follow_name_click(std::int64_t type, Id window, double x, double y) {
+    if (!host_displays() || g_held_repeat) return;
+    switch (type) {
+    case kMoved:
+    case kLeftDrag: g_name_clicks.pointer_at({window, x, y}); break;
+    case kLeftDown: g_name_clicks.pressed({window, x, y}, menu_is_open_over(window)); break;
+    case kLeftUp: g_name_clicks.released(std::chrono::steady_clock::now()); break;
+    default: g_name_clicks.forget(); break;
+    }
+}
+
 void convert_raw(const appkit::RawEvent& raw, Id app) {
     using appkit::EventKind;
     if (raw.kind >= EventKind::kMouseDown && raw.kind <= EventKind::kFlagsChanged)
@@ -612,7 +687,10 @@ void convert_raw(const appkit::RawEvent& raw, Id app) {
         } else {
             g_pointer.x = x, g_pointer.y = y;
         }
-        if (follow_window_drag(type) || follow_edges(window, type)) return;
+        follow_name_click(type, window, x, y);
+        if (follow_window_drag(type) || follow_title_drag(type) || follow_edges(window, type) ||
+            follow_title_buttons_press(window, type))
+            return;
     }
     const bool motion = type == kMoved || type == kLeftDrag || type == kRightDrag || type == kOtherDrag;
     if (motion && window != nullptr && g_client_inside == false) {
@@ -685,6 +763,30 @@ void convert_raw(const appkit::RawEvent& raw, Id app) {
     objc::release(event);
     const bool menu_key = type == kKeyDown && raw.key == platform::kMacMenuKey && !raw.repeat && !raw.text.empty();
     if (menu_key && key_window() != nullptr && is_qt_input(S(key_window()).first_responder)) open_qt_context_menu();
+}
+
+void click_name(appkit::EventKind kind, const MenuNameClicks::Spot& at, Id app) {
+    if (!is_open(at.window)) return;
+    appkit::RawEvent event;
+    event.kind = kind;
+    event.window = S(at.window).backend_id;
+    event.x = at.x, event.y = at.y;
+    convert_raw(event, app);
+}
+
+void end_name_repeat(Id app) {
+    if (!g_held_repeat) return;
+    click_name(appkit::EventKind::kMouseUp, g_held_repeat->at, app);
+    g_held_repeat.reset();
+}
+
+void repeat_name_click(Id app) {
+    const auto now = std::chrono::steady_clock::now();
+    if (g_held_repeat && now >= g_held_repeat->until) end_name_repeat(app);
+    const auto click = g_name_clicks.due(now);
+    if (!click || g_pressed_buttons != 0 || !is_open(click->window) || menu_is_open_over(click->window)) return;
+    g_held_repeat = HeldRepeat{*click, now + MenuNameClicks::kHeldFor};
+    click_name(appkit::EventKind::kMouseDown, *click, app);
 }
 
 Id event_add_monitor(Class, Sel, std::uint64_t mask, const void* handler) {
@@ -1118,6 +1220,8 @@ void app_run_until(const bool& done) {
     while (!done && !g_terminating) wait_and_pump(kLongestWaitSeconds);
 }
 
+void note_menu_opened(Id over) { g_name_clicks.menu_opened(over); }
+
 std::uint32_t current_modifier_flags() { return g_modifier_flags.load(std::memory_order_relaxed); }
 
 Id* app_variable() {
@@ -1131,6 +1235,8 @@ void app_pump(int timeout_ms) {
     const auto now = [trace] { return trace != nullptr ? perf::TraceClockNanos() : 0; };
     std::vector<appkit::RawEvent> raw;
     if (!g_waiting.empty()) timeout_ms = 0;
+    constexpr int kRepeatPollMs = 10;
+    if (g_held_repeat || g_name_clicks.waiting()) timeout_ms = std::min(timeout_ms, kRepeatPollMs);
     const std::uint64_t polled = now();
     const std::uint64_t wait_start = timeout_ms > 0 ? graphics::pacing::Now() : 0;
     text_input_follow_text_box();
@@ -1155,6 +1261,7 @@ void app_pump(int timeout_ms) {
         while (!g_waiting.empty()) {
             const appkit::RawEvent event = std::move(g_waiting.front());
             g_waiting.pop_front();
+            if (event.kind == appkit::EventKind::kMouseDown) end_name_repeat(app);
             convert_raw(event, app);
             if (!g_waiting.empty() && typing(event.kind)) drain_main_queue(std::chrono::milliseconds(0));
         }
@@ -1168,6 +1275,7 @@ void app_pump(int timeout_ms) {
     follow_focus(app);
     follow_lock_crossing();
     follow_refit();
+    if (g_held_repeat || g_name_clicks.waiting()) repeat_name_click(app);
     const std::uint64_t ran = now();
     if (trace != nullptr && !raw.empty()) trace->Slice("deliver events", "input", delivered, ran);
     runloop_run(runloop_main(), 0, false);
@@ -1304,6 +1412,12 @@ namespace nightcap::darwin::ak {
 void note_focus_changed() { g_focus_changed = true; }
 
 void start_window_drag(Id window, Sel, Id) {
+    if (S(window).own_title_bar) {
+        if ((g_pressed_buttons & 1) == 0 || S(window).fullscreen || blocked_by_modal(window)) return;
+        g_title_drag = TitleDrag{window, S(window).frame, desktop_pointer()};
+        // The release goes to the drag, not to the view that was pressed.
+        return forget_held_views();
+    }
     if (S(window).popup_of == nullptr || (g_pressed_buttons & 1) == 0) return;
     const Point at = mouse_location_class(nullptr, nullptr);
     const Point origin = S(window).frame.origin;

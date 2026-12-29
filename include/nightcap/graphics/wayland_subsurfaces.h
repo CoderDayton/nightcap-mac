@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "nightcap/graphics/damage.h"
@@ -31,6 +32,14 @@ struct KeptPicture {
     friend bool operator==(const KeptPicture&, const KeptPicture&) = default;
 };
 KeptPicture PartToKeep(SurfacePixels picture, int width, int height, double scale);
+// The part of a view that is inside its window, in points from the view's top left.
+struct InsidePart {
+    int x, y, width, height;
+    friend bool operator==(const InsidePart&, const InsidePart&) = default;
+};
+// Empty for a view that is inside as a whole. At least a point of each side counts as inside.
+std::optional<InsidePart> PartInside(int x, int y, int width, int height, int window_width, int window_height);
+KeptPicture CutTo(const KeptPicture& picture, const InsidePart& inside);
 
 // Each surface is a subsurface of the window's. While a window has them, its own surface shows a plain fill so they stay
 // mapped.
@@ -43,6 +52,9 @@ public:
     static std::unique_ptr<WaylandSubsurfaces> Open(SDL_Window* window, bool opaque = true);
     explicit WaylandSubsurfaces(std::unique_ptr<Impl> impl);
     ~WaylandSubsurfaces() override;
+
+    // Cuts off what sticks out of the window, as macOS does. Compositors only do so for some windows with a frame.
+    void CutToWindow();
 
     // Its `presented` is for the swapchain to fill in; without it a new size shows from the next present.
     VulkanSwapchain::SurfaceTarget Target(ViewSurfaces::Child& child) const override;

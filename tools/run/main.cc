@@ -2193,6 +2193,22 @@ int main(int argc, char** argv, char** envp) {
     if (studio) options.replacements = nightcap::darwin::appkit::studio_replacements();
     nightcap::darwin::attach_thread();
     nightcap::darwin::AudioDevices audio;
+    if (studio) {
+        // Studio opens another place in a copy of itself, which reads no settings.
+        constexpr const char* kMacTitleBar = "NIGHTCAP_STUDIO_MAC_TITLE_BAR";
+        constexpr const char* kTitleButtons = "NIGHTCAP_STUDIO_TITLE_BUTTONS";
+        if (session) {
+            const nightcap::config::StudioSettings& chosen = session->settings.studio;
+            ::setenv(kMacTitleBar, chosen.mac_title_bar ? "1" : "0", 1);
+            ::setenv(kTitleButtons, chosen.title_buttons == nightcap::config::TitleButtons::kRight ? "right" : "left",
+                     1);
+        }
+        const auto is = [](const char* name, std::string_view value) {
+            const char* const held = std::getenv(name);
+            return held != nullptr && held == value;
+        };
+        if (is(kMacTitleBar, "1")) nightcap::darwin::appkit::use_mac_title_bar(is(kTitleButtons, "right"));
+    }
     if (session) audio = {session->settings.audio.output_device, session->settings.audio.input_device};
     nightcap::darwin::start_audio(audio);
     // Never destroyed: exit handlers and threads of the client still run its code after main returns.
@@ -2347,7 +2363,8 @@ int main(int argc, char** argv, char** envp) {
         const double hz = headless ? 0 : primary_screen_hz();
         const std::optional<int> chosen = nightcap::perf::saved_settings_cap(
             nightcap::config::ToFrameRate(session->settings.studio.frame_rate_limit), hz);
-        const std::string flags = nightcap::run::StudioLaunchFlags(hz, saved_cap, chosen);
+        const std::string flags =
+            nightcap::run::StudioLaunchFlags(hz, saved_cap, chosen, session->settings.studio.mac_title_bar);
         std::string error;
         if (nightcap::config::WriteClientSettingsFile(studio_flags, flags, &error)) {
             nightcap::darwin::overlay_file(studio_flags_seen, studio_flags);

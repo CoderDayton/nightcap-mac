@@ -26,6 +26,7 @@ enum class OverlayPosition { kTopCenter, kTopRight, kBottomLeft, kBottomCenter, 
 enum class VrMode { kOff, kOn, kAuto };
 enum class VrHandPose { kAim, kGrip };
 enum class VrSrgb { kAuto, kOn, kOff };
+enum class TitleButtons { kLeft, kRight };
 enum class AfterPlay { kKeep, kMinimize, kClose };
 enum class DiscordApp { kNightcap, kRoblox };
 
@@ -264,6 +265,8 @@ struct VrSettings {
 // What only a Studio launch reads.
 struct StudioSettings {
     FrameRateLimit frame_rate_limit;
+    bool mac_title_bar = false;
+    TitleButtons title_buttons = TitleButtons::kLeft;
 };
 
 // launch.wrapper is a command line; launch.environment holds NAME=value lines (runtime/launch_options.h).

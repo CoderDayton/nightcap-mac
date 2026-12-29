@@ -8,6 +8,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -79,6 +80,9 @@ public:
         std::uint32_t width = 0;
         std::uint32_t height = 0;
         SurfacePixels* presented = nullptr;  // Kept up to date with each present.
+        // Around each present, with the commits held: the size of the picture it shows, and that it is done.
+        std::function<void(SurfacePixels)> before_present;
+        std::function<void()> after_present;
     };
 
     static Result<std::unique_ptr<VulkanSwapchain>> Create(const VulkanDevice& device, SDL_Window* window,

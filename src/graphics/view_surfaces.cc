@@ -10,7 +10,9 @@ namespace nightcap::graphics {
 
 std::unique_ptr<ViewSurfaces> ViewSurfaces::Open(SDL_Window* window, bool opaque) {
     if (std::unique_ptr<ViewSurfaces> made = X11Subwindows::Open(window, opaque)) return made;
-    return WaylandSubsurfaces::Open(window, opaque);
+    std::unique_ptr<WaylandSubsurfaces> made = WaylandSubsurfaces::Open(window, opaque);
+    if (made != nullptr) made->CutToWindow();
+    return made;
 }
 
 }  // namespace nightcap::graphics

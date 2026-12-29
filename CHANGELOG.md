@@ -4,6 +4,11 @@ This file lists Nightcap Mac's releases.
 
 ## 0.3.2 - unreleased
 
+### Added
+
+- **Mac title bar for Studio:** a switch in Studio's settings hides your desktop's window frame and puts close, minimize
+  and zoom buttons in the File, Edit and View row, on the left or the right. Off by default.
+
 ### Fixed
 
 - **Studio plugins:** they load now if your home folder is a symlink, like on Fedora Atomic or Bazzite.
@@ -14,6 +19,7 @@ This file lists Nightcap Mac's releases.
 - **Login via Browser:** with two Studios open, the sign-in goes to the one that asked for it.
 - **Studio's camera:** right-dragging while moving works on desktops that only send the pointer's position, like niri
   running in a window.
+- **File, Edit and the other Studio menus:** after you close one by clicking its name, one more click opens it again.
 - **Text in Studio:** letters in a word line up now. Some, like "u" and "d", sat a pixel too low.
 
 ## 0.3.1 - 2026-12-28

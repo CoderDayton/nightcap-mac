@@ -32,6 +32,11 @@ constexpr Row kWindowRows[] = {
     {.keys = At(kWindowKeys, 2), .hint = "Sharper, but slower"},
     {.keys = At(kWindowKeys, 4), .hint = "Teleports don't count"}};
 
+constexpr std::string_view kStudioWindowKeys[] = {"studio.mac_title_bar", "studio.title_buttons"};
+constexpr Row kStudioWindowRows[] = {
+    {.keys = At(kStudioWindowKeys, 0), .hint = "Close, minimize and zoom in the File menu's row"},
+    {.keys = At(kStudioWindowKeys, 1)}};
+
 constexpr std::string_view kThemeKeys[] = {"appearance.theme"};
 constexpr Row kThemeRows[] = {{.keys = At(kThemeKeys, 0)}};
 
@@ -274,7 +279,15 @@ constexpr Group kGraphics[] = {
      kPlain,
      "Performance",
      Side::kBoth,
-     "Shared with the game: a change here changes both"}};
+     "Shared with the game: a change here changes both"},
+    {"studio_window",
+     "Window",
+     "Applies the next time Studio starts",
+     kStudioWindowRows,
+     {},
+     kPlain,
+     "Window",
+     Side::kStudio}};
 constexpr Group kGame[] = {
     {"window",
      "Window",
@@ -411,7 +424,7 @@ constexpr Page kPages[] = {
     {"game", "Game", "The window, your controls and what shows over the game", "game", kGame, PageKind::kSettings,
      "Play"},
     {"graphics", "Graphics", "Frame rate, image quality and performance", "display", kGraphics, PageKind::kSettings,
-     "Play", "Create", "Frame rate and performance"},
+     "Play", "Create", "Frame rate, performance and the window"},
     {"appearance", "Appearance", "How the launcher looks", "look", kAppearance, PageKind::kSettings, "Personalize"},
     {"mods", "Mods", "Your own font, cursors and files in place of Roblox's", "mods", kMods, PageKind::kSettings,
      "Personalize"},

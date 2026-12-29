@@ -89,6 +89,8 @@ constexpr Choice kVrRuntimes[] = {
     {"wivrn", "WiVRn"},
     {kCustomChoice, "Custom manifest…"}};
 constexpr Choice kVrHandPoses[] = {{"aim", "Pointing"}, {"grip", "Grip"}};
+constexpr Choice kTitleButtons[] = {{"left", "Left"}, {"right", "Right"}};
+constexpr Check kMacTitleBar[] = {{"studio.mac_title_bar", Test::kOn, ""}};
 constexpr Choice kVrSrgb[] = {{"auto", "Automatic"}, {"on", "On"}, {"off", "Off"}};
 constexpr Choice kAfterPlay[] = {{"keep", "Stay open"}, {"minimize", "Minimize to tray"}, {"close", "Close"}};
 constexpr Choice kDiscordApps[] = {{"nightcap", "Nightcap"}, {"roblox", "Roblox"}};
@@ -180,6 +182,17 @@ std::vector<Setting> Rows() {
                 "• Unlimited: no cap; uses the most power\n"
                 "• Custom: your own number",
          .choices = kStudioFrameRates},
+        Toggle(
+            "studio.mac_title_bar", "Mac title bar",
+            "Hides the desktop's window frame and puts a Mac's close, minimize and zoom buttons in Studio's File menu "
+            "row. Applies the next time Studio starts."),
+        {.key = "studio.title_buttons",
+         .control = Control::kChoice,
+         .label = "Button side",
+         .help = "Left as on a Mac, or right with close in the corner. Applies the next time Studio starts.",
+         .choices = kTitleButtons,
+         .active_when_all = kMacTitleBar,
+         .inactive_reason = "Needs the Mac title bar"},
         {.key = "graphics.anti_aliasing",
          .control = Control::kChoice,
          .label = "Anti-aliasing",

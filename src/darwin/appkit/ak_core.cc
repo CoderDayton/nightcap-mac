@@ -16,6 +16,7 @@
 
 #include "graphics/metal.h"
 #include "ak.h"
+#include "ak_title_row.h"
 #include "ak_qt.h"
 #include "keyboard.h"
 #include "nightcap/darwin/coregraphics.h"
@@ -670,6 +671,7 @@ graphics::Box common(graphics::Box a, graphics::Box b) {
 void paint_overlays(Id window, Canvas& c) {
     for (const Overlaid& o : g_overlays) {
         if (S(o.view).window != window) continue;
+        if (o.overlay->picture()) continue;
         const std::optional<OverlayPlace> place = overlay_place(o.view, c);
         if (!place) continue;
         for (const graphics::Box& changed : c.damage.boxes()) {
@@ -693,6 +695,17 @@ void present_overlays(Id window, const Canvas& c) {
             const graphics::Box part = common(box, shown);
             if (!part.empty())
                 changed.Add({part.x0 - shown.x0, part.y0 - shown.y0, part.x1 - shown.x0, part.y1 - shown.y0});
+        }
+        if (const std::optional<Overlay::Picture> own = o.overlay->picture()) {
+            const int left = shown.x0 - place->x, top = shown.y0 - place->y;
+            const int across = std::min(shown.x1 - shown.x0, own->width - left);
+            const int down = std::min(shown.y1 - shown.y0, own->height - top);
+            if (own->pixels == nullptr || left < 0 || top < 0 || across <= 0 || down <= 0) continue;
+            const auto row = static_cast<std::size_t>(own->width);
+            mtl::present_view_pixels(o.view, S(window).backend_id,
+                                     own->pixels + static_cast<std::size_t>(top) * row + static_cast<std::size_t>(left),
+                                     across, down, row * 4, changed, own->opaque);
+            continue;
         }
         const auto width = static_cast<std::size_t>(c.width);
         mtl::present_view_pixels(
@@ -1213,6 +1226,7 @@ bool draw_views(Id window) {
 }
 
 void display_dirty_windows() {
+    follow_title_buttons(g_views_changed.load(std::memory_order_relaxed));
     if (!g_overlays.empty()) follow_overlays();
     if (g_views_changed.load(std::memory_order_relaxed)) {
         g_views_changed.store(false, std::memory_order_relaxed);
@@ -1372,7 +1386,7 @@ appkit::WindowSpec backend_spec(Id self) {
     spec.y = static_cast<int>(corner.y - origin.y);
     spec.resizable = (s.style_mask & 8) != 0;
     // Qt's frameless windows are miniaturizable, which draws nothing. The Player keeps its frames.
-    spec.borderless = (s.style_mask & (host_displays() ? kStyleTitled : 0xf)) == 0;
+    spec.borderless = s.own_title_bar || (s.style_mask & (host_displays() ? kStyleTitled : 0xf)) == 0;
     // A window is made for one renderer: Metal's when the client gets a device.
     spec.surface = mtl::shared_device() != nullptr ? appkit::Surface::kVulkan : appkit::Surface::kOpenGl;
     if (s.popup_of != nullptr) {
@@ -1394,6 +1408,17 @@ void update_title_bar(Id self) {
     set_qt_theme_color(*color & 0xffffff);
     appkit_backend().set_title_bar(s.backend_id, *color & 0xffffff);
 }
+// Studio makes a window's title bar clear over a full-size content view, where it then draws one of its own.
+void follow_own_title_bar(Id self) {
+    State& s = S(self);
+    if (!mac_title_bar_wanted() || !host_displays() || s.own_title_bar || s.popup_of != nullptr) return;
+    constexpr std::uint64_t kNeeded = kStyleTitled | kStyleFullSizeContentView;
+    if ((s.style_mask & kNeeded) != kNeeded || is_floating_dock(s)) return;
+    if (number_prop(self, "titlebarAppearsTransparent") == 0) return;
+    s.own_title_bar = true;
+    appkit_backend().set_bordered(s.backend_id, false);
+    add_title_buttons(self);
+}
 void window_set_background(Id self, Sel cmd, Id color) {
     const auto before = solid_color(object_prop(self, "backgroundColor"));
     set_o(self, cmd, color);
@@ -1412,6 +1437,7 @@ void window_set_clear_title_bar(Id self, Sel cmd, signed char clear) {
     set_b(self, cmd, clear);
     if (tell) msg<void>(self, "didChangeValueForKey:", key);
     update_title_bar(self);
+    follow_own_title_bar(self);
 }
 void window_set_alpha(Id self, Sel cmd, double alpha) {
     if (!host_displays()) return set_d(self, cmd, alpha);
@@ -1531,6 +1557,7 @@ void window_set_content_view(Id self, Sel, Id view) {
         objc::release(s.content_view);
     }
     s.content_view = view;
+    move_title_buttons(self);
     if (view == nullptr) return;
     if (S(view).superview != nullptr) view_detach(view);
     layout_content(self);
@@ -1556,6 +1583,7 @@ void window_set_style(Id self, Sel, std::uint64_t mask) {
     sync_backend(self);
     layout_content(self);
     update_title_bar(self);
+    follow_own_title_bar(self);
 }
 
 void window_set_key_state(Id self, bool key) {
@@ -1593,10 +1621,6 @@ bool shown_elsewhere(Id self, bool shown) {
 void window_order_out(Id self, Sel, Id);
 bool close_window(Id self);
 bool rehost(Id self, Id owner);
-
-bool is_open(Id window) {
-    return window != nullptr && std::ranges::contains(all_windows(), window) && S(window).visible;
-}
 
 bool touches(const Rect& a, const Rect& b) {
     constexpr double kGap = 8;
@@ -1742,6 +1766,7 @@ void window_order_front(Id self, Sel, Id) {
     appkit_backend().show(S(self).backend_id, !shown_elsewhere(self, true));
     if (!popup || !opens) return;
     g_open_popups.push_back(self);
+    if (!is_tool_panel(self) && !passes_clicks(self)) note_menu_opened(popup_root(self));
     // The window system reports no move for a popup that opens where it was asked to, and Qt 5 ignores input to a
     // window until it hears of one.
     tell_moved(self);
@@ -1919,6 +1944,8 @@ void window_perform_close(Id self, Sel, Id) {
     window_close(self, nullptr);
 }
 void window_miniaturize(Id self, Sel, Id) {
+    // A tiling desktop may have no way to minimize. The window system says so when it did.
+    if (S(self).own_title_bar) return appkit_backend().minimize(S(self).backend_id);
     S(self).miniaturized = true;
     appkit_backend().minimize(S(self).backend_id);
     post("NSWindowDidMiniaturizeNotification", self);
@@ -2002,7 +2029,7 @@ Rect window_rect_from_screen(Id self, Sel, Rect r) {
     r.origin = window_point_from_screen(self, nullptr, r.origin);
     return r;
 }
-Id window_standard_button(Id, Sel, std::int64_t) { return nullptr; }
+Id window_standard_button(Id self, Sel, std::int64_t which) { return title_button(self, which); }
 std::int64_t window_at_point(Class, Sel, Point p, std::int64_t) {
     for (auto it = g_open_popups.rbegin(); it != g_open_popups.rend(); ++it) {
         if (!passes_clicks(*it) && contains(S(*it).frame, p)) return S(*it).number;
@@ -2019,6 +2046,7 @@ void forget_window(Id view) {
     for (Id sub : S(view).subviews) forget_window(sub);
 }
 void window_dealloc(Id self, Sel) {
+    remove_title_buttons(self);
     close_window(self);
     set_first_responder(self, nullptr);
     if (Id content = S(self).content_view) forget_window(content);
@@ -2168,6 +2196,10 @@ void refit_open_windows(int shorter) {
     }
 }
 
+bool is_open(Id window) {
+    return window != nullptr && std::ranges::contains(all_windows(), window) && S(window).visible;
+}
+
 bool menu_is_open_over(Id window) {
     return std::ranges::any_of(g_open_popups, [&](Id popup) {
         return !is_tool_panel(popup) && !passes_clicks(popup) && popup_root(popup) == window;
@@ -2176,11 +2208,16 @@ bool menu_is_open_over(Id window) {
 
 bool has_edges(Id window) {
     constexpr std::uint64_t kResizable = 1U << 3;
-    return is_open(window) && S(window).popup_of != nullptr && is_floating_dock(S(window)) &&
-           (S(window).style_mask & kResizable) != 0;
+    if (!is_open(window) || (S(window).style_mask & kResizable) == 0) return false;
+    if (S(window).own_title_bar) return !S(window).fullscreen && window_is_zoomed(window, nullptr) == 0;
+    return S(window).popup_of != nullptr && is_floating_dock(S(window));
 }
 
-void resize_popup(Id window, Rect frame) {
+std::uint32_t title_bar_color(Id window) {
+    return solid_color(object_prop(window, "backgroundColor")).value_or(0) & 0xffffff;
+}
+
+void set_dragged_frame(Id window, Rect frame) {
     window_set_frame_display(window, nullptr, frame, 1);
     tell_moved(window);
 }
