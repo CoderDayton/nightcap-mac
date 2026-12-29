@@ -111,7 +111,7 @@ struct State : Obj {
     std::size_t told_display = 0;
     bool told_zoomed = false;  // the window system's maximize, as last told to the client
     bool fullscreen = false;
-    bool own_title_bar = false;  // its menu bar is its title bar, and it has no frame
+    bool own_title_bar = false;  // it draws its own title bar, and has no frame
     bool shadow = false;
     bool layer_dirty = false;  // on a view: its layer, if any, is to be displayed
     bool solid = false;        // on a view: when last drawn, it left nothing under it showing
@@ -189,7 +189,14 @@ void note_drawn(const graphics::Box& box, bool solid);
 // repaints its own background under a view it didn't make.
 class Overlay {
 public:
+    struct Picture {
+        const std::uint32_t* pixels;
+        int width, height;
+        bool opaque;
+    };
     virtual ~Overlay() = default;
+    // Pixels of its own, shown over the views under it instead of being painted with the window.
+    virtual std::optional<Picture> picture() const { return std::nullopt; }
     virtual void placed(std::optional<Size> size, double scale) = 0;
     // `width` x `height` premultiplied ARGB pixels; the view's top-left is at (x, y) and `box` counts from there.
     virtual void paint(std::uint32_t* pixels, int width, int height, int x, int y, graphics::Box box) = 0;
@@ -217,9 +224,9 @@ bool move_popup(Id window, Point origin);
 // Whether this window's edges are ours to drag, and its new frame while the user drags it.
 bool has_edges(Id window);
 void set_dragged_frame(Id window, Rect frame);
-// Takes away the system's frame. False for a window that keeps its own look, such as a panel.
-bool take_title_bar(Id window);
-// -performWindowDragWithEvent:. Only popups move: the window system doesn't let an app place its other windows.
+// What a window that draws its own title bar has behind it, as 0xRRGGBB.
+std::uint32_t title_bar_color(Id window);
+// -performWindowDragWithEvent:. Only popups and windows that draw their own title bar move.
 void start_window_drag(Id window, Sel, Id event);
 const std::vector<Id>& open_windows();
 bool any_window_visible();

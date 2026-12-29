@@ -16,6 +16,7 @@
 
 #include "graphics/metal.h"
 #include "ak.h"
+#include "ak_title_row.h"
 #include "ak_qt.h"
 #include "keyboard.h"
 #include "nightcap/darwin/coregraphics.h"
@@ -670,6 +671,7 @@ graphics::Box common(graphics::Box a, graphics::Box b) {
 void paint_overlays(Id window, Canvas& c) {
     for (const Overlaid& o : g_overlays) {
         if (S(o.view).window != window) continue;
+        if (o.overlay->picture()) continue;
         const std::optional<OverlayPlace> place = overlay_place(o.view, c);
         if (!place) continue;
         for (const graphics::Box& changed : c.damage.boxes()) {
@@ -693,6 +695,17 @@ void present_overlays(Id window, const Canvas& c) {
             const graphics::Box part = common(box, shown);
             if (!part.empty())
                 changed.Add({part.x0 - shown.x0, part.y0 - shown.y0, part.x1 - shown.x0, part.y1 - shown.y0});
+        }
+        if (const std::optional<Overlay::Picture> own = o.overlay->picture()) {
+            const int left = shown.x0 - place->x, top = shown.y0 - place->y;
+            const int across = std::min(shown.x1 - shown.x0, own->width - left);
+            const int down = std::min(shown.y1 - shown.y0, own->height - top);
+            if (own->pixels == nullptr || left < 0 || top < 0 || across <= 0 || down <= 0) continue;
+            const auto row = static_cast<std::size_t>(own->width);
+            mtl::present_view_pixels(o.view, S(window).backend_id,
+                                     own->pixels + static_cast<std::size_t>(top) * row + static_cast<std::size_t>(left),
+                                     across, down, row * 4, changed, own->opaque);
+            continue;
         }
         const auto width = static_cast<std::size_t>(c.width);
         mtl::present_view_pixels(
@@ -1213,6 +1226,7 @@ bool draw_views(Id window) {
 }
 
 void display_dirty_windows() {
+    follow_title_buttons(g_views_changed.load(std::memory_order_relaxed));
     if (!g_overlays.empty()) follow_overlays();
     if (g_views_changed.load(std::memory_order_relaxed)) {
         g_views_changed.store(false, std::memory_order_relaxed);
@@ -1394,6 +1408,17 @@ void update_title_bar(Id self) {
     set_qt_theme_color(*color & 0xffffff);
     appkit_backend().set_title_bar(s.backend_id, *color & 0xffffff);
 }
+// Studio makes a window's title bar clear over a full-size content view, where it then draws one of its own.
+void follow_own_title_bar(Id self) {
+    State& s = S(self);
+    if (!mac_title_bar_wanted() || !host_displays() || s.own_title_bar || s.popup_of != nullptr) return;
+    constexpr std::uint64_t kNeeded = kStyleTitled | kStyleFullSizeContentView;
+    if ((s.style_mask & kNeeded) != kNeeded || is_floating_dock(s)) return;
+    if (number_prop(self, "titlebarAppearsTransparent") == 0) return;
+    s.own_title_bar = true;
+    appkit_backend().set_bordered(s.backend_id, false);
+    add_title_buttons(self);
+}
 void window_set_background(Id self, Sel cmd, Id color) {
     const auto before = solid_color(object_prop(self, "backgroundColor"));
     set_o(self, cmd, color);
@@ -1412,6 +1437,7 @@ void window_set_clear_title_bar(Id self, Sel cmd, signed char clear) {
     set_b(self, cmd, clear);
     if (tell) msg<void>(self, "didChangeValueForKey:", key);
     update_title_bar(self);
+    follow_own_title_bar(self);
 }
 void window_set_alpha(Id self, Sel cmd, double alpha) {
     if (!host_displays()) return set_d(self, cmd, alpha);
@@ -1531,6 +1557,7 @@ void window_set_content_view(Id self, Sel, Id view) {
         objc::release(s.content_view);
     }
     s.content_view = view;
+    move_title_buttons(self);
     if (view == nullptr) return;
     if (S(view).superview != nullptr) view_detach(view);
     layout_content(self);
@@ -1556,6 +1583,7 @@ void window_set_style(Id self, Sel, std::uint64_t mask) {
     sync_backend(self);
     layout_content(self);
     update_title_bar(self);
+    follow_own_title_bar(self);
 }
 
 void window_set_key_state(Id self, bool key) {
@@ -2000,7 +2028,7 @@ Rect window_rect_from_screen(Id self, Sel, Rect r) {
     r.origin = window_point_from_screen(self, nullptr, r.origin);
     return r;
 }
-Id window_standard_button(Id, Sel, std::int64_t) { return nullptr; }
+Id window_standard_button(Id self, Sel, std::int64_t which) { return title_button(self, which); }
 std::int64_t window_at_point(Class, Sel, Point p, std::int64_t) {
     for (auto it = g_open_popups.rbegin(); it != g_open_popups.rend(); ++it) {
         if (!passes_clicks(*it) && contains(S(*it).frame, p)) return S(*it).number;
@@ -2017,6 +2045,7 @@ void forget_window(Id view) {
     for (Id sub : S(view).subviews) forget_window(sub);
 }
 void window_dealloc(Id self, Sel) {
+    remove_title_buttons(self);
     close_window(self);
     set_first_responder(self, nullptr);
     if (Id content = S(self).content_view) forget_window(content);
@@ -2183,11 +2212,8 @@ bool has_edges(Id window) {
     return S(window).popup_of != nullptr && is_floating_dock(S(window));
 }
 
-bool take_title_bar(Id window) {
-    State& s = S(window);
-    if (s.popup_of != nullptr || (s.style_mask & kStyleTitled) == 0 || is_floating_dock(s)) return false;
-    if (!std::exchange(s.own_title_bar, true)) appkit_backend().set_bordered(s.backend_id, false);
-    return true;
+std::uint32_t title_bar_color(Id window) {
+    return solid_color(object_prop(window, "backgroundColor")).value_or(0) & 0xffffff;
 }
 
 void set_dragged_frame(Id window, Rect frame) {

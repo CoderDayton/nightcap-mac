@@ -164,6 +164,8 @@ public:
     virtual void set_maximized(int, bool) {}
     virtual bool maximized(int) { return false; }
     virtual void set_bordered(int, bool) {}
+    // Whether a view shown over others can let them through.
+    virtual bool views_blend() { return false; }
     // The window system moves the window, or resizes it from an edge, until the button is released. For `x` and `y`, -1
     // is the left or top edge and 1 the right or bottom. False when it doesn't, and the caller sets the frame itself.
     virtual bool start_move(int) { return false; }
@@ -364,7 +366,7 @@ void set_system_cursors(bool on);
 void read_cursor_theme_with(CursorTheme (*read)());
 // How Studio learns the desktop's double-click time in milliseconds, the first time it asks.
 void read_double_click_time_with(std::optional<int> (*read)());
-// Gives a window with a Qt menu bar no frame, and puts a Mac's close, minimize and zoom buttons in the menu bar. Call
+// A window that draws its own title bar gets no frame, and has a Mac's close, minimize and zoom buttons in it. Call
 // before the client starts.
 void use_mac_title_bar();
 // For the loader's `replacements`: has Studio's menus name shortcuts as Ctrl+C, not with a Mac's symbols.

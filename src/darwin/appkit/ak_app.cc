@@ -440,47 +440,44 @@ struct TitleDrag {
 };
 std::optional<TitleDrag> g_title_drag;
 
-// Takes the presses on the empty part of a menu bar that is its window's title bar.
-bool follow_title_row(Id window, std::int64_t type, int clicks) {
+// From the desktop: a dragged window moves under the pointer, so a place inside it would lag behind.
+Point desktop_pointer() {
+    double x = 0, y = 0;
+    appkit_backend().mouse_position(x, y);
+    return Point{x, screen_height() - y};
+}
+
+bool follow_title_drag(std::int64_t type) {
     using By = TitleDrag::By;
-    // From the desktop: the window moves under the pointer, so a place inside it would lag behind.
-    const auto pointer = [] {
-        double x = 0, y = 0;
-        appkit_backend().mouse_position(x, y);
-        return Point{x, screen_height() - y};
-    };
-    if (g_title_drag) {
-        TitleDrag& drag = *g_title_drag;
-        if (type != kLeftDrag) {
-            if (type == kLeftUp || type == kMoved) g_title_drag.reset();
-            return type == kLeftUp;
-        }
-        if (!is_open(drag.window)) return true;
-        const Point at = pointer();
-        const double x = at.x - drag.pressed.x, y = at.y - drag.pressed.y;
-        constexpr double kStarts = 4;
-        if (drag.by == By::kNothingYet && std::hypot(x, y) >= kStarts) {
-            const State& s = S(drag.window);
-            drag.by = appkit_backend().start_move(s.backend_id)  ? By::kDesktop
-                      : appkit_backend().maximized(s.backend_id) ? By::kIgnored
-                                                                 : By::kUs;
-        }
-        if (drag.by == By::kUs) {
-            const Point& from = drag.from.origin;
-            set_dragged_frame(drag.window,
-                              rect_of(from.x + x, from.y + y, drag.from.size.width, drag.from.size.height));
-        }
-        return true;
+    if (!g_title_drag) return false;
+    TitleDrag& drag = *g_title_drag;
+    if (type != kLeftDrag) {
+        if (type == kLeftUp || type == kMoved) g_title_drag.reset();
+        return type == kLeftUp;
     }
-    if (type != kLeftDown || !S(window).own_title_bar || S(window).fullscreen || menu_is_open_over(window) ||
-        blocked_by_modal(window) || !on_title_row(window, g_pointer.x, g_pointer.y))
-        return false;
-    g_title_drag = TitleDrag{window, S(window).frame, pointer()};
-    if (clicks == 2) {
-        g_title_drag->by = By::kIgnored;
-        msg<void>(window, "zoom:", static_cast<Id>(nullptr));
+    if (!is_open(drag.window)) return true;
+    const Point at = desktop_pointer();
+    const double x = at.x - drag.pressed.x, y = at.y - drag.pressed.y;
+    constexpr double kStarts = 4;
+    if (drag.by == By::kNothingYet && std::hypot(x, y) >= kStarts) {
+        const State& s = S(drag.window);
+        drag.by = appkit_backend().start_move(s.backend_id)  ? By::kDesktop
+                  : appkit_backend().maximized(s.backend_id) ? By::kIgnored
+                                                             : By::kUs;
+    }
+    if (drag.by == By::kUs) {
+        const Point& from = drag.from.origin;
+        set_dragged_frame(drag.window, rect_of(from.x + x, from.y + y, drag.from.size.width, drag.from.size.height));
     }
     return true;
+}
+
+bool follow_title_buttons_press(Id window, std::int64_t type) {
+    const double x = g_pointer.x, y = g_pointer.y;
+    if ((type == kMoved || type == kLeftDrag) && mouse_associated()) hover_title_buttons(window, x, y);
+    if (type == kLeftDown) return !menu_is_open_over(window) && press_title_button(window, x, y);
+    if (type == kLeftUp) return release_title_button(x, y);
+    return type == kLeftDrag && title_button_is_held();
 }
 
 Point window_mouse_location(Id window, Sel) {
@@ -499,7 +496,7 @@ void place_pointer_in(Id window) {
 void deliver_crossing(Id window, bool entered) {
     if (window == nullptr || S(window).content_view == nullptr) return;
     g_client_inside = entered;
-    if (!entered) note_pointer_view(nullptr), g_cursor_view = nullptr;
+    if (!entered) note_pointer_view(nullptr), hover_title_buttons(nullptr, 0, 0), g_cursor_view = nullptr;
     cross_view(S(window).content_view, window, entered);
 }
 
@@ -671,7 +668,8 @@ void convert_raw(const appkit::RawEvent& raw, Id app) {
         } else {
             g_pointer.x = x, g_pointer.y = y;
         }
-        if (follow_window_drag(type) || follow_edges(window, type) || follow_title_row(window, type, raw.click_count))
+        if (follow_window_drag(type) || follow_title_drag(type) || follow_edges(window, type) ||
+            follow_title_buttons_press(window, type))
             return;
     }
     const bool motion = type == kMoved || type == kLeftDrag || type == kRightDrag || type == kOtherDrag;
@@ -813,7 +811,7 @@ void draw_qt_menu_bars_in_windows() {
 Id app_shared(Class cls, Sel) {
     if (g_app == nullptr) {
         draw_qt_menu_bars_in_windows();
-        if (host_displays()) style_qt_menus(), watch_for_menu_bars();
+        if (host_displays()) style_qt_menus();
         Class principal = cls;
         if (!objc::class_inherits(principal, objc::class_named("NSApplication")))
             principal = objc::class_named("NSApplication");
@@ -1364,6 +1362,12 @@ namespace nightcap::darwin::ak {
 void note_focus_changed() { g_focus_changed = true; }
 
 void start_window_drag(Id window, Sel, Id) {
+    if (S(window).own_title_bar) {
+        if ((g_pressed_buttons & 1) == 0 || S(window).fullscreen || blocked_by_modal(window)) return;
+        g_title_drag = TitleDrag{window, S(window).frame, desktop_pointer()};
+        // The release goes to the drag, not to the view that was pressed.
+        return forget_held_views();
+    }
     if (S(window).popup_of == nullptr || (g_pressed_buttons & 1) == 0) return;
     const Point at = mouse_location_class(nullptr, nullptr);
     const Point origin = S(window).frame.origin;

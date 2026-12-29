@@ -346,6 +346,7 @@ public:
         SDL_Window* w = find(window);
         return w != nullptr && (SDL_GetWindowFlags(w) & SDL_WINDOW_MAXIMIZED) != 0;
     }
+    bool views_blend() override { return std::string_view(SDL_GetCurrentVideoDriver()) == "wayland"; }
     void set_bordered(int window, bool on) override {
         SDL_Window* const w = find(window);
         if (w == nullptr) return;

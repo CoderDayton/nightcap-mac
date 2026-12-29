@@ -7,81 +7,29 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <map>
+#include <memory>
 #include <optional>
-#include <string_view>
 #include <utility>
 #include <vector>
 
-#include "ak_qt_object.h"
 #include "foundation/fnd.h"
 #include "nightcap/darwin/appkit.h"
-#include "nightcap/darwin/coregraphics.h"
 
 namespace nightcap::darwin::ak {
 namespace {
 
 bool g_wanted = false;
 
-struct QtPoint {
-    int x, y;
-};
-// Both are a QPaintDevice with one pointer.
-struct QtImage {
-    alignas(8) std::byte bytes[32];
-};
-using QtPixmap = QtImage;
-
-struct Qt {
-    bool (*listen)(int callback, bool (*)(void**));
-    void* (*allocate)(std::size_t);
-    void (*make_string)(QtString*, const char*, int);
-    void* (*top_level)(const void* widget);
-    void* (*widget_of)(std::uint64_t view);
-    void* (*child_at)(const void* widget, const QtPoint*);
-    QtPoint (*map_from)(const void* widget, const void* parent, const QtPoint*);
-    void (*show)(void* widget);
-    void (*set_style_sheet)(void* widget, const QtString*);
-    void* (*action_at)(const void* bar, const QtPoint*);
-    void* (*corner)(const void* bar, int corner);
-    void (*set_corner)(void* bar, void* widget, int corner);
-    void (*make_label)(void* label, void* parent, int flags);
-    void (*set_picture)(void* label, const QtPixmap*);
-    void (*make_image)(QtImage*, const unsigned char*, int, int, int stride, int format, void (*)(void*), void*);
-    void (*free_image)(QtImage*);
-    QtPixmap (*picture_of)(const QtImage*, int flags);
-    void (*free_picture)(QtPixmap*);
-    void (*set_density)(QtPixmap*, double);
-};
-std::optional<Qt> g_qt;
-
-std::optional<Qt> find_qt() {
-    Qt qt{};
-    const bool found =
-        find(qt.listen, "__ZN9QInternal16registerCallbackENS_8CallbackEPFbPPvE") && find(qt.allocate, "__Znwm") &&
-        find(qt.make_string, "__ZN7QString15fromUtf8_helperEPKci") && find(qt.top_level, "__ZNK7QWidget6windowEv") &&
-        find(qt.widget_of, "__ZN7QWidget4findEy") && find(qt.child_at, "__ZNK7QWidget7childAtERK6QPoint") &&
-        find(qt.map_from, "__ZNK7QWidget7mapFromEPKS_RK6QPoint") && find(qt.show, "__ZN7QWidget4showEv") &&
-        find(qt.set_style_sheet, "__ZN7QWidget13setStyleSheetERK7QString") &&
-        find(qt.action_at, "__ZNK8QMenuBar8actionAtERK6QPoint") &&
-        find(qt.corner, "__ZNK8QMenuBar12cornerWidgetEN2Qt6CornerE") &&
-        find(qt.set_corner, "__ZN8QMenuBar15setCornerWidgetEP7QWidgetN2Qt6CornerE") &&
-        find(qt.make_label, "__ZN6QLabelC1EP7QWidget6QFlagsIN2Qt10WindowTypeEE") &&
-        find(qt.set_picture, "__ZN6QLabel9setPixmapERK7QPixmap") &&
-        find(qt.make_image, "__ZN6QImageC1EPKhiiiNS_6FormatEPFvPvES3_") && find(qt.free_image, "__ZN6QImageD1Ev") &&
-        find(qt.picture_of, "__ZN7QPixmap9fromImageERK6QImage6QFlagsIN2Qt19ImageConversionFlagEE") &&
-        find(qt.free_picture, "__ZN7QPixmapD1Ev") && find(qt.set_density, "__ZN7QPixmap19setDevicePixelRatioEd");
-    return found ? std::optional(qt) : std::nullopt;
-}
-
-constexpr int kWidth = 72, kHeight = 20;
-constexpr double kFirst = 16, kApart = 20, kRadius = 6;
-constexpr int kButtons = 3;
+constexpr std::size_t kButtons = 3;
+constexpr double kWidth = 72, kHeight = 28;
+constexpr double kFirst = 16, kApart = 20, kRadius = 6, kButtonSize = 14;
 
 struct Look {
-    double scale = 1;
+    double scale = 1, height = kHeight;
     bool hovered = false, active = true;
-    auto operator<=>(const Look&) const = default;
+    std::array<bool, kButtons> hidden{}, enabled{};
+    std::optional<std::uint32_t> under;  // 0xRRGGBB, where a view can't be see-through.
+    bool operator==(const Look&) const = default;
 };
 
 double distance_to_line(double x, double y, double ax, double ay, double bx, double by) {
@@ -90,7 +38,7 @@ double distance_to_line(double x, double y, double ax, double ay, double bx, dou
     return std::hypot(x - ax - along * dx, y - ay - along * dy);
 }
 // From the middle of a button to its cross, dash or plus.
-double distance_to_symbol(int button, double x, double y) {
+double distance_to_symbol(std::size_t button, double x, double y) {
     constexpr double kCross = 2.3, kLine = 3.2;
     if (button == 0) {
         return std::min(distance_to_line(x, y, -kCross, -kCross, kCross, kCross),
@@ -100,185 +48,243 @@ double distance_to_symbol(int button, double x, double y) {
     return button == 1 ? dash : std::min(dash, distance_to_line(x, y, 0, -kLine, 0, kLine));
 }
 
+int pixels(double points, double scale) { return static_cast<int>(std::lround(points * scale)); }
+
 // Premultiplied 0xAARRGGBB.
-std::vector<std::uint32_t> draw_buttons(const Look& look, int width, int height) {
+std::vector<std::uint32_t> draw_buttons(const Look& look) {
     struct Color {
         double r, g, b, a;
     };
     constexpr std::array<Color, kButtons> kFills{{{255, 95, 87, 1}, {254, 188, 46, 1}, {40, 200, 64, 1}}};
     constexpr Color kIdle{128, 128, 128, 0.5};
     constexpr double kSymbol = 0.55, kSymbolHalf = 0.6;
-    std::vector<std::uint32_t> pixels(static_cast<std::size_t>(width) * static_cast<std::size_t>(height));
-    for (std::size_t i = 0; i < pixels.size(); ++i) {
-        const double x = (static_cast<double>(i % static_cast<std::size_t>(width)) + 0.5) / look.scale;
-        const double y = (static_cast<double>(i / static_cast<std::size_t>(width)) + 0.5) / look.scale;
-        const int button = std::clamp(static_cast<int>(std::lround((x - kFirst) / kApart)), 0, kButtons - 1);
-        const double from_x = x - kFirst - button * kApart, from_y = y - kHeight / 2.0;
+    const auto width = static_cast<std::size_t>(pixels(kWidth, look.scale));
+    std::vector<std::uint32_t> out(width * static_cast<std::size_t>(pixels(look.height, look.scale)));
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        const double x = (static_cast<double>(i % width) + 0.5) / look.scale;
+        const double y = (static_cast<double>(i / width) + 0.5) / look.scale;
+        const auto button =
+            static_cast<std::size_t>(std::clamp(std::round((x - kFirst) / kApart), 0.0, kButtons - 1.0));
+        const double from_x = x - kFirst - static_cast<double>(button) * kApart, from_y = y - look.height / 2;
         const auto cover = [&](double inside) { return std::clamp(inside * look.scale + 0.5, 0.0, 1.0); };
-        const Color fill = look.active || look.hovered ? kFills[static_cast<std::size_t>(button)] : kIdle;
-        const double alpha = fill.a * cover(kRadius - std::hypot(from_x, from_y));
-        const double shade =
-            look.hovered ? 1 - kSymbol * cover(kSymbolHalf - distance_to_symbol(button, from_x, from_y)) : 1;
-        const auto channel = [](double value) { return static_cast<std::uint32_t>(std::lround(value)); };
-        pixels[i] = channel(alpha * 255) << 24 | channel(fill.r * shade * alpha) << 16 |
-                    channel(fill.g * shade * alpha) << 8 | channel(fill.b * shade * alpha);
+        const bool lit = look.enabled[button] && (look.active || look.hovered);
+        const Color fill = lit ? kFills[button] : kIdle;
+        const double alpha = look.hidden[button] ? 0 : fill.a * cover(kRadius - std::hypot(from_x, from_y));
+        const double shade = look.hovered && look.enabled[button]
+                                 ? 1 - kSymbol * cover(kSymbolHalf - distance_to_symbol(button, from_x, from_y))
+                                 : 1;
+        const auto channel = [&](double value, int shift) {
+            const double behind = look.under ? (*look.under >> shift & 0xff) * (1 - alpha) : 0;
+            return static_cast<std::uint32_t>(std::lround(value * shade * alpha + behind)) << shift;
+        };
+        const auto solid = static_cast<std::uint32_t>(std::lround((look.under ? 1 : alpha) * 255));
+        out[i] = solid << 24 | channel(fill.r, 16) | channel(fill.g, 8) | channel(fill.b, 0);
     }
-    return pixels;
+    return out;
 }
 
-std::optional<int> button_at(double x, double y) {
-    constexpr double kReach = 8;
-    for (int button = 0; button < kButtons; ++button) {
-        if (std::hypot(x - kFirst - button * kApart, y - kHeight / 2.0) <= kReach) return button;
+bool window_is_active(Id window) {
+    Id key = key_window();
+    while (key != nullptr && S(key).popup_of != nullptr) key = S(key).popup_of;
+    return key == window;
+}
+
+// The height of the row under the buttons: the innermost short view at the top left of `around`.
+std::optional<double> row_height(Id around) {
+    constexpr double kLeast = 20, kMost = 60;
+    const std::vector<Id>& views = S(around).subviews;
+    for (auto it = views.rbegin(); it != views.rend(); ++it) {
+        Rect at;
+        if (!view_shown(*it, at) || at.origin.y > 0.5 || at.origin.x > kFirst || at.size.width < kWidth) continue;
+        if (const std::optional<double> inner = row_height(*it)) return inner;
+        if (at.size.height >= kLeast && at.size.height <= kMost) return at.size.height;
     }
     return std::nullopt;
 }
 
-struct Row {
-    void* label;
-    Look look;
-    std::optional<int> pressed;
+class Row final : public Overlay {
+public:
+    explicit Row(Id window) : window_(window) {
+        const auto make = [](const char* name) {
+            return msg<Id>(cmsg(objc::class_named(name), "alloc"), "initWithFrame:", Rect{});
+        };
+        view_ = make("NSView");
+        for (Id& button : buttons_) {
+            button = make("NSButton");
+            msg<void, signed char>(button, "setEnabled:", 1);
+            msg<void>(view_, "addSubview:", button);
+        }
+        move();
+        place(kHeight);
+        set_overlay(view_, this);
+    }
+    ~Row() override {
+        set_overlay(view_, nullptr);
+        S(view_).superview = nullptr;
+        S(view_).window = nullptr;
+        for (Id button : buttons_) {
+            S(button).window = nullptr;
+            objc::release(button);
+        }
+        objc::release(view_);
+    }
+    Row(const Row&) = delete;
+    Row& operator=(const Row&) = delete;
+
+    Id window() const { return window_; }
+    Id button(std::size_t which) const { return buttons_[which]; }
+    bool held() const { return pressed_.has_value(); }
+
+    // The content view doesn't list this one among its subviews, as a Mac's title bar isn't one: it stays above them
+    // all, and the client doesn't find it.
+    void move() {
+        S(view_).superview = S(window_).content_view;
+        S(view_).window = window_;
+        for (Id button : buttons_) S(button).window = window_;
+    }
+
+    void follow(bool views_changed) {
+        const State& s = S(window_);
+        if (!s.visible || s.content_view == nullptr) return;
+        if (std::exchange(fullscreen_, s.fullscreen) != s.fullscreen) {
+            for (Id button : buttons_) msg<void, signed char>(button, "setHidden:", s.fullscreen);
+            post("NSWindowDidUpdateNotification", window_);
+        }
+        if (views_changed && !s.fullscreen) {
+            const double height = row_height(s.content_view).value_or(kHeight);
+            if (height != look_.height) {
+                place(height);
+                // Studio measures the buttons again when it hears this.
+                post("NSWindowDidUpdateNotification", window_);
+            }
+        }
+        refresh();
+    }
+    void hover(bool inside) {
+        if (std::exchange(look_.hovered, inside) != inside) refresh();
+    }
+    bool contains(double x, double y) const {
+        return !fullscreen_ && x >= kFirst - kApart / 2 && x < kFirst + kApart * (kButtons - 0.5) && y >= 0 &&
+               y < look_.height;
+    }
+    bool press(double x, double y) {
+        pressed_ = button_at(x, y);
+        return pressed_.has_value();
+    }
+    // The button to act on, once the row may go away.
+    std::optional<std::size_t> release(double x, double y) {
+        const std::optional<std::size_t> pressed = std::exchange(pressed_, std::nullopt);
+        return pressed == button_at(x, y) && look_.enabled[*pressed] ? pressed : std::nullopt;
+    }
+
+    void placed(std::optional<Size>, double) override {}
+    void paint(std::uint32_t*, int, int, int, int, graphics::Box) override {}
+    std::optional<Picture> picture() const override {
+        return Picture{
+            picture_.data(), pixels(kWidth, drawn_.scale), pixels(drawn_.height, drawn_.scale),
+            drawn_.under.has_value()};
+    }
+    void pointer_left() override {}
+    void keys_left() override {}
+    void keyboard_layout_changed() override {}
+
+private:
+    std::optional<std::size_t> button_at(double x, double y) const {
+        constexpr double kReach = 8;
+        for (std::size_t i = 0; i < kButtons; ++i) {
+            const bool there = !look_.hidden[i] && !fullscreen_;
+            if (there && std::hypot(x - kFirst - static_cast<double>(i) * kApart, y - look_.height / 2) <= kReach)
+                return i;
+        }
+        return std::nullopt;
+    }
+    void place(double height) {
+        look_.height = height;
+        const Id content = S(window_).content_view;
+        const bool flipped = content == nullptr || msg<signed char>(content, "isFlipped") != 0;
+        const double y = flipped ? 0 : S(content).frame.size.height - height;
+        msg<void>(view_, "setFrame:", rect_of(0, y, kWidth, height));
+        for (std::size_t i = 0; i < kButtons; ++i) {
+            const double x = kFirst + static_cast<double>(i) * kApart - kButtonSize / 2;
+            msg<void>(buttons_[i], "setFrame:", rect_of(x, (height - kButtonSize) / 2, kButtonSize, kButtonSize));
+        }
+    }
+    void refresh() {
+        look_.scale = std::max(1.0, appkit_backend().window_scale(S(window_).backend_id));
+        look_.active = window_is_active(window_);
+        look_.under = appkit_backend().views_blend() ? std::nullopt : std::optional(title_bar_color(window_));
+        for (std::size_t i = 0; i < kButtons; ++i) {
+            look_.hidden[i] = msg<signed char>(buttons_[i], "isHidden") != 0;
+            look_.enabled[i] = msg<signed char>(buttons_[i], "isEnabled") != 0;
+        }
+        if (!picture_.empty() && look_ == drawn_) return;
+        picture_ = draw_buttons(look_);
+        drawn_ = look_;
+        graphics::Damage all;
+        all.Add({0, 0, pixels(kWidth, look_.scale), pixels(look_.height, look_.scale)});
+        overlay_changed(view_, all);
+    }
+
+    Id window_;
+    Id view_ = nullptr;
+    std::array<Id, kButtons> buttons_{};
+    Look look_, drawn_;
+    std::vector<std::uint32_t> picture_;
+    std::optional<std::size_t> pressed_;
+    bool fullscreen_ = false;
 };
-std::vector<Row> g_rows;
+std::vector<std::unique_ptr<Row>> g_rows;
 
-Id window_of(const void* widget) {
-    const auto view = reinterpret_cast<Id>(data_of(g_qt->top_level(widget)).window);
-    return view != nullptr ? msg(view, "window") : nullptr;
-}
-
-void show_look(Row& row) {
-    // A pixmap may go on using the pixels it was made from.
-    static std::map<Look, std::vector<std::uint32_t>> drawn;
-    if (const Id window = window_of(row.label); window != nullptr)
-        row.look.scale = std::max(1.0, appkit_backend().window_scale(S(window).backend_id));
-    const int width = static_cast<int>(std::lround(kWidth * row.look.scale));
-    const int height = static_cast<int>(std::lround(kHeight * row.look.scale));
-    const auto [entry, fresh] = drawn.try_emplace(row.look);
-    if (fresh) entry->second = draw_buttons(row.look, width, height);
-    constexpr int kPremultipliedArgb = 6;
-    QtImage image;
-    g_qt->make_image(&image, reinterpret_cast<const unsigned char*>(entry->second.data()), width, height, width * 4,
-                     kPremultipliedArgb, nullptr, nullptr);
-    QtPixmap picture = g_qt->picture_of(&image, 0);
-    g_qt->set_density(&picture, row.look.scale);
-    g_qt->set_picture(row.label, &picture);
-    g_qt->free_picture(&picture);
-    g_qt->free_image(&image);
-}
-
-void add_buttons(void* bar) {
-    constexpr int kTopLeft = 0;
-    constexpr std::size_t kLabelSize = 0x30;
-    const Id window = window_of(bar);
-    void* const corner = g_qt->corner(bar, kTopLeft);
-    // A bar with a corner widget of its own has no room for the buttons, so its window keeps its frame.
-    if (corner != nullptr && !std::ranges::contains(g_rows, corner, &Row::label)) return;
-    if (window == nullptr || !take_title_bar(window) || corner != nullptr) return;
-    void* const label = g_qt->allocate(kLabelSize);
-    g_qt->make_label(label, bar, 0);
-    constexpr std::string_view kSheet = "background: transparent; border: none; margin: 0px; padding: 0px;";
-    static const QtString sheet = [&] {
-        QtString made{};
-        g_qt->make_string(&made, kSheet.data(), static_cast<int>(kSheet.size()));
-        return made;
-    }();
-    g_qt->set_style_sheet(label, &sheet);
-    Row& row = g_rows.emplace_back(Row{label, {.active = key_window() == window}, std::nullopt});
-    show_look(row);
-    g_qt->set_corner(bar, label, kTopLeft);
-    g_qt->show(label);
-}
-
-void press(Id window, int button) {
-    if (button == 0) {
-        // Qt doesn't know of a sheet or panel that isn't its own.
-        if (!blocked_by_modal(window)) msg<void>(window, "performClose:", static_cast<Id>(nullptr));
-        return;
-    }
-    if (button == 1) return msg<void>(window, "miniaturize:", static_cast<Id>(nullptr));
-    msg<void>(window, S(window).fullscreen ? "toggleFullScreen:" : "zoom:", static_cast<Id>(nullptr));
-}
-
-// Of QEvent::Type.
-constexpr std::uint16_t kButtonPress = 2, kButtonRelease = 3, kDoubleClick = 4, kEnter = 10, kLeave = 11, kDestroy = 16,
-                        kShow = 17, kActivate = 24, kDeactivate = 25;
-
-struct QtMouseEvent {
-    QtEvent event;
-    std::uint64_t time;
-    double x, y;
-    double window_x, window_y, screen_x, screen_y;
-    int button;
-};
-static_assert(offsetof(QtMouseEvent, x) == 32 && offsetof(QtMouseEvent, button) == 80);
-constexpr int kLeftButton = 1;
-
-// True when the event is the buttons' own.
-bool label_event(std::size_t index, const void* event, std::uint16_t type) {
-    Row& row = g_rows[index];
-    const Look before = row.look;
-    switch (type) {
-    case kEnter: row.look.hovered = true; break;
-    case kLeave: row.look.hovered = false; break;
-    case kActivate: row.look.active = true; break;
-    case kDeactivate: row.look.active = false; break;
-    case kDestroy: g_rows.erase(g_rows.begin() + static_cast<std::ptrdiff_t>(index)); return false;
-    case kButtonPress:
-    case kDoubleClick: {
-        const auto* mouse = static_cast<const QtMouseEvent*>(event);
-        if (mouse->button == kLeftButton) row.pressed = button_at(mouse->x, mouse->y);
-        return true;
-    }
-    case kButtonRelease: {
-        const auto* mouse = static_cast<const QtMouseEvent*>(event);
-        if (mouse->button != kLeftButton) return true;
-        const std::optional<int> pressed = std::exchange(row.pressed, std::nullopt);
-        const Id window = window_of(row.label);
-        // Closing may delete the label.
-        if (pressed && pressed == button_at(mouse->x, mouse->y) && window != nullptr) press(window, *pressed);
-        return true;
-    }
-    default: return false;
-    }
-    if (row.look != before) show_look(row);
-    return false;
-}
-
-// Runs before every Qt event, on any thread; these types only come on the main one.
-bool before_qt_event(void** call) {
-    void* const object = call[0];
-    const std::uint16_t type = static_cast<const QtEvent*>(call[1])->type;
-    if (type > kDeactivate) return false;
-    if (type == kShow) {
-        if (is_a(object, "QMenuBar")) add_buttons(object);
-        return false;
-    }
-    constexpr std::uint32_t kOurs = 1U << kButtonPress | 1U << kButtonRelease | 1U << kDoubleClick | 1U << kEnter |
-                                    1U << kLeave | 1U << kDestroy | 1U << kActivate | 1U << kDeactivate;
-    if ((kOurs >> type & 1U) == 0) return false;
-    const auto row = std::ranges::find(g_rows, object, &Row::label);
-    if (row == g_rows.end()) return false;
-    const bool taken = label_event(static_cast<std::size_t>(row - g_rows.begin()), call[1], type);
-    if (taken) *static_cast<bool*>(call[2]) = true;
-    return taken;
+Row* row_of(Id window) {
+    const auto row = std::ranges::find(g_rows, window, [](const auto& held) { return held->window(); });
+    return row != g_rows.end() ? row->get() : nullptr;
 }
 
 }  // namespace
 
-void watch_for_menu_bars() {
-    if (!g_wanted || g_qt || !(g_qt = find_qt())) return;
-    g_qt->listen(kEventNotifyCallback, &before_qt_event);
+bool mac_title_bar_wanted() { return g_wanted; }
+
+void add_title_buttons(Id window) {
+    if (row_of(window) == nullptr) g_rows.push_back(std::make_unique<Row>(window));
+}
+void remove_title_buttons(Id window) {
+    std::erase_if(g_rows, [&](const auto& row) { return row->window() == window; });
+}
+void move_title_buttons(Id window) {
+    if (Row* const row = row_of(window)) row->move();
+}
+Id title_button(Id window, std::int64_t which) {
+    const Row* const row = row_of(window);
+    if (row == nullptr || which < 0 || which >= static_cast<std::int64_t>(kButtons)) return nullptr;
+    return row->button(static_cast<std::size_t>(which));
+}
+void follow_title_buttons(bool views_changed) {
+    for (std::size_t i = 0; i < g_rows.size(); ++i) g_rows[i]->follow(views_changed);
 }
 
-bool on_title_row(Id window, double x, double y) {
-    if (!g_qt || S(window).content_view == nullptr) return false;
-    const void* const top = g_qt->widget_of(reinterpret_cast<std::uint64_t>(S(window).content_view));
-    if (top == nullptr) return false;
-    const QtPoint at{static_cast<int>(x), static_cast<int>(y)};
-    void* const under = g_qt->child_at(top, &at);
-    if (under == nullptr || !is_a(under, "QMenuBar")) return false;
-    const QtPoint in_bar = g_qt->map_from(under, top, &at);
-    return g_qt->action_at(under, &in_bar) == nullptr;
+void hover_title_buttons(Id window, double x, double y) {
+    for (const auto& row : g_rows) row->hover(row->window() == window && row->contains(x, y));
+}
+bool press_title_button(Id window, double x, double y) {
+    Row* const row = row_of(window);
+    return row != nullptr && row->press(x, y);
+}
+bool title_button_is_held() { return std::ranges::any_of(g_rows, &Row::held, &std::unique_ptr<Row>::operator*); }
+bool release_title_button(double x, double y) {
+    const auto held = std::ranges::find_if(g_rows, [](const auto& row) { return row->held(); });
+    if (held == g_rows.end()) return false;
+    const Id window = (*held)->window();
+    const std::optional<std::size_t> button = (*held)->release(x, y);
+    if (!button) return true;
+    if (*button == 0) {
+        // Qt doesn't know of a sheet or panel that isn't its own.
+        if (!blocked_by_modal(window)) msg<void>(window, "performClose:", static_cast<Id>(nullptr));
+    } else if (*button == 1) {
+        msg<void>(window, "miniaturize:", static_cast<Id>(nullptr));
+    } else {
+        msg<void>(window, "zoom:", static_cast<Id>(nullptr));
+    }
+    return true;
 }
 
 }  // namespace nightcap::darwin::ak

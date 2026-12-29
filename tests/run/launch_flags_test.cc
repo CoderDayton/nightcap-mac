@@ -67,6 +67,15 @@ TEST(LaunchFlagsTest, OnlyStudioDrawsItsMenuBarInTheWindow) {
     }
 }
 
+TEST(LaunchFlagsTest, StudioDrawsItsTitleBarWhenTheMacOneIsOn) {
+    constexpr const char* kFlag = "FFlagStudioCustomWindowChrome5";
+    const auto flag = [&](bool on) {
+        return nlohmann::json::parse(StudioLaunchFlags(0, std::nullopt, std::nullopt, on)).value(kFlag, "");
+    };
+    EXPECT_EQ(flag(true), "True");
+    EXPECT_EQ(flag(false), "");
+}
+
 TEST(LaunchFlagsTest, StudioRunsAtAFasterScreensRateUnlessTheUserPickedOne) {
     constexpr const char* kTarget = "DFIntTaskSchedulerTargetFps";
     const auto studio = [&](double hz, std::optional<long long> saved) {

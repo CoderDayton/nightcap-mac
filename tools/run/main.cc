@@ -2354,7 +2354,8 @@ int main(int argc, char** argv, char** envp) {
         const double hz = headless ? 0 : primary_screen_hz();
         const std::optional<int> chosen = nightcap::perf::saved_settings_cap(
             nightcap::config::ToFrameRate(session->settings.studio.frame_rate_limit), hz);
-        const std::string flags = nightcap::run::StudioLaunchFlags(hz, saved_cap, chosen);
+        const std::string flags =
+            nightcap::run::StudioLaunchFlags(hz, saved_cap, chosen, session->settings.studio.mac_title_bar);
         std::string error;
         if (nightcap::config::WriteClientSettingsFile(studio_flags, flags, &error)) {
             nightcap::darwin::overlay_file(studio_flags_seen, studio_flags);

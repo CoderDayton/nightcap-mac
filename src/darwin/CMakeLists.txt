@@ -138,7 +138,6 @@ add_library(nightcap_darwin STATIC
   appkit/ak_print.cc
   appkit/ak_qt.cc
   appkit/ak_qt.h
-  appkit/ak_qt_object.h
   appkit/ak_title_row.cc
   appkit/ak_title_row.h
   appkit/ak_nib.cc
