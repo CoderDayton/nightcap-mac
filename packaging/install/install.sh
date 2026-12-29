@@ -196,7 +196,7 @@ install_method() {
   esac
 }
 
-# The app menu entry and Roblox links, through Nightcap's own code (Settings > System does the same).
+# The app menu entry and Roblox links, through Nightcap's own code (Settings > Launcher does the same).
 set_up_desktop() {
   local flags=()
   [[ $method == appimage ]] && ask "Add Nightcap to your app menu?" y && flags+=(--add-to-app-menu)
@@ -213,7 +213,7 @@ set_up_desktop() {
   fi
   ((${#flags[@]})) || return 0
   run "$nightcap" "${flags[@]}" ||
-    say "That didn't take; Settings > System > Desktop has the same switches."
+    say "That didn't take; Settings > Launcher has the same switches."
 }
 
 uninstall() {

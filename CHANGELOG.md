@@ -7,15 +7,20 @@ This file lists Nightcap Mac's releases.
 ### Added
 
 - **Edit on roblox.com:** the button now opens the place in Studio.
-- **Links and files:** Settings > Desktop has a switch each for Roblox links, Roblox Studio links and place files, on
+- **Links and files:** Settings > Launcher has a switch each for Roblox links, Roblox Studio links and place files, on
   both the Player's and Studio's side.
 - **Game shortcuts:** the ⋯ button next to a game on the Servers page puts it on your desktop or in the app menu, with
   its icon. The shortcut opens straight into the game. Not in the Flatpak.
 
 ### Changed
 
-- **Settings:** the System page is now three. Launcher has starting, the server list and launch options; Desktop has
-  links, files, the app menu and the icon; System keeps updates, sign-in, storage and logs.
+- **Settings are sorted by what they change:** Roblox (Game, Graphics, Mods, FFlags), Online (Network, Discord) and
+  Nightcap (Appearance, Launcher, System).
+  - Game now has audio devices, launch options, Do not disturb and No window.
+  - Mods now has character sounds, and Appearance has the app icon.
+  - The new Launcher page has starting, the server list, links, files and the app menu.
+  - System keeps updates, sign-in, storage and logs.
+  - Studio's side has the same headings and order, and no longer shows After Play settings, which only the Player uses.
 - **Servers page:** copying a server's link and removing it from the list moved into the ⋯ menu.
 - **Test launches after a Roblox update:** they run without a window. One only opens if the hidden run fails.
 

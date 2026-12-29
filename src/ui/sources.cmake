@@ -225,7 +225,6 @@ set(NIGHTCAP_UI_ICONS
   qml/icons/chevron.svg
   qml/icons/close.svg
   qml/icons/copy.svg
-  qml/icons/desktop.svg
   qml/icons/discord.svg
   qml/icons/roblox-discord.png
   qml/icons/display.svg
@@ -249,6 +248,5 @@ set(NIGHTCAP_UI_ICONS
   qml/icons/servers.svg
   qml/icons/plug.svg
   qml/icons/edit.svg
-  qml/icons/sound.svg
   qml/icons/system.svg
   qml/icons/warn.svg)

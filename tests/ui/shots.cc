@@ -97,8 +97,8 @@ bool ShootPopups(Backend& backend, QQuickWindow* window, const QString& out, con
         {"unsaved", "fflags", "discardGuard", {}, nullptr, {}},
         {"preset-name", "fflags", "nameSheet", QStringLiteral("new"), nullptr, {}},
         {"text-error", "fflags", "textSheet", {}, "problem", QStringLiteral("Line 3: a value must follow the colon")},
-        {"gamescope", "launcher", "gamescopeSheet", {}, nullptr, {}},
-        {"variable", "launcher", "variableSheet", {}, nullptr, {}},
+        {"gamescope", "game", "gamescopeSheet", {}, nullptr, {}},
+        {"variable", "game", "variableSheet", {}, nullptr, {}},
     };
     window->resize(kSizes[0].width, kSizes[0].height);
     bool ok = true;
@@ -489,9 +489,10 @@ bool ShootLauncher(const QString& out, const QString& theme) {
         test_support::WriteFile(studio_answer, "current 0.752.0.7520321 0.752.0.7520321\n");
         ok = QTest::qWaitFor([&] { return !backend.studio()->updates()->downloading(); }, 5000) && ok;
         ok = automatic != nullptr && automatic->set(true) && ok;
-        QMetaObject::invokeMethod(window, "reveal", Q_ARG(int, PageIndex(backend, QStringLiteral("desktop"))),
-                                  Q_ARG(QString, QStringLiteral("app_icon")), Q_ARG(QString, QString()));
-        studio_shot("studio-desktop");
+        for (const char* page : {"network", "appearance", "launcher", "system"}) {
+            QMetaObject::invokeMethod(window, "goTo", Q_ARG(int, PageIndex(backend, QString::fromLatin1(page))));
+            studio_shot((std::string("studio-") + page).c_str());
+        }
         QMetaObject::invokeMethod(window, "show", Q_ARG(QString, QStringLiteral("home")));
         backend.setSide(QStringLiteral("player"));
         if (menu != nullptr) {

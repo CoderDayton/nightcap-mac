@@ -734,7 +734,8 @@ TestCase {
     }
     // A search hit on a page never opened before lands on its card in a wide window.
     function test_revealing_a_card_on_an_unopened_page_shows_it() {
-        const fresh = createTemporaryObject(mainComponent, testCase, {width: 1600, height: 900})
+        // Short enough that the page scrolls whatever the fonts.
+        const fresh = createTemporaryObject(mainComponent, testCase, {width: 1600, height: 560})
         verify(fresh !== null)
         harness.settle()
         const index = pageIndex("discord")
@@ -860,13 +861,24 @@ TestCase {
         studio.flipped(false)
         compare([roblox.on, studio.on, files.on].join(), "false,false,false")
     }
+    function test_the_sidebar_fits_at_the_first_size() {
+        const side = window.side
+        for (const shown of ["player", "studio"]) {
+            window.switchSide(shown)
+            harness.settle()
+            const list = findChild(window.contentItem, "pageList")
+            verify(list.contentHeight <= list.height, shown + ": " + list.contentHeight + " in " + list.height)
+        }
+        window.switchSide(side)
+        harness.settle()
+    }
     function test_studios_sidebar_names_each_section_once() {
         const side = window.side
         window.switchSide("studio")
         harness.settle()
         const bar = findChild(window.contentItem, "sideBar")
         const shown = window.studioPages.map(id => bar.studioHeading(pageIndex(id))).filter(name => name !== "")
-        compare(shown.join(), "Create,Personalize,Online,Nightcap")
+        compare(shown.join(), "Roblox Studio,Online,Nightcap")
         window.switchSide(side)
         harness.settle()
     }
@@ -874,7 +886,7 @@ TestCase {
     function test_studio_has_an_app_menu_switch() {
         const side = window.side
         window.switchSide("studio")
-        window.revealCard("app_icon")
+        window.revealCard("links")
         harness.settle()
         const toggle = findChild(window.contentItem, "studioInAppMenu")
         verify(toggle !== null && toggle.visible)

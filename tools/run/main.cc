@@ -344,13 +344,14 @@ std::string g_studio_executable;
 void open_studio_copy(const nightcap::instance::StudioPlace& place) {
     nightcap::darwin::SpawnRequest request;
     request.program = g_studio_executable;
-    request.arguments = {g_studio_executable,
-                         "-task",
-                         "EditPlace",
-                         "-placeId",
-                         std::to_string(place.place_id),
-                         "-universeId",
-                         std::to_string(place.universe_id)};
+    request.arguments = {
+        g_studio_executable,
+        "-task",
+        "EditPlace",
+        "-placeId",
+        std::to_string(place.place_id),
+        "-universeId",
+        std::to_string(place.universe_id)};
     pid_t pid = 0;
     if (const int error = nightcap::darwin::spawn_process(request, &pid); error != 0) {
         std::fprintf(stderr, "[nightcap] cannot open another Studio: %s\n", std::strerror(error));
@@ -1251,8 +1252,7 @@ void answer_when_first_closes(const nightcap::instance::InstanceDir& dir) {
 // `link` is the place file or sign-in link to open when `studio` is set; `experience` names a published place, if asked.
 std::optional<Session> start_session(const nightcap::runtime::Environment& environment,
                                      const nightcap::runtime::Paths& paths, bool* headless, const std::string& link,
-                                     bool* forwarded, bool studio,
-                                     const std::string& experience) {
+                                     bool* forwarded, bool studio, const std::string& experience) {
     const auto say = [&](const std::string& message) {
         std::fprintf(stderr, "nightcap: %s\n", message.c_str());
         if (studio) show_studio_failure(environment, *headless, message);
@@ -1582,7 +1582,7 @@ void sync_app_menu(const nightcap::runtime::Environment& environment, const nigh
         const std::optional<std::size_t> answer =
             dialogs ? dialogs->Ask("Add Nightcap to the app menu?",
                                    "It opens this AppImage and Roblox links from the website. You can change this "
-                                   "in Settings > System.",
+                                   "in Settings > Launcher.",
                                    {"Not Now", "Add"})
                     : std::nullopt;
         // An "Add" that could not be saved asks again next time.
@@ -2180,9 +2180,9 @@ int main(int argc, char** argv, char** envp) {
     } else {
         bool forwarded = false;
         session = start_session(environment, paths, &headless, link, &forwarded, studio,
-                                command.place_id > 0 ? nightcap::instance::studio_edit_link(
-                                                           {command.place_id, command.universe_id})
-                                                     : std::string());
+                                command.place_id > 0
+                                    ? nightcap::instance::studio_edit_link({command.place_id, command.universe_id})
+                                    : std::string());
         if (!session) return forwarded ? 0 : 1;
         if (studio) share_studio_lock(session->lock);
         // While this process has one thread, and after the session log takes stderr.

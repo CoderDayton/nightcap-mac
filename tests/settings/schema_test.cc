@@ -53,9 +53,9 @@ TEST(LayoutTest, TabsInTheDesignOrderWithUniqueGroupIds) {
             EXPECT_FALSE(group.title.empty());
         }
     }
-    EXPECT_EQ(titles, (std::vector<std::string_view>{
-                          "Game", "Graphics", "Appearance", "Mods", "Sounds", "Network", "Discord", "Launcher",
-                          "Desktop", "System", "FFlags"}));
+    EXPECT_EQ(titles,
+              (std::vector<std::string_view>{
+                  "Game", "Graphics", "Mods", "FFlags", "Network", "Discord", "Appearance", "Launcher", "System"}));
     EXPECT_EQ(FindPage("nowhere"), nullptr);
 }
 
@@ -119,8 +119,13 @@ TEST(LayoutTest, HowFramesAreDrawnHasAPageOfItsOwn) {
     on("graphics", {"graphics.frame_rate_limit", "graphics.upscaler", "graphics.anti_aliasing", "graphics.sharpness",
                     "graphics.bloom", "graphics.bloom_threshold", "graphics.gpu", "performance.gamemode"});
     on("game", {"window.high_dpi", "input.system_cursor", "overlay.fps", "performance.mangohud"});
-    on("sounds", {"audio.output_device"});
-    on("game", {"appearance.theme"});
+    on("game",
+       {"audio.output_device", "launch.wrapper", "runtime.headless", "runtime.do_not_disturb", "appearance.theme"});
+    on("launcher", {"launcher.after_play", "runtime.app_menu_entry"});
+    for (const char* key : {"launcher.after_play", "launcher.reopen_after_game"}) {
+        EXPECT_EQ(FindPlacement(key).row->side, Side::kPlayer) << key;
+    }
+    EXPECT_FALSE(FindPlacement("launcher.open_game_directly").row->studio_hint.empty());
     EXPECT_EQ(FindPlacement("appearance.theme").group->id, "roblox_menus");
     EXPECT_EQ(FindPage("visuals"), nullptr);
     on("appearance", {"launcher.desktop_colors", "launcher.system_title_bar", "launcher.corner_radius",

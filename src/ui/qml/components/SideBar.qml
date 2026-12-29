@@ -418,7 +418,7 @@ Rectangle {
                             compact: bar.compact
                             onClicked: bar.picked(entry.index)
                         }
-                        // AI tools is a view, not a settings page; it sits with Graphics under Create.
+                        // AI tools is a view, not a settings page; it sits with Graphics under Roblox Studio.
                         NavItem {
                             objectName: entry.pageId === "graphics" ? "aiToolsNav" : ""
                             visible: bar.side === "studio" && entry.pageId === "graphics"

@@ -69,11 +69,26 @@ SettingsCard {
                 onFlipped: wanted => card.setPlaceFiles(wanted)
             }
         },
+        // The Flatpak's entries are the package's to keep.
+        SettingRow {
+            visible: card.links.install !== "flatpak"
+            enabled: card.menu.available
+            label: qsTr("Nightcap Studio in the app menu")
+            hint: card.menu.available ? qsTr("Also offers it for .rbxl and .rbxlx files")
+                : qsTr("Turn on “In the app menu” below first, then restart Nightcap")
+
+            Toggle {
+                objectName: "studioInAppMenu"
+                name: qsTr("Show Nightcap Studio in the app menu")
+                on: card.menu.shown
+                onFlipped: wanted => card.menu.set(wanted)
+            }
+        },
         NoteLabel {
             visible: !card.links.available && card.links.grant === ""
             width: parent?.width ?? 0
             text: card.links.install === "appimage"
-                ? qsTr("Turn on “In the app menu” on this page; the switches show here after Nightcap next starts")
+                ? qsTr("Turn on “In the app menu” below; the switches for links and files show here after Nightcap next starts")
                 : qsTr("Nightcap has no app menu entry for links to open")
             opacity: Style.muted
         },
