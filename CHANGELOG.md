@@ -6,6 +6,7 @@ This file lists Nightcap Mac's releases.
 
 ### Added
 
+- **Edit on roblox.com:** the button now opens the place in Studio.
 - **Game shortcuts:** the ⋯ button next to a game on the Servers page puts it on your desktop or in the app menu, with
   its icon. The shortcut opens straight into the game. Not in the Flatpak.
 

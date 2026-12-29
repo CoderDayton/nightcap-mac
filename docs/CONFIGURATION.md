@@ -269,7 +269,7 @@ be moved with `NIGHTCAP_LAUNCHER_HELPER`, `NIGHTCAP_FAILURE_DIALOG_HELPER`,
 ## nightcap
 
 ```text
-nightcap [options] [<roblox-player:, roblox: or roblox-studio-auth: link>]
+nightcap [options] [<roblox-player:, roblox:, roblox-studio: or roblox-studio-auth: link>]
 nightcap [options] <executable> [args...]
 nightcap --launcher | --settings
 nightcap [--add-to-app-menu] [--open-roblox-links]

@@ -33,6 +33,8 @@ nightcap --studio place.rbxl   # open a place file
 The app menu entry has a switch on the launcher's Studio side, under Settings > System > App icon. The Flatpak has no
 switch.
 
+**Edit** on roblox.com opens that place in Studio.
+
 Studio has its own sign-in, and it runs beside the Player.
 
 **Login via Browser** signs you in through your browser, which then hands the sign-in back to the running Studio. Keep
