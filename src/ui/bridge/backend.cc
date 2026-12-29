@@ -362,7 +362,9 @@ void Backend::AutoUpdate() {
     }
     game_watch_->stop();
     // behind() leaves out a missing Roblox: the first install always waits for Download.
-    if (StoredBool("updates.automatic") && updates_->TryAutomatic()) return;
+    // Its test launches open the game, so on Studio's side it waits for the Player's, unless a join needs it now.
+    const bool player_wanted = side_ == QLatin1String("player") || !pending_join_.empty();
+    if (player_wanted && StoredBool("updates.automatic") && updates_->TryAutomatic()) return;
     // Studio's download is long, so it never holds up the Player's; Nightcap's own update waits for both.
     if (studio_->updates()->downloading() || TryUpdateStudio()) return;
     (void)TryInstallNightcap();
@@ -392,6 +394,7 @@ void Backend::setSide(const QString& side) {
     QSaveFile file(QString::fromStdString((options_.data_root / "launcher-side").string()));
     if (!file.open(QIODevice::WriteOnly) || file.write(side.toUtf8()) != side.size() || !file.commit())
         std::fprintf(stderr, "[launcher] cannot save the launcher side\n");
+    if (side_ == QLatin1String("player")) AutoUpdate();
 }
 
 void Backend::joinNow() {

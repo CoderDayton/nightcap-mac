@@ -213,7 +213,7 @@ TEST_F(UpdatesBridgeTest, AFailedDownloadShowsTheUpdatersReason) {
 // file, and `update` makes Roblox current; the stand-in game writes what it was started with.
 class WaitingJoinTest : public BridgeTest {
 protected:
-    Backend& Open(std::string_view state, bool automatic) {
+    Backend& Open(std::string_view state, bool automatic, std::string_view side = "player", bool joining = true) {
         put(root() / "state", std::string(state) + "\n");
         const std::filesystem::path updater = root() / "nightcap-updater";
         WriteFile(updater,
@@ -240,7 +240,9 @@ protected:
         }
         BackendOptions options = ScratchOptions(root(), audio_);
         options.updater = updater;
-        options.pending_join = {"roblox-player:1+launchmode:play", "--vr"};
+        if (joining) options.pending_join = {"roblox-player:1+launchmode:play", "--vr"};
+        std::filesystem::create_directories(options.data_root);
+        put(options.data_root / "launcher-side", std::string(side));
         backend_ = std::make_unique<Backend>(std::move(options));
         backend_->start();
         return *backend_;
@@ -294,6 +296,23 @@ TEST_F(WaitingJoinTest, ARobloxThatStillJoinsPlaysFirstAndUpdatesLater) {
     ASSERT_TRUE(WaitFor([&] { return Game() == kJoined; })) << Game();
     QTest::qWait(300);
     EXPECT_EQ(Calls().find("update"), std::string::npos) << "nothing installs while the game starts: " << Calls();
+}
+
+TEST_F(WaitingJoinTest, OnTheStudioSideThePlayersUpdateWaitsForThePlayerSide) {
+    Backend& backend = Open("available 0.748.0.1 0.749.0.1", true, "studio", false);
+    ASSERT_EQ(backend.side(), "studio");
+    QSignalSpy assessed(backend.updates(), &UpdatesController::assessed);
+    backend.updates()->Assess(false);
+    ASSERT_TRUE(assessed.wait(5000));
+    QTest::qWait(300);
+    EXPECT_EQ(Calls().find("update"), std::string::npos) << Calls();
+    backend.setSide(QStringLiteral("player"));
+    ASSERT_TRUE(WaitFor([&] { return Calls().find("update --automatic\n") != std::string::npos; })) << Calls();
+}
+
+TEST_F(WaitingJoinTest, AWaitingJoinUpdatesThePlayerFromTheStudioSide) {
+    Open("required 0.747.0.1 0.749.0.1", true, "studio").updates()->Assess(false);
+    ASSERT_TRUE(WaitFor([&] { return Game() == kJoined; })) << Calls() << Game();
 }
 
 class NightcapUpdatesBridgeTest : public BridgeTest {

@@ -159,7 +159,7 @@ Dotted names are nested keys. Defaults are what a missing key means.
 | `integrations.discord_rpc.text.{browsing,joining,playing,unknown_place}` | English text | `NIGHTCAP_DISCORD_RPC_TEXT_*` | up to 128 characters; `{place_name}`, `{creator_name}`, `{place_icon}` expand. A line expanding an empty placeholder is left out |
 | `integrations.discord_rpc.text.{title,state}` | `Roblox`, `by {creator_name}` | `NIGHTCAP_DISCORD_RPC_TEXT_TITLE`, `..._STATE` | may be `""` |
 | `integrations.discord_rpc.images.{large,large_text,small,small_text}` | `{place_icon}`, `{place_name}`, `roblox_small`, `Roblox` | `NIGHTCAP_DISCORD_RPC_IMAGE_*` | an `https://` URL or an asset key; `large: ""` hides both images |
-| `updates.automatic` | `true` | | the launcher installs a newer Roblox when it opens, and once the game closes if it is running. One that comes out during a game waits for Download, unless the installed build can no longer join games. The first install always waits for Download. `false` waits for Download, even when Roblox is too old to join games. Either way the launcher checks. An installed Roblox Studio updates the same way. Its update starts only while Studio and the game are closed, and goes on if you press Play during it. Studio is never too old to open |
+| `updates.automatic` | `true` | | the launcher installs a newer Roblox when it opens, and once the game closes if it is running. On Studio's side it waits until you switch to the Player's, unless a game link needs it. One that comes out during a game waits for Download, unless the installed build can no longer join games. The first install always waits for Download. `false` waits for Download, even when Roblox is too old to join games. Either way the launcher checks. An installed Roblox Studio updates the same way. Its update starts only while Studio and the game are closed, and goes on if you press Play during it. Studio is never too old to open |
 | `updates.nightcap_automatic` | `true` | | the launcher installs a newer Nightcap AppImage when it opens. Packages ask for a password, so they wait for Update; the Flatpak, Nix and distribution packages update through their package manager |
 | `vr.mode` | `off` | `NIGHTCAP_VR` | `off`, `on` or `auto`: play in an OpenXR headset. The `vr.*` keys are described in [VR](VR.md#settings) |
 | `vr.runtime` | `auto` | `NIGHTCAP_VR_RUNTIME` | `auto`, `steamvr`, `monado`, `wivrn` or a runtime manifest path |
@@ -234,6 +234,7 @@ Beyond the config variables above.
 |---|---|
 | `NIGHTCAP_METAL=0` | force OpenGL instead of Metal on Vulkan (`--graphics opengl`). Unset, `FFlagDebugGraphicsPreferOpenGL: true` in `fflags.json` does the same |
 | `NIGHTCAP_CAMERA=1` | let the client see cameras; off otherwise |
+| `NIGHTCAP_HIDDEN_WINDOW=1` | the game draws as usual but never shows a window; the updater's test launches use it |
 | `NIGHTCAP_SKIP_UPDATE_CHECK=1` | the game doesn't check Roblox at start |
 | `NIGHTCAP_KEEP_MIMALLOC_ENV=1` | keep inherited `MIMALLOC_*` variables, which are cleared by default |
 | `NIGHTCAP_PIN_MAIN=0` | stop pinning the client's main thread to performance cores on hybrid CPUs (10 s after start) |
@@ -318,8 +319,9 @@ erased from the process's arguments after parsing.
 How it decides: a build listed in `roblox_compatibility.json` (matched on
 version name, client version and the executable's `LC_UUID`) becomes current as
 soon as it verifies. Any other build runs two test launches of `nightcap`
-(isolated home, XDG roots and instance lock; the game window shows for about
-8 s; exit 5 s after the first frame). A build that fails them is installed
+(isolated home, XDG roots and instance lock; exit 5 s after the first frame).
+Their window stays hidden. If a hidden launch fails, it runs again with the
+window showing, for about 8 s. A build that fails them is installed
 anyway, with a warning and the test launch's log in the updater's message, since
 an older build can't join games either. `required_after`
 in `roblox_compatibility.json` (0 to 100, default 1) sets how many minor versions
