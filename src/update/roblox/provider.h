@@ -123,6 +123,7 @@ private:
     RobloxEnvironment env_;
     Catalog catalog_;
     std::map<std::string, VerifiedTree> verified_;
+    bool hidden_launches_ = true;
 };
 
 }  // namespace nightcap::update

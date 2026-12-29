@@ -38,6 +38,7 @@ struct CanaryConfig {
     CanaryRunner runner;
     EnvironmentReader environment;
     std::chrono::seconds timeout{150};
+    bool hidden = false;
 };
 
 enum class CanaryKind { kPass, kFail, kRetryLater };
@@ -58,7 +59,7 @@ struct LogVerdict {
 };
 
 CanaryRunResult RunCanaryProcess(const CanarySpawn& spawn);
-std::vector<std::string> CanaryEnvironment(const EnvironmentReader& reader, const Path& isolated_root);
+std::vector<std::string> CanaryEnvironment(const EnvironmentReader& reader, const Path& isolated_root, bool hidden);
 Result<LogVerdict> ScanReadinessLog(const Path& log);
 CanaryOutcome RunReadinessLaunch(const CanaryConfig& config, const Path& executable);
 void PruneCanaryLogs(const Path& state_root, std::size_t keep);

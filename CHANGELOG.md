@@ -4,6 +4,10 @@ This file lists Nightcap Mac's releases.
 
 ## 0.3.3 - unreleased
 
+### Changed
+
+- **Test launches after a Roblox update:** they run without a window. One only opens if the hidden run fails.
+
 ### Fixed
 
 - **Opening the launcher on Studio's side:** it no longer updates and test-launches the Player. That waits until you

@@ -17,6 +17,7 @@ namespace {
 
 constexpr char kDiscoveryPrefix[] = "https://clientsettingscdn.roblox.com/v2/client-version/";
 constexpr std::uint64_t kMaxDownloadBytes = 1024 * kMiB;
+constexpr std::chrono::seconds kHiddenLaunchTimeout{60};
 
 bool ValidVersionText(std::string_view version) {
     if (version.empty() || version.size() > 64 || version.front() == '.' || version.back() == '.') return false;
@@ -487,7 +488,20 @@ CanaryConfig RobloxProduct::CanarySettings() const {
 }
 
 CheckResult RobloxProduct::ReadinessCheck(RunContext&, const StagedPayload& staged, int) {
-    const CanaryOutcome outcome = RunReadinessLaunch(CanarySettings(), ExecutablePath(staged.directory));
+    const Path executable = ExecutablePath(staged.directory);
+    CanaryConfig config = CanarySettings();
+    CanaryOutcome outcome;
+    if (hidden_launches_) {
+        CanaryConfig hidden = config;
+        hidden.hidden = true;
+        hidden.timeout = kHiddenLaunchTimeout;
+        outcome = RunReadinessLaunch(hidden, executable);
+        // A desktop or driver that can't draw a window it never shows would fail a good build.
+        hidden_launches_ = outcome.kind != CanaryKind::kFail;
+        if (!hidden_launches_)
+            Log("[native-updater] the hidden test launch failed, trying with a window: " + outcome.reason);
+    }
+    if (!hidden_launches_) outcome = RunReadinessLaunch(config, executable);
     CheckResult result;
     result.kind = outcome.kind == CanaryKind::kPass         ? CheckKind::kPass
                   : outcome.kind == CanaryKind::kRetryLater ? CheckKind::kRetryLater

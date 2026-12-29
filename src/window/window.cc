@@ -80,6 +80,7 @@ struct GameMouse {
 struct Host {
     bool high_dpi = false;
     bool ignore_close = false;
+    bool keep_hidden = false;
     long auto_exit_ms = 0;
     bool wayland = false;
     bool xwayland = false;
@@ -249,6 +250,11 @@ void SaveWhenQuiet(Host& host) {
 
 void ShowGame(Host& host, const char* why) {
     if (host.game_window == nullptr || host.shown) return;
+    if (host.keep_hidden) {
+        host.shown = true;
+        std::fprintf(stderr, "  [window] kept hidden\n");
+        return;
+    }
     BeforeVisibilityChange();
     {
         const graphics::SurfaceCommits::Hold commits = graphics::WindowSurfaceCommits().ForCommit();
@@ -619,6 +625,7 @@ bool Start(int width, int height, const char* title) {
     auto host = std::make_unique<Host>();
     host->high_dpi = Enabled("NIGHTCAP_WIN_HIGH_DPI");
     host->ignore_close = Enabled("NIGHTCAP_IGNORE_WINDOW_CLOSE");
+    host->keep_hidden = Enabled("NIGHTCAP_HIDDEN_WINDOW");
     host->auto_exit_ms = ParsePositive("NIGHTCAP_AUTO_EXIT_AFTER_PRESENT_MS");
     const bool trace =
         Enabled("NIGHTCAP_WINDOW_TRACE") || Enabled("NIGHTCAP_TRACE_ALL") || Enabled("NIGHTCAP_FULL_TRACE");
@@ -883,6 +890,7 @@ void RevealWindow(std::uint32_t id, bool visible, bool without_frame) {
     const std::optional<TableEntry> entry = Lookup(id);
     if (!entry) return;
     if (!entry->game) {
+        if (const Host* const host = MainHost(); visible && host != nullptr && host->keep_hidden) return;
         BeforeVisibilityChange();
         const graphics::SurfaceCommits::Hold commits = graphics::WindowSurfaceCommits().ForCommit();
         if (visible) {

@@ -234,6 +234,7 @@ Beyond the config variables above.
 |---|---|
 | `NIGHTCAP_METAL=0` | force OpenGL instead of Metal on Vulkan (`--graphics opengl`). Unset, `FFlagDebugGraphicsPreferOpenGL: true` in `fflags.json` does the same |
 | `NIGHTCAP_CAMERA=1` | let the client see cameras; off otherwise |
+| `NIGHTCAP_HIDDEN_WINDOW=1` | the game draws as usual but never shows a window; the updater's test launches use it |
 | `NIGHTCAP_SKIP_UPDATE_CHECK=1` | the game doesn't check Roblox at start |
 | `NIGHTCAP_KEEP_MIMALLOC_ENV=1` | keep inherited `MIMALLOC_*` variables, which are cleared by default |
 | `NIGHTCAP_PIN_MAIN=0` | stop pinning the client's main thread to performance cores on hybrid CPUs (10 s after start) |
@@ -318,8 +319,9 @@ erased from the process's arguments after parsing.
 How it decides: a build listed in `roblox_compatibility.json` (matched on
 version name, client version and the executable's `LC_UUID`) becomes current as
 soon as it verifies. Any other build runs two test launches of `nightcap`
-(isolated home, XDG roots and instance lock; the game window shows for about
-8 s; exit 5 s after the first frame). A build that fails them is installed
+(isolated home, XDG roots and instance lock; exit 5 s after the first frame).
+Their window stays hidden. If a hidden launch fails, it runs again with the
+window showing, for about 8 s. A build that fails them is installed
 anyway, with a warning and the test launch's log in the updater's message, since
 an older build can't join games either. `required_after`
 in `roblox_compatibility.json` (0 to 100, default 1) sets how many minor versions

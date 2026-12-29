@@ -602,6 +602,19 @@ TEST_F(WindowHostTest, IgnoringCloseStillLetsOtherWindowsClose) {
     EXPECT_EQ(closed, std::vector<std::uint32_t>{dialog});
 }
 
+TEST_F(WindowHostTest, AHiddenRunNeverShowsAWindow) {
+    ASSERT_EQ(setenv("NIGHTCAP_HIDDEN_WINDOW", "1", 1), 0);
+    ASSERT_TRUE(host::Start(640, 480, "Roblox"));
+    unsetenv("NIGHTCAP_HIDDEN_WINDOW");
+    const std::uint32_t game = host::OpenWindow(Plain(640, 480));
+    const std::uint32_t dialog = host::OpenWindow(Plain(320, 200));
+    for (const std::uint32_t window : {game, dialog}) host::RevealWindow(window, true, true);
+    ASSERT_TRUE(host::CountPresent(game));
+    (void)Pump();
+    for (const std::uint32_t window : {game, dialog})
+        EXPECT_NE(SDL_GetWindowFlags(host::SdlWindowOf(window)) & SDL_WINDOW_HIDDEN, 0U);
+}
+
 TEST_F(WindowHostTest, AutoExitQuitsAfterTheFirstPresentWithoutWritingState) {
     const std::filesystem::path state_file = directory_ / "window-state.json";
     ASSERT_EQ(setenv("NIGHTCAP_AUTO_EXIT_AFTER_PRESENT_MS", "1", 1), 0);

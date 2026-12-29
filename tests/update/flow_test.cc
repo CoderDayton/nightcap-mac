@@ -53,7 +53,9 @@ public:
         env_.canary_runner = [this](const CanarySpawn& spawn) {
             ++canaries_;
             lock_text_during_canary_ = ReadText(env_.data_root / ".native-update.lock");
-            std::ofstream(spawn.log_path, std::ios::app) << canary_log_;
+            const bool hidden = std::ranges::count(spawn.environment, "NIGHTCAP_HIDDEN_WINDOW=1") == 1;
+            hidden_canaries_ += hidden ? 1 : 0;
+            std::ofstream(spawn.log_path, std::ios::app) << (hidden && !hidden_works_ ? "boom\n" : canary_log_);
             CanaryRunResult result;
             result.spawn_error = canary_spawn_error_;
             result.code = canary_code_;
@@ -138,6 +140,8 @@ public:
     std::string download_error_;
     int downloads_ = 0;
     int canaries_ = 0;
+    int hidden_canaries_ = 0;
+    bool hidden_works_ = true;
     int canary_spawn_error_ = 0;
     int canary_code_ = 0;
     std::string canary_log_;
@@ -211,6 +215,7 @@ TEST(Flow, AnUnlistedBuildBecomesCurrentAfterTwoCanaries) {
     ASSERT_EQ(started.exit_code, 0) << started.message;
     EXPECT_NE(started.message.find("passed two test launches and is current"), std::string::npos) << started.message;
     EXPECT_EQ(h.canaries_, 2);
+    EXPECT_EQ(h.hidden_canaries_, 2);
     EXPECT_EQ(h.lock_text_during_canary_, std::to_string(getpid()) + "\n");
     const nlohmann::json current = h.Current();
     EXPECT_EQ(current["version_name"], kNew);
@@ -237,7 +242,7 @@ TEST(Flow, ABuildThatFailsItsTestLaunchIsStillInstalled) {
     EXPECT_NE(outcome.message.find("failed its test launch"), std::string::npos) << outcome.message;
     EXPECT_NE(outcome.message.find("log: "), std::string::npos) << outcome.message;
     EXPECT_EQ(h.Current()["version_name"], kNew);
-    EXPECT_EQ(h.canaries_, 1);
+    EXPECT_EQ(h.canaries_, 2) << "hidden, then with a window";
     EXPECT_EQ(h.Markers(), 0u);
     RobloxProduct product(h.env_);
     Store store = product.OpenStore(std::chrono::seconds(2));
@@ -245,7 +250,21 @@ TEST(Flow, ABuildThatFailsItsTestLaunchIsStillInstalled) {
     RunOptions automatic;
     automatic.automatic = true;
     EXPECT_EQ(h.Run(automatic).message, std::string("Roblox ") + kNew + " is installed");
-    EXPECT_EQ(h.canaries_, 1);
+    EXPECT_EQ(h.canaries_, 2);
+}
+
+TEST(Flow, TestLaunchesUseAWindowWhereAHiddenOneFails) {
+    Harness h;
+    REQUIRE_FIXTURE(h);
+    h.Catalog({kOld});
+    h.Install(kOld);
+    h.release_ = h.AddBuild(kNew);
+    h.hidden_works_ = false;
+    const RunOutcome outcome = h.Run();
+    ASSERT_EQ(outcome.exit_code, 0) << outcome.message;
+    EXPECT_NE(outcome.message.find("passed two test launches"), std::string::npos) << outcome.message;
+    EXPECT_EQ(h.canaries_, 3);
+    EXPECT_EQ(h.hidden_canaries_, 1);
 }
 
 TEST(Flow, ABuildWhoseTestLaunchCannotRunIsStillInstalled) {

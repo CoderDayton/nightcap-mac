@@ -181,7 +181,7 @@ CanaryRunResult RunCanaryProcess(const CanarySpawn& spawn) {
     return result;
 }
 
-std::vector<std::string> CanaryEnvironment(const EnvironmentReader& reader, const Path& isolated_root) {
+std::vector<std::string> CanaryEnvironment(const EnvironmentReader& reader, const Path& isolated_root, bool hidden) {
     std::vector<std::string> environment;
     for (const char* name : kInherited) {
         const auto value = reader(name);
@@ -204,6 +204,7 @@ std::vector<std::string> CanaryEnvironment(const EnvironmentReader& reader, cons
     add("NIGHTCAP_IGNORE_WINDOW_CLOSE", "1");
     add("NIGHTCAP_WINDOW_TRACE", "1");
     add("NIGHTCAP_AUTO_EXIT_AFTER_PRESENT_MS", "5000");
+    if (hidden) add("NIGHTCAP_HIDDEN_WINDOW", "1");
     return environment;
 }
 
@@ -304,7 +305,7 @@ CanaryOutcome RunReadinessLaunch(const CanaryConfig& config, const Path& executa
         const char* value = std::getenv(std::string(name).c_str());
         return value != nullptr ? std::optional<std::string>(value) : std::nullopt;
     };
-    spawn.environment = CanaryEnvironment(reader, isolated);
+    spawn.environment = CanaryEnvironment(reader, isolated, config.hidden);
     spawn.log_path = outcome.log_path;
     spawn.timeout = config.timeout;
     const CanaryRunResult run = config.runner ? config.runner(spawn) : RunCanaryProcess(spawn);
