@@ -19,7 +19,8 @@ namespace {
 namespace fs = std::filesystem;
 
 constexpr std::string_view kSchemes[] = {
-    "x-scheme-handler/roblox-player", "x-scheme-handler/roblox", "x-scheme-handler/roblox-studio-auth"};
+    "x-scheme-handler/roblox-player", "x-scheme-handler/roblox", "x-scheme-handler/roblox-studio-auth",
+    "x-scheme-handler/roblox-studio"};
 constexpr std::string_view kDefaults = "[Default Applications]";
 constexpr std::size_t kListLimit = 1024 * 1024;
 

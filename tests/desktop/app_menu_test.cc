@@ -75,7 +75,7 @@ TEST_F(AppMenu, AddsAnEntryThatOpensThisAppImageAndRobloxLinks) {
     EXPECT_NE(entry.find("Exec=" + quoted + " --launcher\n"), std::string::npos) << entry;
     EXPECT_NE(entry.find("TryExec=" + appimage_.string() + "\n"), std::string::npos);
     EXPECT_NE(entry.find("MimeType=x-scheme-handler/roblox-player;x-scheme-handler/roblox;"
-                         "x-scheme-handler/roblox-studio-auth;\n"),
+                         "x-scheme-handler/roblox-studio-auth;x-scheme-handler/roblox-studio;\n"),
               std::string::npos);
     EXPECT_NE(entry.find("Icon=io.github.CoderDayton.nightcap-mac\n"), std::string::npos);
     EXPECT_EQ(slurp(places_.icon), "<svg/>");

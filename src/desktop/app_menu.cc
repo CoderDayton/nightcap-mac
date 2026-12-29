@@ -207,7 +207,7 @@ Result<std::string> app_menu_entry(const fs::path& appimage, bool studio) {
                                      : "Exec=" + exec +
                                            " %u\nTerminal=false\nCategories=Game;\n"
                                            "MimeType=x-scheme-handler/roblox-player;x-scheme-handler/roblox;"
-                                           "x-scheme-handler/roblox-studio-auth;\n";
+                                           "x-scheme-handler/roblox-studio-auth;x-scheme-handler/roblox-studio;\n";
     return "[Desktop Entry]\n"
            "Type=Application\n" +
            head + "Icon=" + id + "\nTryExec=" + tryexec + "\n" + start + "StartupWMClass=" + id +
