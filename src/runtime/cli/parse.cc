@@ -26,7 +26,7 @@ std::optional<std::string> TakeValue(int argc, const char* const argv[], int& in
 std::string LinkProblem(const CommandLineOptions& options, const char* link) {
     if (!options.link.empty()) return "only one Roblox link can be opened at a time";
     if (!instance::is_roblox_launch_link(link) && !instance::is_studio_sign_in_link(link))
-        return "not a roblox-player:, roblox: or roblox-studio-auth: link";
+        return "not a roblox-player:, roblox:, roblox-studio: or roblox-studio-auth: link";
     return {};
 }
 
@@ -41,6 +41,19 @@ CommandLineParseResult ParseCommandLine(int argc, const char* const argv[]) {
         return result;
     };
     const auto take_link = [&](const char* link, int index) {
+        if (instance::is_studio_edit_link(link)) {
+            const std::optional<instance::StudioPlace> place = instance::studio_edit_place(link);
+            if (!place || !options.link.empty() || options.place_id > 0 || options.universe_id > 0) {
+                result.error = place ? "only one Roblox link or place can be opened at a time"
+                                     : "this roblox-studio: link doesn't name a place to edit";
+                return false;
+            }
+            options.studio = true;
+            options.place_id = place->place_id;
+            options.universe_id = place->universe_id;
+            options.link_index = index;
+            return true;
+        }
         result.error = LinkProblem(options, link);
         if (!result.error.empty()) return false;
         options.link = link;
@@ -129,7 +142,8 @@ CommandLineParseResult ParseCommandLine(int argc, const char* const argv[]) {
     }
 
     if (index < argc &&
-        (instance::is_roblox_launch_link(argv[index]) || instance::is_studio_sign_in_link(argv[index]))) {
+        (instance::is_roblox_launch_link(argv[index]) || instance::is_studio_sign_in_link(argv[index]) ||
+         instance::is_studio_edit_link(argv[index]))) {
         if (!take_link(argv[index], index)) return result;
         ++index;
     }

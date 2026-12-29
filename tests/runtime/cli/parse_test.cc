@@ -116,6 +116,21 @@ TEST(CommandLineTest, TheBrowsersSignInLinkOpensStudio) {
     EXPECT_FALSE(Parse({"--studio", "--place-id", "1", "--universe-id", "2", link}));
 }
 
+TEST(CommandLineTest, TheWebsitesEditLinkOpensThePlaceInStudio) {
+    const char* link = "roblox-studio:1+launchmode:edit+task:EditPlace+placeId:1+universeId:2";
+    const CommandLineParseResult edit = Parse({link});
+    ASSERT_TRUE(edit) << edit.error;
+    EXPECT_TRUE(edit.options.studio);
+    EXPECT_EQ(edit.options.place_id, 1);
+    EXPECT_EQ(edit.options.universe_id, 2);
+    EXPECT_TRUE(edit.options.link.empty());
+    EXPECT_EQ(edit.options.link_index, 1) << "the ticket is wiped from argv by this index";
+    EXPECT_FALSE(StartsInLauncher(edit.options));
+    EXPECT_FALSE(Parse({"--play", link}));
+    EXPECT_FALSE(Parse({"--studio", "--place-id", "3", "--universe-id", "4", link}));
+    EXPECT_FALSE(Parse({"roblox-studio:1"}));
+}
+
 TEST(CommandLineTest, StudioTakesOnePlaceFile) {
     const CommandLineParseResult place = Parse({"--studio", "/home/u/My Place.rbxl"});
     ASSERT_TRUE(place) << place.error;
