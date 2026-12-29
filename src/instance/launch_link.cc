@@ -4,6 +4,7 @@
 #include "nightcap/instance/launch_link.h"
 
 #include <array>
+#include <charconv>
 #include <cstdint>
 #include <format>
 
@@ -17,10 +18,12 @@ struct RedactedPrefix {
     bool inside_json_string;
 };
 constexpr std::string_view kStudioSignInPrefix = "roblox-studio-auth:";
-constexpr std::array<RedactedPrefix, 5> kRedactedPrefixes = {
+constexpr std::string_view kStudioEditPrefix = "roblox-studio:";
+constexpr std::array<RedactedPrefix, 6> kRedactedPrefixes = {
     {{"roblox-player:", false},
      {"roblox:", false},
      {kStudioSignInPrefix, false},
+     {kStudioEditPrefix, false},
      {"gameinfo:", false},
      {"ticket=", true}}};
 
@@ -36,6 +39,16 @@ bool starts_with_folded(std::string_view text, std::string_view prefix) {
         if (lower(text[i]) != prefix[i]) return false;
     }
     return true;
+}
+
+bool equals_folded(std::string_view text, std::string_view lowered) {
+    return text.size() == lowered.size() && starts_with_folded(text, lowered);
+}
+
+std::int64_t positive_id(std::string_view text) {
+    std::int64_t id = 0;
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), id);
+    return error == std::errc{} && end == text.data() + text.size() && id > 0 ? id : 0;
 }
 
 bool control(unsigned char byte) { return byte < 0x20 || byte == 0x7f; }
@@ -91,6 +104,30 @@ bool is_roblox_launch_link(std::string_view text) {
 bool is_studio_sign_in_link(std::string_view text) {
     return text.size() <= kMaximumLaunchLinkBytes && starts_with_folded(text, kStudioSignInPrefix) &&
            !has_control(text);
+}
+
+bool is_studio_edit_link(std::string_view text) {
+    return text.size() <= kMaximumLaunchLinkBytes && starts_with_folded(text, kStudioEditPrefix) && !has_control(text);
+}
+
+std::optional<StudioPlace> studio_edit_place(std::string_view link) {
+    if (!is_studio_edit_link(link)) return std::nullopt;
+    StudioPlace place;
+    std::string_view rest = link.substr(kStudioEditPrefix.size());
+    while (!rest.empty()) {
+        const std::size_t plus = rest.find('+');
+        const std::string_view field = rest.substr(0, plus);
+        rest = plus == std::string_view::npos ? std::string_view() : rest.substr(plus + 1);
+        const std::size_t colon = field.find(':');
+        if (colon == std::string_view::npos) continue;
+        const std::string_view key = field.substr(0, colon);
+        const std::string_view value = field.substr(colon + 1);
+        if (equals_folded(key, "task") && !equals_folded(value, "editplace")) return std::nullopt;
+        if (equals_folded(key, "placeid")) place.place_id = positive_id(value);
+        if (equals_folded(key, "universeid")) place.universe_id = positive_id(value);
+    }
+    if (place.place_id == 0 || place.universe_id == 0) return std::nullopt;
+    return place;
 }
 
 std::string studio_sign_in_key(std::string_view url) {
