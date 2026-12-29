@@ -39,8 +39,9 @@ int CompareVersionNames(std::string_view a, std::string_view b);
 enum class RobloxState { kMissing, kCurrent, kAvailable, kRequired };
 
 std::string_view StateName(RobloxState state);
-// `installed` is empty when no runnable Roblox is installed, `newest` when no newer build is known.
-// Required once the installed build trails the newest by more than `required_after` versions.
+// `installed` is empty when no runnable Roblox is installed, `newest`, the build Roblox serves, when it isn't known.
+// Required once the installed build trails the newest by more than `required_after` versions, or is from a release Roblox
+// took back.
 RobloxState AssessRoblox(std::string_view installed, std::string_view newest, int required_after);
 bool IsClientVersion(std::string_view text);
 bool IsRobloxPayloadId(std::string_view text);

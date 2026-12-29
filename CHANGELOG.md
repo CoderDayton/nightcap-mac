@@ -26,6 +26,8 @@ This file lists Nightcap Mac's releases.
 
 ### Fixed
 
+- **Joining games after Roblox takes an update back:** Nightcap now goes back to the version Roblox serves. Before, it
+  stayed on the newer one, and every game closed with "Error while sending data, please reconnect".
 - **Opening the launcher on Studio's side:** it no longer updates and test-launches the Player. That waits until you
   switch to the Player's side.
 

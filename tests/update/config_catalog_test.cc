@@ -163,7 +163,11 @@ TEST(Catalog, AssessRoblox) {
     EXPECT_EQ(AssessRoblox("", "", 1), RobloxState::kMissing);
     EXPECT_EQ(AssessRoblox("0.749.0.1", "", 1), RobloxState::kCurrent);
     EXPECT_EQ(AssessRoblox("0.749.0.1", "0.749.0.1", 1), RobloxState::kCurrent);
-    EXPECT_EQ(AssessRoblox("0.749.0.2", "0.749.0.1", 1), RobloxState::kCurrent);
+    EXPECT_EQ(AssessRoblox("0.749.0.2", "0.749.0.1", 1), RobloxState::kAvailable);
+    // Roblox took 0.753 back; its servers turn that build away at once.
+    EXPECT_EQ(AssessRoblox("0.753.0.1", "0.751.0.1", 1), RobloxState::kRequired);
+    EXPECT_EQ(AssessRoblox("0.753.0.1", "0.752.0.1", 5), RobloxState::kRequired);
+    EXPECT_EQ(AssessRoblox("1.0.0.1", "0.999.0.1", 5), RobloxState::kRequired);
     EXPECT_EQ(AssessRoblox("0.749.0.1", "0.749.0.2", 1), RobloxState::kAvailable);
     EXPECT_EQ(AssessRoblox("0.748.0.1", "0.749.0.1", 1), RobloxState::kAvailable);
     EXPECT_EQ(AssessRoblox("0.747.0.1", "0.749.0.1", 1), RobloxState::kRequired);

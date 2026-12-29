@@ -17,8 +17,8 @@ std::string JsonText(const nlohmann::json& object, const char* key) {
     return it != object.end() && it->is_string() ? it->get<std::string>() : std::string();
 }
 
-bool Newer(const ReleaseInfo& latest, const std::optional<PayloadSummary>& current) {
-    return !current || CompareVersionNames(latest.version_name, current->version_name) > 0;
+bool Replaces(const ReleaseInfo& latest, const std::optional<PayloadSummary>& current) {
+    return !current || CompareVersionNames(latest.version_name, current->version_name) != 0;
 }
 
 }  // namespace
@@ -99,7 +99,7 @@ Result<Plan> StudioProduct::MakePlan(RunContext& context) {
             Log("[native-updater] warning: cannot ask Roblox for the newest Studio: " + discovered.error().message);
         }
     }
-    if (plan.latest && Newer(*plan.latest, plan.current)) {
+    if (plan.latest && Replaces(*plan.latest, plan.current)) {
         plan.candidates.push_back(Candidate{*plan.latest, true});
         return plan;
     }
@@ -223,7 +223,7 @@ std::optional<PayloadSummary> StudioProduct::ActiveSummary(RunContext& context) 
 bool StudioProduct::IsStale(const std::optional<PayloadSummary>& active, const nlohmann::json& state) {
     if (!active || !state.contains("latest_seen") || !state["latest_seen"].is_object()) return false;
     const std::string seen = JsonText(state["latest_seen"], "version_name");
-    return !seen.empty() && CompareVersionNames(seen, active->version_name) > 0;
+    return !seen.empty() && CompareVersionNames(seen, active->version_name) != 0;
 }
 
 }  // namespace nightcap::update
