@@ -49,6 +49,8 @@ void settle_frames();
 void expose_window(int window);
 // Views moved, hid, or came and went: split windows' surfaces follow, drawn or not.
 void sync_layers();
+// Cuts split windows to their pictures where the window system can't show clear parts. True while more reads are due.
+bool cut_windows();
 // The layers and painted views whose surfaces show over their window's own, bottom first.
 std::vector<fnd::Id> layers_over_window();
 // Shows CPU-drawn XRGB pixels (the window's size in pixels) on backend `window`'s own surface, under its layers.

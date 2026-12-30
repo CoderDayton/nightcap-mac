@@ -10,6 +10,7 @@ This file lists Nightcap Mac's releases.
   held, and after 10 seconds of holding the camera.
 - **Text size:** changing it no longer resizes the launcher's window, or leaves its contents in one corner of a tiled
   window.
+- **Black edges around Studio's menus on X11:** menus show only their own rounded shape, with or without a compositor.
 
 ## 0.3.3 - 2026-12-29
 

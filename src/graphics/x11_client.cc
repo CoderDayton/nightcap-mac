@@ -32,11 +32,12 @@ const Xlib* LoadOnce() {
         Find(core, "XFreeGC", x.free_gc) && Find(core, "XSetForeground", x.set_foreground) &&
         Find(core, "XFillRectangle", x.fill) && Find(core, "XCopyArea", x.copy_area) &&
         Find(core, "XInitImage", x.init_image) && Find(core, "XPutImage", x.put_image) &&
-        Find(core, "XSetWindowBackgroundPixmap", x.set_background) && Find(core, "XClearArea", x.clear_area) &&
-        Find(core, "XQueryPointer", x.query_pointer) && Find(core, "XDefaultRootWindow", x.default_root) &&
-        Find(core, "XDefaultScreen", x.default_screen) && Find(core, "XInternAtom", x.atom) &&
-        Find(core, "XGetSelectionOwner", x.selection_owner) && Find(core, "XChangeProperty", x.set_property) &&
-        Find(core, "XDeleteProperty", x.delete_property) && Find(core, "XSetTransientForHint", x.set_transient_for) &&
+        Find(core, "XGetImage", x.get_image) && Find(core, "XSetWindowBackgroundPixmap", x.set_background) &&
+        Find(core, "XClearArea", x.clear_area) && Find(core, "XQueryPointer", x.query_pointer) &&
+        Find(core, "XDefaultRootWindow", x.default_root) && Find(core, "XDefaultScreen", x.default_screen) &&
+        Find(core, "XInternAtom", x.atom) && Find(core, "XGetSelectionOwner", x.selection_owner) &&
+        Find(core, "XChangeProperty", x.set_property) && Find(core, "XDeleteProperty", x.delete_property) &&
+        Find(core, "XSetTransientForHint", x.set_transient_for) &&
         Find(core, "XSetErrorHandler", x.set_error_handler) && Find(core, "XkbKeycodeToKeysym", x.key_symbol) &&
         Find(core, "XkbGetState", x.keyboard_state) && Find(core, "XMatchVisualInfo", x.match_visual) &&
         Find(core, "XCreateColormap", x.create_colormap) && Find(core, "XFreeColormap", x.free_colormap) &&
@@ -78,6 +79,11 @@ void Upload(const Xlib& xlib, void* display, Id pixmap, void* gc, int depth, con
     if (xlib.init_image(&image) == 0) return;
     xlib.put_image(display, pixmap, gc, &image, 0, 0, x, y, static_cast<unsigned>(width),
                    static_cast<unsigned>(height));
+}
+
+void FreeImage(Image* image) {
+    // XDestroyImage is a macro for the second of the image's own calls.
+    reinterpret_cast<int (*)(Image*)>(image->calls[1])(image);
 }
 
 void PassPointer(const Xlib& xlib, void* display, Id window) {

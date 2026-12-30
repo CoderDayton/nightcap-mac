@@ -23,6 +23,8 @@ class ViewSurfaces {
 public:
     struct Child {
         SurfacePixels presented;
+        // What Vulkan draws on it has no clear parts.
+        bool opaque = false;
     };
     // At a new size a child's last picture shows until its next present: scaled evenly to fill it, or at its own size,
     // cut off where it is larger. X11 always keeps the size.
@@ -30,6 +32,8 @@ public:
 
     // Null where the window system has none. What isn't painted is clear unless `opaque`.
     static std::unique_ptr<ViewSurfaces> Open(SDL_Window* window, bool opaque = true);
+    // True where the window system shows a window's clear parts as black, so it has to be cut to its picture.
+    static bool MustCut(SDL_Window* window);
     ViewSurfaces() = default;
     virtual ~ViewSurfaces() = default;
     ViewSurfaces(const ViewSurfaces&) = delete;
@@ -56,6 +60,8 @@ public:
     // The same on a child no Vulkan surface is made on.
     virtual PaintResult PaintChild(Child& child, const std::uint32_t* pixels, int width, int height, std::size_t stride,
                                    const Damage& damage, bool opaque) = 0;
+    // Cuts the window to what shows in it, where it must be. True while it has to be called again.
+    virtual bool Cut() { return false; }
 };
 
 }

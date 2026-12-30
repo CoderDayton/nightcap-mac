@@ -34,7 +34,7 @@ target_include_directories(nightcap_graphics PUBLIC "${PROJECT_SOURCE_DIR}/inclu
 target_link_libraries(nightcap_graphics PRIVATE Nightcap::Trace Nightcap::CompileOptions)
 
 if(TARGET SDL3::SDL3)
-  add_library(nightcap_x11 STATIC x11_client.cc x11_held_cursor.cc)
+  add_library(nightcap_x11 STATIC x11_clear_popup.cc x11_client.cc x11_held_cursor.cc)
   add_library(Nightcap::X11 ALIAS nightcap_x11)
   target_include_directories(nightcap_x11 PUBLIC "${PROJECT_SOURCE_DIR}/include")
   target_link_libraries(nightcap_x11 PUBLIC SDL3::SDL3 PRIVATE ${CMAKE_DL_LIBS} Nightcap::CompileOptions)
@@ -110,6 +110,7 @@ add_library(nightcap_vulkan STATIC
   window_drag.cc
   window_looks.cc
   x11_attached_window.cc
+  x11_cutout.cc
   x11_subwindows.cc
   x11_window_drag.cc)
 add_library(Nightcap::Vulkan ALIAS nightcap_vulkan)
