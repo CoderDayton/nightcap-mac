@@ -383,6 +383,27 @@ TEST_F(ServerInfoOverlayTest, EditModeShowsWhatIsOffAndSwitchingItOnSavesIt) {
     EXPECT_TRUE(Eventually([&] { return !overlay->worker_running(); }));
 }
 
+TEST_F(ServerInfoOverlayTest, TheCountryFlagIsASwitchOnTheLocationsCard) {
+    constexpr auto kItem = overlay::Item::kLocation;
+    config::OverlaySettings settings;
+    settings.location = true;
+    const auto overlay = Make(settings);
+    overlay->Start();
+    const overlay::Controls controls = overlay->Controls();
+    const auto saved = [&] {
+        return config::GetConfigValue(test_support::ReadFile(File()), "overlay.location_flag").value;
+    };
+    ASSERT_EQ(controls.choices(kItem).size(), 1U);
+    EXPECT_EQ(controls.choices(kItem)[0].label, "Country flag");
+    EXPECT_EQ(controls.choices(kItem)[0].chosen, 0U);
+    controls.choose(kItem, 0, 1);
+    EXPECT_EQ(controls.choices(kItem)[0].chosen, 1U);
+    ASSERT_TRUE(Eventually([&] { return saved() == "true"; }));
+    controls.choose(kItem, 0, 0);
+    ASSERT_TRUE(Eventually([&] { return saved() == "false"; }));
+    EXPECT_TRUE(stack_->on(kItem)) << "only the flag goes";
+}
+
 TEST_F(ServerInfoOverlayTest, PingAndFpsAreSwitchesOnOneCardAndTheLastOneOffTurnsItOff) {
     constexpr auto kItem = overlay::Item::kStats;
     config::OverlaySettings settings;

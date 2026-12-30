@@ -121,6 +121,7 @@ void OverlaySwitches::Turn(Item item, bool on) {
 
 std::vector<overlay::Choice> OverlaySwitches::Choices(Item item) const {
     const std::lock_guard guard(lock_);
+    if (item == Item::kLocation) return {{"Country flag", {}, wanted_.location_flag ? 1U : 0U}};
     if (item == Item::kStats) return {{"Ping", {}, wanted_.ping ? 1U : 0U}, {"FPS", {}, wanted_.fps ? 1U : 0U}};
     if (item != Item::kKeys) return {};
     return {
@@ -129,6 +130,10 @@ std::vector<overlay::Choice> OverlaySwitches::Choices(Item item) const {
 }
 
 void OverlaySwitches::Choose(Item item, std::size_t choice, std::size_t option) {
+    if (item == Item::kLocation && choice == 0) {
+        Add([on = option != 0](config::OverlaySettings& settings) { settings.location_flag = on; });
+        return;
+    }
     if (item == Item::kStats && choice < 2) {
         Add([choice, on = option != 0](config::OverlaySettings& settings) {
             (choice == 0 ? settings.ping : settings.fps) = on;
@@ -158,6 +163,7 @@ std::vector<config::Edit> EditsBetween(const config::OverlaySettings& before, co
         if (was != is) edits.push_back({key, std::string(options[static_cast<std::size_t>(is)].saved)});
     };
     flag("overlay.location", before.location, after.location);
+    flag("overlay.location_flag", before.location_flag, after.location_flag);
     flag("overlay.fps", before.fps, after.fps);
     flag("overlay.ping", before.ping, after.ping);
     flag("overlay.keys", before.keys, after.keys);
