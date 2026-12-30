@@ -811,16 +811,30 @@ Result<void> CommandBuffer::Commit() {
         waits.push_back(semaphore(texture.acquire_wait()));
     };
     for (const auto& texture : state_->touched) wait_for(*texture);
+    std::vector<VkCommandBuffer> overlays;
+    std::vector<const Layer::Drawable*> overlaid;
     for (const std::shared_ptr<Layer::Drawable>& drawable : presents) {
-        state_->Transition(commands, *drawable->texture, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
-        wait_for(*drawable->texture);
+        Texture& texture = *drawable->texture;
+        const std::span<const VkCommandBuffer> overlay =
+            runnable ? drawable->layer->PrepareOverlay(*drawable) : std::span<const VkCommandBuffer>{};
+        if (overlay.empty()) {
+            state_->Transition(commands, texture, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+        } else {
+            state_->Transition(commands, texture, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            // The overlay's commands move it on.
+            state_->layouts.Of(texture).leaves = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+            texture.set_recorded_layout(VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+            overlays.insert(overlays.end(), overlay.begin(), overlay.end());
+            overlaid.push_back(drawable.get());
+        }
+        wait_for(texture);
         signals.push_back(semaphore(drawable->frame.rendered));
     }
 
     if (runnable) gpu_timing::Write(commands, submission.recording.timing, gpu_timing::kBufferEnd);
     VkResult result = runnable ? vkEndCommandBuffer(commands) : VK_ERROR_SURFACE_LOST_KHR;
     if (result == VK_SUCCESS) {
-        std::array<VkCommandBufferSubmitInfo, 4> buffers{};
+        std::vector<VkCommandBufferSubmitInfo> buffers(4 + overlays.size());
         for (VkCommandBufferSubmitInfo& buffer : buffers) buffer.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
         std::vector<VkImageMemoryBarrier2> fixes;
         std::vector<TwinUpload> twins;
@@ -868,6 +882,7 @@ Result<void> CommandBuffer::Commit() {
                 }
             }
             buffers[count++].commandBuffer = commands;
+            for (const VkCommandBuffer overlay : overlays) buffers[count++].commandBuffer = overlay;
             submit.commandBufferInfoCount = count;
             submit.pCommandBufferInfos = buffers.data();
             result = vkQueueSubmit2(vulkan.queue(), 1, &submit, VK_NULL_HANDLE);
@@ -886,6 +901,12 @@ Result<void> CommandBuffer::Commit() {
                                                          std::memory_order_relaxed);
     }
     submission.submitted = result == VK_SUCCESS;
+    for (const Layer::Drawable* drawable : overlaid) {
+        drawable->layer->OverlaySubmitted(
+            *drawable, submission.submitted
+                           ? std::optional(graphics::GpuUse{queue.timeline, submission.value, {}, state_->queue})
+                           : std::nullopt);
+    }
     if (submission.submitted) {
         for (Texture* texture : acquiring) {
             // Before the present below, the only way the image, and so the semaphore, comes back.

@@ -459,6 +459,57 @@ TEST_F(MetalWindowTest, PresentsDrawablesAndFollowsAResize) {
     queue_.reset();
 }
 
+class MovingSquare final : public graphics::OverlaySource {
+public:
+    void NoteView(std::uint32_t, std::uint32_t, float) override {
+        // Still for a while, then moving every frame.
+        if (++views_ < 10 && frame_ != nullptr) return;
+        auto frame = std::make_shared<graphics::OverlayFrame>();
+        frame->layers[0] = {square_, views_, 4, 1.0F};
+        frame->count = 1;
+        frame_ = std::move(frame);
+    }
+    std::shared_ptr<const graphics::OverlayFrame> Frame() const override { return frame_; }
+    int views() const { return views_; }
+
+private:
+    int views_ = 0;
+    std::shared_ptr<const graphics::OverlayBitmap> square_ = [] {
+        auto bitmap = std::make_shared<graphics::OverlayBitmap>();
+        bitmap->id = 1;
+        bitmap->width = bitmap->height = 8;
+        bitmap->rgba.assign(8 * 8 * 4, 255);
+        return bitmap;
+    }();
+    std::shared_ptr<const graphics::OverlayFrame> frame_;
+};
+
+TEST_F(MetalWindowTest, TheOverlayGoesOutWithEachFrame) {
+    auto layer = Layer::Create(device_, window_);
+    ASSERT_TRUE(layer) << layer.error().message;
+    layer_ = std::move(*layer);
+    const auto source = std::make_shared<MovingSquare>();
+    graphics::SetOverlaySource(source);
+    PresentFrames(20);
+    // Not the window's size: X11 scales these, and draws the overlay after that.
+    for (int i = 0; i < 20; ++i) {
+        layer_->SetDrawableSize(320, 180);
+        auto drawable = layer_->NextDrawable();
+        ASSERT_TRUE(drawable) << drawable.error().message;
+        if (*drawable == nullptr) continue;
+        auto buffer = NewBuffer();
+        ASSERT_TRUE(buffer);
+        ASSERT_TRUE(buffer->BeginRenderPass(ClearPass((*drawable)->texture, {0.1, 0.2, 0.6, 1.0})));
+        buffer->PresentDrawable(*drawable);
+        ASSERT_TRUE(buffer->Commit());
+    }
+    PresentFrames(20);
+    queue_.reset();
+    layer_->Close();
+    graphics::SetOverlaySource(nullptr);
+    EXPECT_GE(source->views(), 40);
+}
+
 // The client draws a frame in one command buffer and presents it from the
 // next: the first to run must wait until the image is acquired.
 TEST_F(MetalWindowTest, TheFirstCommandsToDrawWaitForTheImage) {

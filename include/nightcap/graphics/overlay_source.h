@@ -76,6 +76,7 @@ struct LayerTexture {
 struct LayerExtent {
     std::uint32_t width = 0;
     std::uint32_t height = 0;
+    friend bool operator==(const LayerExtent&, const LayerExtent&) = default;
 };
 
 struct LayerClip {
@@ -83,6 +84,7 @@ struct LayerClip {
     std::int32_t top = 0;
     std::uint32_t width = 0;
     std::uint32_t height = 0;
+    friend bool operator==(const LayerClip&, const LayerClip&) = default;
 };
 
 // One draw: the bitmap's pixel at the view's (x, y) - `origin`, no further than `last`.

@@ -279,9 +279,9 @@ void Layer::Close() {
     DrainEncodeThread();
     DrainPresents();
     const std::lock_guard guard(lock_);
+    overlay_.reset();
     {
         const std::lock_guard queue(device_->queue_lock());
-        overlay_.reset();
         scaler_.reset();
     }
     swapchain_.reset();
@@ -435,10 +435,15 @@ Result<void> Layer::Present(const Drawable& drawable) {
         ~Returned() { layer->Return(drawable); }
     } returned{this, drawable};
     if (!drawable.texture->IsLive()) return fail("the drawable's image is gone");
-    const std::lock_guard queue(device_->queue_lock());
     graphics::VulkanSwapchain::Frame frame = drawable.frame;
+    const std::span<const VkCommandBuffer> overlay =
+        drawable.scaled ? OverlayFor(frame) : std::span<const VkCommandBuffer>{};
+    const std::lock_guard queue(device_->queue_lock());
     if (drawable.scaled) {
-        Result<VkSemaphore> scaled = scaler_ != nullptr ? scaler_->Scale(frame) : fail("the scaler was dropped");
+        Result<VkSemaphore> scaled =
+            scaler_ != nullptr ? scaler_->Scale(frame, overlay) : fail("the scaler was dropped");
+        if (!overlay.empty())
+            overlay_->Submitted(frame.index, scaled ? std::optional(scaler_->LastUse(frame.index)) : std::nullopt);
         if (scaled) {
             frame.rendered = *scaled;
         } else {
@@ -451,33 +456,41 @@ Result<void> Layer::Present(const Drawable& drawable) {
         // Back at the window's size: free the scaler's images. Waits for the queue once.
         scaler_.reset();
     }
-    if (!overlay_failed_) {
-        if (const std::shared_ptr<const graphics::OverlayFrame> shown =
-                graphics::OverlayCompositor::Showing(window_, frame.extent)) {
-            DrawOverlay(frame, *shown);
-        }
-    }
     return swapchain_->Present(frame);
 }
 
-void Layer::DrawOverlay(graphics::VulkanSwapchain::Frame& frame, const graphics::OverlayFrame& overlay) {
+std::span<const VkCommandBuffer> Layer::PrepareOverlay(const Drawable& drawable) {
+    const std::lock_guard guard(lock_);
+    // A scaled one gets its overlay after the scaling, in Present.
+    if (drawable.scaled || !drawable.texture->IsLive()) return {};
+    return OverlayFor(drawable.frame);
+}
+
+void Layer::OverlaySubmitted(const Drawable& drawable, std::optional<graphics::GpuUse> use) {
+    const std::lock_guard guard(lock_);
+    if (overlay_ != nullptr) overlay_->Submitted(drawable.frame.index, std::move(use));
+}
+
+std::span<const VkCommandBuffer> Layer::OverlayFor(const graphics::VulkanSwapchain::Frame& frame) {
+    if (overlay_failed_) return {};
+    std::shared_ptr<const graphics::OverlayFrame> shown = graphics::OverlayCompositor::Showing(window_, frame.extent);
+    if (shown == nullptr) return {};
     if (overlay_ == nullptr) {
         Result<std::unique_ptr<graphics::OverlayCompositor>> made =
             graphics::OverlayCompositor::Create(device_->vulkan());
         if (!made) {
             std::fprintf(stderr, "[nightcap] overlay off: %s\n", made.error().message.c_str());
             overlay_failed_ = true;
-            return;
+            return {};
         }
         overlay_ = std::move(*made);
     }
-    if (Result<VkSemaphore> drawn = overlay_->Draw(frame, overlay)) {
-        frame.rendered = *drawn;
-    } else {
-        std::fprintf(stderr, "[nightcap] overlay off: %s\n", drawn.error().message.c_str());
-        overlay_.reset();
-        overlay_failed_ = true;
-    }
+    Result<std::span<const VkCommandBuffer>> commands = overlay_->Prepare(frame, std::move(shown));
+    if (commands) return *commands;
+    // Kept until Close: another drawable's commands from it may be waiting to be submitted.
+    std::fprintf(stderr, "[nightcap] overlay off: %s\n", commands.error().message.c_str());
+    overlay_failed_ = true;
+    return {};
 }
 
 void RestartFrameReport() {
