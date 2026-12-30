@@ -25,6 +25,8 @@ constexpr std::uint32_t kScaleRefreshFrames = 120;
 struct LayerPush {
     std::int32_t x = 0;
     std::int32_t y = 0;
+    std::int32_t last_x = 0;
+    std::int32_t last_y = 0;
     float opacity = 1.0F;
 };
 
@@ -512,7 +514,9 @@ Result<VkSemaphore> OverlayCompositor::Record(const VulkanSwapchain::Frame& fram
         vkCmdSetScissor(commands, 0, 1, &scissor);
         vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, 1,
                                 &slot->textures[layer.index].set, 0, nullptr);
-        const LayerPush push{placed.x, placed.y, std::clamp(placed.opacity, 0.0F, 1.0F)};
+        const LayerPush push{
+            placed.x, placed.y, static_cast<std::int32_t>(placed.bitmap->width) - 1,
+            static_cast<std::int32_t>(placed.bitmap->height) - 1, std::clamp(placed.opacity, 0.0F, 1.0F)};
         vkCmdPushConstants(commands, layout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof push, &push);
         vkCmdDraw(commands, 3, 1, 0, 0);
     }

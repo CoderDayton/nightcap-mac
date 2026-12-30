@@ -41,7 +41,7 @@ find_package(SDL3 CONFIG QUIET)
 find_package(SDL3_ttf CONFIG QUIET)
 find_package(Fontconfig QUIET)
 if(TARGET Nightcap::Graphics AND TARGET SDL3::SDL3 AND TARGET SDL3_ttf::SDL3_ttf AND TARGET Fontconfig::Fontconfig)
-  target_sources(nightcap_session PRIVATE hud_raster.cc server_info_overlay.cc)
+  target_sources(nightcap_session PRIVATE edit_bar.cc hud_raster.cc server_info_overlay.cc)
   target_compile_definitions(nightcap_session PUBLIC NIGHTCAP_HAS_SERVER_INFO_OVERLAY)
   target_link_libraries(nightcap_session
     PUBLIC Nightcap::Overlay

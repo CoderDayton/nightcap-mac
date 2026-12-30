@@ -53,10 +53,12 @@ LayerExtent GrownExtent(std::uint32_t width, std::uint32_t height) { return {Rou
 
 std::optional<LayerClip> ClipLayer(const OverlayLayer& layer, std::uint32_t view_width, std::uint32_t view_height) {
     if (!UsableBitmap(layer.bitmap.get()) || !(layer.opacity > 0.0F)) return std::nullopt;
+    const std::uint32_t width = layer.width != 0 ? layer.width : layer.bitmap->width;
+    const std::uint32_t height = layer.height != 0 ? layer.height : layer.bitmap->height;
     const std::int64_t left = std::max<std::int64_t>(layer.x, 0);
     const std::int64_t top = std::max<std::int64_t>(layer.y, 0);
-    const std::int64_t right = std::min<std::int64_t>(std::int64_t{layer.x} + layer.bitmap->width, view_width);
-    const std::int64_t bottom = std::min<std::int64_t>(std::int64_t{layer.y} + layer.bitmap->height, view_height);
+    const std::int64_t right = std::min<std::int64_t>(std::int64_t{layer.x} + width, view_width);
+    const std::int64_t bottom = std::min<std::int64_t>(std::int64_t{layer.y} + height, view_height);
     if (right <= left || bottom <= top) return std::nullopt;
     return LayerClip{
         static_cast<std::int32_t>(left), static_cast<std::int32_t>(top), static_cast<std::uint32_t>(right - left),

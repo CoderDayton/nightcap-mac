@@ -85,14 +85,14 @@ bool SessionStats::InGame(std::int64_t now) const {
     return in_game_ && (last_packet_ == 0 || now - last_packet_ < kSilentUs);
 }
 
-StatsView SessionStats::View(const config::OverlaySettings& settings) {
+StatsView SessionStats::View(const config::OverlaySettings& settings, bool editing) {
     const std::int64_t now = clock_();
     StatsView view;
     view.in_game = InGame(now);
     if (armed_ && now - joined_at_ > kLatePlaceUs) armed_ = false;
-    view.popup = settings.location && view.in_game && now < popup_until_;
-    if (view.popup) view.place = place_;
-    view.hud = (settings.fps || settings.ping) && view.in_game;
+    view.popup = settings.location && (editing || (view.in_game && now < popup_until_));
+    if (view.popup) view.place = place_.empty() && editing ? "Server location" : place_;
+    view.hud = (settings.fps || settings.ping) && (editing || view.in_game);
     if (ping_shown_at_ == 0 || now - ping_shown_at_ >= std::int64_t{settings.update_interval_ms} * 1000 ||
         !ping_ != (shown_ping_ < 0)) {
         shown_ping_ = ping_.value_or(-1);

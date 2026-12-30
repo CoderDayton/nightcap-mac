@@ -270,6 +270,10 @@ TEST(ConfigLoadTest, TheOverlayIsOffByDefaultAtTheBottomLeft) {
     EXPECT_EQ(defaults.position, OverlayPosition::kBottomLeft);
     EXPECT_EQ(defaults.location_offset, 12);
     EXPECT_FALSE(defaults.location_flag);
+    EXPECT_EQ(defaults.edit_key, 65);
+    EXPECT_EQ(Text("overlay:\n  edit_key: page_up\n").settings.overlay.edit_key, 75);
+    EXPECT_EQ(Text("overlay:\n  edit_key: off\n").settings.overlay.edit_key, 0);
+    EXPECT_FALSE(Clean(Text("overlay:\n  edit_key: f9\n")));
 
     const LoadResult set = Text(
         "overlay:\n  location: true\n  fps: true\n  position: top_right\n  location_offset: 40\n"

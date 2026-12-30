@@ -15,6 +15,7 @@
 #include <variant>
 #include <vector>
 
+#include "nightcap/overlay/editor.h"
 #include "window/state_store.h"
 
 namespace nightcap::window {
@@ -532,6 +533,87 @@ TEST_F(WindowHostTest, LiveTextInputDoesNotStopARightDragPan) {
     EXPECT_FALSE(SDL_GetWindowRelativeMouseMode(window));
     EXPECT_TRUE(host::ImeLive());
     host::HookMouseLock(std::nullopt);
+}
+
+TEST_F(WindowHostTest, TheOverlayEditorKeepsInputFromTheGame) {
+    ASSERT_TRUE(host::Start(1000, 600, "Roblox"));
+    const std::uint32_t game = host::OpenWindow(Plain(1000, 600));
+    ASSERT_NE(game, 0U);
+    const auto stack = overlay::Stack::Create();
+    const auto editor =
+        std::make_shared<overlay::Editor>(stack, [](const overlay::EditBarLook&) { return overlay::EditBar{}; });
+    editor->SetKey(SDL_SCANCODE_F8);
+    overlay::SetEditor(editor);
+
+    const auto key = [&](SDL_Scancode code, bool down) {
+        SDL_Event event{};
+        event.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+        event.key.windowID = game;
+        event.key.scancode = code;
+        event.key.down = down;
+        SDL_PushEvent(&event);
+    };
+    const auto button = [&](bool down, float x, float y) {
+        SDL_Event event{};
+        event.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+        event.button.windowID = game;
+        event.button.button = SDL_BUTTON_LEFT;
+        event.button.down = down;
+        event.button.x = x;
+        event.button.y = y;
+        SDL_PushEvent(&event);
+    };
+    const auto move = [&](float x, float y) {
+        SDL_Event event{};
+        event.type = SDL_EVENT_MOUSE_MOTION;
+        event.motion.windowID = game;
+        event.motion.state = SDL_BUTTON_LMASK;
+        event.motion.x = x;
+        event.motion.y = y;
+        SDL_PushEvent(&event);
+    };
+    const auto reached_the_game = [this] {
+        int seen = 0;
+        for (const platform::PlatformEvent& event : Pump()) {
+            seen += std::holds_alternative<platform::KeyEvent>(event.payload) ||
+                    std::holds_alternative<platform::MouseButtonEvent>(event.payload) ||
+                    std::holds_alternative<platform::MouseMotionEvent>(event.payload);
+        }
+        return seen;
+    };
+
+    button(true, 10, 10);
+    EXPECT_EQ(reached_the_game(), 1);
+    key(SDL_SCANCODE_F8, true);
+    EXPECT_EQ(reached_the_game(), 1) << "the held button is let go";
+    ASSERT_TRUE(editor->open());
+    // The view is twice the window's size, as with high DPI.
+    stack->NoteView(2000, 1200, 2.0F);
+    auto bitmap = std::make_shared<graphics::OverlayBitmap>();
+    bitmap->id = 1;
+    bitmap->width = bitmap->height = 100;
+    bitmap->rgba.assign(100 * 100 * 4, 255);
+    const overlay::ItemLayer stats{overlay::Item::kStats, {bitmap, 100, 100, 1.0F}};
+    stack->Show({&stats, 1});
+
+    key(SDL_SCANCODE_F8, false);
+    button(false, 10, 10);
+    key(SDL_SCANCODE_W, true);
+    key(SDL_SCANCODE_W, false);
+    button(true, 60, 60);
+    move(310, 210);
+    EXPECT_EQ(reached_the_game(), 0);
+    EXPECT_EQ(stack->Where(overlay::Item::kStats), (overlay::Rect{600, 400, 100, 100}));
+
+    // Closed with the button still down.
+    key(SDL_SCANCODE_ESCAPE, true);
+    key(SDL_SCANCODE_ESCAPE, false);
+    button(false, 310, 210);
+    EXPECT_EQ(reached_the_game(), 0);
+    EXPECT_FALSE(editor->open());
+    key(SDL_SCANCODE_W, true);
+    EXPECT_EQ(reached_the_game(), 1);
+    overlay::SetEditor(nullptr);
 }
 
 TEST_F(WindowHostTest, WakeEndsAWaitEarlyAndReachesNoObserver) {

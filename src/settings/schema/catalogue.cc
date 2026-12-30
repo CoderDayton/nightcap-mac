@@ -72,6 +72,10 @@ constexpr Choice kPositions[] = {
     {"bottom_right", "Bottom right"}};
 constexpr Choice kUpdateIntervals[] = {
     {"250", "0.25 s"}, {"500", "0.5 s"}, {"1000", "1 s"}, {"2000", "2 s"}, {"4000", "4 s"}};
+constexpr Choice kEditKeys[] = {{"off", "Off"},   {"f1", "F1"},   {"f2", "F2"},           {"f3", "F3"},
+                                {"f4", "F4"},     {"f5", "F5"},   {"f6", "F6"},           {"f7", "F7"},
+                                {"f8", "F8"},     {"f10", "F10"}, {"pause", "Pause"},     {"insert", "Insert"},
+                                {"home", "Home"}, {"end", "End"}, {"page_up", "Page Up"}, {"page_down", "Page Down"}};
 constexpr Choice kGameMode[] = {{"auto", "Automatic"}, {"off", "Off"}};
 constexpr Choice kEncodeThread[] = {{"auto", "Automatic"}, {"on", "On"}, {"off", "Off"}};
 constexpr Choice kRenderers[] = {{"auto", "Automatic"}, {"metal", "Metal (Vulkan)"}, {"opengl", "OpenGL"}};
@@ -309,6 +313,11 @@ std::vector<Setting> Rows() {
          .choices = kUpdateIntervals,
          .active_when_any = kNeedsAStat,
          .inactive_reason = "Needs frame rate or ping shown"},
+        {.key = "overlay.edit_key",
+         .control = Control::kChoice,
+         .label = "Edit key",
+         .help = "Press it in game to drag the overlays around. They stay where you put them.",
+         .choices = kEditKeys},
         Number("window.width", "Width", "Starting width, in desktop units."),
         Number("window.height", "Height", "Starting height, in desktop units."),
         Text("window.title", "Title"),

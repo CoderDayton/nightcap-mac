@@ -69,6 +69,11 @@ inline constexpr Named<OverlayPosition> kOverlayPositions[] = {
 // The overlay wakes every 250 ms, so only whole steps of it are offered.
 inline constexpr Named<int> kOverlayIntervals[] = {
     {250, "250"}, {500, "500"}, {1000, "1000"}, {2000, "2000"}, {4000, "4000"}};
+// SDL scancodes. F9 and F12 are Roblox's, F11 is fullscreen.
+inline constexpr Named<int> kOverlayEditKeys[] = {{0, "off"},   {58, "f1"},      {59, "f2"},    {60, "f3"},
+                                                  {61, "f4"},   {62, "f5"},      {63, "f6"},    {64, "f7"},
+                                                  {65, "f8"},   {67, "f10"},     {72, "pause"}, {73, "insert"},
+                                                  {74, "home"}, {75, "page_up"}, {77, "end"},   {78, "page_down"}};
 
 inline constexpr Named<LauncherBackground> kLauncherBackgrounds[] = {
     {LauncherBackground::kNone, "none"},
@@ -189,6 +194,7 @@ void Visit(S& s, F&& key) {
     key("overlay.position", "NIGHTCAP_OVERLAY_POSITION", s.overlay.position, Names<OverlayPosition>{kOverlayPositions});
     key("overlay.update_interval_ms", "NIGHTCAP_OVERLAY_UPDATE_INTERVAL_MS", s.overlay.update_interval_ms,
         Names<int>{kOverlayIntervals});
+    key("overlay.edit_key", "NIGHTCAP_OVERLAY_EDIT_KEY", s.overlay.edit_key, Names<int>{kOverlayEditKeys});
     key("window.width", "NIGHTCAP_WIN_WIDTH", s.window.width, kPositive);
     key("window.height", "NIGHTCAP_WIN_HEIGHT", s.window.height, kPositive);
     key("window.title", "NIGHTCAP_WIN_TITLE", s.window.title, NonEmpty{});
@@ -400,6 +406,9 @@ inline constexpr KeyDoc kKeyDocs[] = {
      "(default: bottom_left)."},
     {"overlay.update_interval_ms", "500", false,
      "How often the frame rate and ping change, in milliseconds: 250, 500, 1000,\n2000 or 4000 (default: 500)."},
+    {"overlay.edit_key", "f8", false,
+     "Key that lets you drag the overlays around: off, f1 to f8, f10, pause, insert,\nhome, end, page_up or page_down "
+     "(default: f8)."},
     {"window.width", "1280", false, "Window width in pixels (default: 1280)."},
     {"window.height", "720", false, "Window height in pixels (default: 720)."},
     {"window.title", "Roblox", false, "Window title (default: Roblox)."},

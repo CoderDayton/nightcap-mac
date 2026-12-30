@@ -74,6 +74,10 @@ TEST(OverlayPlan, ClipsALayerToTheView) {
     EXPECT_EQ(partly->left, 0);
     EXPECT_EQ(partly->width, 60U);
     EXPECT_EQ(partly->height, 20U);
+    const auto stretched = ClipLayer({bitmap, 100, 0, 1.0F, 5000, 2}, 1920, 1080);
+    ASSERT_TRUE(stretched);
+    EXPECT_EQ(stretched->width, 1820U);
+    EXPECT_EQ(stretched->height, 2U);
     EXPECT_FALSE(ClipLayer({bitmap, 1920, 0, 1.0F}, 1920, 1080));
     EXPECT_FALSE(ClipLayer({bitmap, 0, 0, 0.0F}, 1920, 1080));
     EXPECT_FALSE(ClipLayer({nullptr, 0, 0, 1.0F}, 1920, 1080));

@@ -39,12 +39,12 @@ TEST_F(StackTest, ItemsKeepTheirLayerWhenOthersComeAndGo) {
     const ItemLayer stats{Item::kStats, Layer(1, 10)};
     stack_->Show({&stats, 1});
     ASSERT_NE(stack_->Frame(), nullptr);
-    EXPECT_EQ(stack_->Frame()->layers[0].bitmap, nullptr);
-    EXPECT_EQ(stack_->Frame()->layers[1].x, 10);
+    EXPECT_EQ(stack_->Frame()->layers[LayerOf(Item::kLocation)].bitmap, nullptr);
+    EXPECT_EQ(stack_->Frame()->layers[LayerOf(Item::kStats)].x, 10);
     const ItemLayer location{Item::kLocation, Layer(2, 20)};
     stack_->Show({&location, 1});
-    EXPECT_EQ(stack_->Frame()->layers[0].x, 20);
-    EXPECT_EQ(stack_->Frame()->layers[1].x, 10);
+    EXPECT_EQ(stack_->Frame()->layers[LayerOf(Item::kLocation)].x, 20);
+    EXPECT_EQ(stack_->Frame()->layers[LayerOf(Item::kStats)].x, 10);
     const ItemLayer none[] = {{Item::kLocation, {}}, {Item::kStats, {}}};
     stack_->Show(none);
     EXPECT_EQ(stack_->Frame(), nullptr);

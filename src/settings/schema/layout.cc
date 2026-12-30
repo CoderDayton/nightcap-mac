@@ -103,6 +103,9 @@ constexpr Row kStatsRows[] = {
     {.keys = At(kStatsKeys, 3), .section = "Nightcap"},
     {.keys = At(kStatsKeys, 4), .hint = "Overlay on Vulkan; MangoHud must be installed", .section = "MangoHud"}};
 
+constexpr std::string_view kMoveKeys[] = {"overlay.edit_key"};
+constexpr Row kMoveRows[] = {{.keys = kMoveKeys, .hint = "Choosing another position in Settings puts one back"}};
+
 constexpr std::string_view kFilesKeys[] = {
     "assets.overlay", "asset_folder", "assets.texture_overrides", "textures_folder"};
 constexpr Row kFilesRows[] = {
@@ -317,6 +320,7 @@ constexpr Group kGame[] = {
     {"stats", "Stats overlay", "Frame rate and ping while you play", kStatsRows, {}, kPlain, "Overlays"},
     {"location", "Server location", "A popup at the top centre after joining", kLocationRows, "overlay.location",
      kPlain, "Overlays"},
+    {"move", "Move overlays", "Drag them where you want them while you play", kMoveRows, {}, kPlain, "Overlays"},
     {"launch",
      "Launch options",
      "What the game starts through and with. Applies the next time it starts",

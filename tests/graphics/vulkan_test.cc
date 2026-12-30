@@ -661,7 +661,8 @@ public:
             red_, static_cast<std::int32_t>(pixel_width / 2) - 4, static_cast<std::int32_t>(pixel_height / 2) - 4,
             1.0F};
         frame->layers[1] = {green_, 4, 4, 0.5F};
-        frame->count = 2;
+        frame->layers[2] = {green_, 4, 40, 1.0F, 60, 20};
+        frame->count = 3;
         frame_ = std::move(frame);
     }
     std::shared_ptr<const OverlayFrame> Frame() const override { return frame_; }
@@ -706,6 +707,8 @@ TEST_F(VulkanWindowTest, CompositorDrawsTheOverlayOverTheFrame) {
         EXPECT_NEAR(faded[0], 128, 2);
         EXPECT_NEAR(faded[1], 128, 2);
         EXPECT_EQ(faded[2], 0);
+        const auto stretched = renderer.ReadAfter(image, image.rendered, 60, 58);
+        EXPECT_EQ(stretched, (std::array<std::uint8_t, 4>{0, 255, 0, 255}));
         const auto outside = renderer.ReadAfter(image, image.rendered, 20, 20);
         EXPECT_EQ(outside, (std::array<std::uint8_t, 4>{255, 0, 0, 255}));
         ASSERT_TRUE(chain.Present(image));

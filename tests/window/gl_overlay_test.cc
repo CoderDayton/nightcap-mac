@@ -99,7 +99,10 @@ TEST(GlOverlay, DrawsLayersAndRestoresTheGamesState) {
     graphics::OverlayFrame frame;
     frame.layers[0] = Solid(1, 4, {255, 0, 0, 255}, 10, 20, 1.0F);
     frame.layers[1] = Solid(2, 2, {255, 255, 255, 255}, 30, 5, 0.5F);
-    frame.count = 2;
+    frame.layers[2] = Solid(3, 1, {0, 255, 0, 255}, 40, 30, 1.0F);
+    frame.layers[2].width = 20;
+    frame.layers[2].height = 10;
+    frame.count = 3;
     const auto source = std::make_shared<FixedSource>(frame);
     graphics::SetOverlaySource(source);
     DrawGlOverlay(window);
@@ -114,6 +117,8 @@ TEST(GlOverlay, DrawsLayersAndRestoresTheGamesState) {
     EXPECT_EQ(pixel(13, 23), (Rgba{255, 0, 0, 255}));
     EXPECT_EQ(pixel(14, 20), (Rgba{0, 0, 255, 255}));
     EXPECT_EQ(pixel(10, 19), (Rgba{0, 0, 255, 255}));
+    EXPECT_EQ(pixel(59, 39), (Rgba{0, 255, 0, 255}));
+    EXPECT_EQ(pixel(60, 39), (Rgba{0, 0, 255, 255}));
     const Rgba half = pixel(31, 6);
     EXPECT_NEAR(half[0], 128, 2);
     EXPECT_NEAR(half[1], 128, 2);

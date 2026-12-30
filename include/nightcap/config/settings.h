@@ -196,6 +196,8 @@ struct OverlaySettings {
     OverlayPosition position = OverlayPosition::kBottomLeft;
     // How often the frame rate and ping readouts change, in milliseconds.
     int update_interval_ms = 500;
+    // The SDL scancode that opens edit mode, F8. 0 is none.
+    int edit_key = 65;
 };
 
 struct WindowSettings {

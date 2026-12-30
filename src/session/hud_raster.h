@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "nightcap/overlay/editor.h"
 #include "nightcap/session/hud_layout.h"
 #include "nightcap/session/ping.h"
 
@@ -32,6 +33,12 @@ struct HudReading {
     friend bool operator==(const HudReading&, const HudReading&) = default;
 };
 
+struct EditBarImage {
+    Image image;
+    overlay::Rect reset;
+    overlay::Rect done;
+};
+
 std::optional<std::filesystem::path> MatchFont(const std::string& pattern);
 
 // "Ashburn, US" as "Ashburn" and the emoji of the US flag. A place that ends in no country code has no flag.
@@ -52,6 +59,7 @@ public:
     // With `flag`, the country's flag stands in for its code where Roblox's emoji font has one.
     std::optional<Image> Popup(const std::string& place, float scale, float text_room, bool flag = false);
     std::optional<Image> Hud(const HudReading& reading, float scale);
+    std::optional<EditBarImage> EditBar(const overlay::EditBarLook& look);
 
 private:
     struct Mask {

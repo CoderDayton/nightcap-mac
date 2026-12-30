@@ -54,6 +54,19 @@ inline constexpr float kBarStep = 5.25F;
 inline constexpr std::array<float, 3> kBarHeights = {4.5F, 8.0F, 12.0F};
 inline constexpr float kBarDrop = 6.0F;
 
+inline constexpr Color kEditPanel{0x12, 0x12, 0x15, 0.94F};
+inline constexpr Color kEditButton{0xff, 0xff, 0xff, 0.12F};
+inline constexpr Color kEditButtonHot{0xff, 0xff, 0xff, 0.24F};
+inline constexpr Color kEditDone{0xff, 0xff, 0xff, 0.86F};
+inline constexpr Color kEditDoneInk{0x12, 0x12, 0x15, 1.0F};
+inline constexpr float kEditBarPadding = 12.0F;
+inline constexpr float kEditBarRadius = 14.0F;
+inline constexpr float kEditTextGap = 24.0F;
+inline constexpr float kEditButtonHeight = 32.0F;
+inline constexpr float kEditButtonPadding = 14.0F;
+inline constexpr float kEditButtonRadius = 8.0F;
+inline constexpr float kEditButtonGap = 8.0F;
+
 inline constexpr std::int64_t kFadeUs = 200'000;
 
 struct Size {

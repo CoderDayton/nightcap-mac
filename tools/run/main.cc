@@ -127,6 +127,7 @@
 #include "nightcap/session/discord_presence.h"
 #endif
 #ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
+#include "nightcap/session/edit_bar.h"
 #include "nightcap/session/server_info_overlay.h"
 #endif
 #ifdef NIGHTCAP_HAS_ONLINE_LOOKUPS
@@ -816,6 +817,7 @@ GameWatch::~GameWatch() {
 #ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
     // Its lookup thread calls OnRegion, so it goes before the members that uses.
     overlay.reset();
+    nightcap::overlay::SetEditor(nullptr);
 #endif
     StopClock();
 }
@@ -1007,7 +1009,7 @@ void watch_game(const nightcap::config::Settings& settings, const nightcap::runt
 #ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
     if (!headless) {
         nightcap::session::OverlayOptions options;
-        options.stack = nightcap::overlay::Stack::Create();
+        options.stack = nightcap::overlay::Stack::Create(paths.state_root() / "overlay.json");
         options.settings = settings.overlay;
         options.config_file = paths.config_file();
         options.font_folder = bundle / "Contents/Resources/content/fonts";
@@ -1026,6 +1028,12 @@ void watch_game(const nightcap::config::Settings& settings, const nightcap::runt
         options.install_datagram_hook = [](nightcap::session::DatagramHook hook) {
             nightcap::darwin::set_datagram_observer(hook);
         };
+        auto editor = std::make_shared<nightcap::overlay::Editor>(
+            options.stack, nightcap::session::MakeEditBarPainter(options.font_folder));
+        options.on_settings = [editor](const nightcap::config::OverlaySettings& now) {
+            editor->SetKey(static_cast<std::uint32_t>(now.edit_key));
+        };
+        nightcap::overlay::SetEditor(std::move(editor));
         options.on_place = [&watch](const std::string& place) { watch.OnRegion(place); };
         watch.overlay = std::make_unique<nightcap::session::ServerInfoOverlay>(std::move(options));
         watch.overlay->Start();

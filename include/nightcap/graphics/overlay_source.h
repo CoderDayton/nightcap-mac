@@ -13,7 +13,7 @@
 
 namespace nightcap::graphics {
 
-inline constexpr std::size_t kMaxOverlayLayers = 4;
+inline constexpr std::size_t kMaxOverlayLayers = 16;
 
 struct OverlayBitmap {
     std::uint64_t id = 0;
@@ -27,6 +27,9 @@ struct OverlayLayer {
     std::int32_t x = 0;
     std::int32_t y = 0;
     float opacity = 1.0F;
+    // Drawn larger than the bitmap, its last column and row fill the rest. 0 is the bitmap's own size.
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
 };
 
 struct OverlayFrame {

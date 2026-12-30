@@ -46,7 +46,8 @@ public:
     void OnPing(std::optional<int> ms);
     void OnPacket();
 
-    StatsView View(const config::OverlaySettings& settings);
+    // While `editing`, whatever is switched on shows, in a game or not.
+    StatsView View(const config::OverlaySettings& settings, bool editing = false);
 
     std::uint64_t generation() const { return generation_; }
     const std::optional<Endpoint>& server() const { return server_; }

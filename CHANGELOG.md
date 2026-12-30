@@ -4,6 +4,11 @@ This file lists Nightcap Mac's releases.
 
 ## 0.3.4 - unreleased
 
+### Added
+
+- **Move overlays:** press F8 in game to drag the frame rate, ping and server location anywhere on the screen. They stay
+  where you put them, and Reset puts them back. The key is in Settings > Move overlays.
+
 ### Fixed
 
 - **Cursor disappearing in gamescope 3.17.3 and newer:** it stays visible when you go into first person with right click

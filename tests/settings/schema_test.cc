@@ -365,6 +365,7 @@ TEST(SchemaTest, TheseSettingsApplyWithoutARestart) {
                         "overlay.ping",
                         "overlay.position",
                         "overlay.update_interval_ms",
+                        "overlay.edit_key",
                         "launcher.open_game_directly",
                         "launcher.after_play",
                         "launcher.server_history",

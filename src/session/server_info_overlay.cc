@@ -223,7 +223,7 @@ void ServerInfoOverlay::State::Run() {
             stats.OnPing(stun.EstimateMs(now));
         }
         stats.OnFrames(stack.presented(), current.update_interval_ms);
-        const StatsView view = stats.View(current);
+        const StatsView view = stats.View(current, stack.editing());
         if (view.log_line) std::fprintf(stderr, "%s\n", view.log_line->c_str());
         const std::uint32_t width = stack.width();
         const std::uint32_t height = stack.height();
@@ -257,9 +257,15 @@ void ServerInfoOverlay::State::Run() {
         const bool hud_on = hud_opacity > 0.0 && hud_bitmap != nullptr;
         std::array<overlay::ItemLayer, 2> layers{{{overlay::Item::kLocation, {}}, {overlay::Item::kStats, {}}}};
         if (popup_on || hud_on) {
-            const hud::Placement placed = hud::LayOut(
-                current.position, width, height, popup_on ? popup_size : hud::Size{}, hud_on ? hud_size : hud::Size{},
-                scale, hud::Smoothstep(popup_opacity), current.location_offset);
+            const auto lay_out = [&](bool popup, bool stats_too) {
+                return hud::LayOut(current.position, width, height, popup ? popup_size : hud::Size{},
+                                   stats_too ? hud_size : hud::Size{}, scale, hud::Smoothstep(popup_opacity),
+                                   current.location_offset);
+            };
+            // They make room for each other only while both sit where Settings puts them.
+            const bool apart = stack.moved(overlay::Item::kLocation) || stack.moved(overlay::Item::kStats);
+            const hud::Placement placed = apart ? hud::Placement{lay_out(true, false).popup, lay_out(false, true).hud}
+                                                : lay_out(popup_on, hud_on);
             if (popup_on) {
                 layers[0].layer = {
                     popup_bitmap, placed.popup.x, placed.popup.y, static_cast<float>(hud::Smoothstep(popup_opacity))};
@@ -309,6 +315,9 @@ void ServerInfoOverlay::State::Apply(const config::OverlaySettings& next, bool l
         settings = next;
         if (log) std::fprintf(stderr, "%s\n", DescribeOverlay(next).c_str());
     }
+    options.stack->SetBase(overlay::Item::kLocation, std::to_string(next.location_offset));
+    options.stack->SetBase(overlay::Item::kStats, OverlayPositionName(next.position));
+    if (options.on_settings) options.on_settings(next);
     if (next.location && geo == nullptr && options.fetch) {
         auto made = std::make_unique<GeoLookup>(options.fetch, options.geo_cache_file,
                                                 [this](const GeoResult& result) { OnPlace(result); });
@@ -421,7 +430,11 @@ void ServerInfoOverlay::Stop() {
         if (::write(state_->watcher_stop.get(), &one, sizeof one) < 0) std::perror("  [server-info] stop");
         state_->watcher.join();
     }
-    config::OverlaySettings off = state_->options.settings;
+    config::OverlaySettings off;
+    {
+        const std::lock_guard guard(state_->lock);
+        off = state_->settings;
+    }
     off.location = off.fps = off.ping = false;
     state_->Apply(off, false);
 }

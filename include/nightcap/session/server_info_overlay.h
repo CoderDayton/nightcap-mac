@@ -29,6 +29,8 @@ struct OverlayOptions {
     std::filesystem::path font_folder;
     std::filesystem::path geo_cache_file;
     GeoFetch fetch;
+    // The settings now in use, at the start and after each change.
+    std::function<void(const config::OverlaySettings&)> on_settings;
     std::function<void(DatagramHook)> install_datagram_hook;
     // The current server's location once found, off the lookup's thread.
     std::function<void(const std::string& place)> on_place;

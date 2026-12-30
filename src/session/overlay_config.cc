@@ -21,7 +21,11 @@ public:
     std::optional<std::string> Get(std::string_view) const override { return std::nullopt; }
 };
 
-const char* PositionName(config::OverlayPosition position) {
+const char* OnOff(bool on) { return on ? "on" : "off"; }
+
+}
+
+const char* OverlayPositionName(config::OverlayPosition position) {
     switch (position) {
     case config::OverlayPosition::kTopCenter: return "top_center";
     case config::OverlayPosition::kTopRight: return "top_right";
@@ -32,14 +36,10 @@ const char* PositionName(config::OverlayPosition position) {
     return "bottom_left";
 }
 
-const char* OnOff(bool on) { return on ? "on" : "off"; }
-
-}
-
 bool SameOverlay(const config::OverlaySettings& a, const config::OverlaySettings& b) {
     return a.location == b.location && a.location_flag == b.location_flag && a.location_offset == b.location_offset &&
            a.fps == b.fps && a.ping == b.ping && a.position == b.position &&
-           a.update_interval_ms == b.update_interval_ms;
+           a.update_interval_ms == b.update_interval_ms && a.edit_key == b.edit_key;
 }
 
 bool AnyOverlay(const config::OverlaySettings& settings) { return settings.location || settings.fps || settings.ping; }
@@ -47,7 +47,7 @@ bool AnyOverlay(const config::OverlaySettings& settings) { return settings.locat
 std::string DescribeOverlay(const config::OverlaySettings& settings) {
     return std::string("  [server-info] location ") + OnOff(settings.location) + ", flag " +
            OnOff(settings.location_flag) + ", fps " + OnOff(settings.fps) + ", ping " + OnOff(settings.ping) +
-           ", stats at " + PositionName(settings.position) + ", location offset " +
+           ", stats at " + OverlayPositionName(settings.position) + ", location offset " +
            std::to_string(settings.location_offset) + ", every " + std::to_string(settings.update_interval_ms) + " ms";
 }
 
@@ -95,6 +95,7 @@ std::optional<config::OverlaySettings> OverlayConfigReloader::Reload(const confi
     if (read->ping != seen_.ping) next.ping = read->ping;
     if (read->position != seen_.position) next.position = read->position;
     if (read->update_interval_ms != seen_.update_interval_ms) next.update_interval_ms = read->update_interval_ms;
+    if (read->edit_key != seen_.edit_key) next.edit_key = read->edit_key;
     seen_ = *read;
     if (SameOverlay(next, current)) return std::nullopt;
     return next;

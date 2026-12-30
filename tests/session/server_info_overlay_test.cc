@@ -23,6 +23,9 @@
 namespace nightcap::session {
 namespace {
 
+constexpr std::size_t kPopup = overlay::LayerOf(overlay::Item::kLocation);
+constexpr std::size_t kStats = overlay::LayerOf(overlay::Item::kStats);
+
 std::atomic<int> g_datagram_installs{0};
 std::atomic<DatagramHook> g_datagram{nullptr};
 
@@ -57,7 +60,7 @@ protected:
 
     std::unique_ptr<ServerInfoOverlay> Make(config::OverlaySettings settings, GeoFetch fetch = {}) {
         OverlayOptions options;
-        options.stack = overlay::Stack::Create();
+        options.stack = stack_;
         options.settings = settings;
         options.config_file = File();
         options.geo_cache_file = scratch_.path() / "cache/geo.json";
@@ -73,6 +76,7 @@ protected:
     }
 
     test_support::ScratchDir scratch_;
+    std::shared_ptr<overlay::Stack> stack_ = overlay::Stack::Create();
 };
 
 TEST_F(ServerInfoOverlayTest, NothingRunsWhileEveryOptionIsOff) {
@@ -154,7 +158,7 @@ TEST_F(ServerInfoOverlayTest, PingShowsWhileAnotherOverlayOwnsThePacketHooks) {
     // The HUD is drawn again only when what it shows changes: here, from no ping to one.
     const auto hud = [&]() -> std::uint64_t {
         const auto frame = source->Frame();
-        return frame != nullptr && frame->layers[1].bitmap != nullptr ? frame->layers[1].bitmap->id : 0;
+        return frame != nullptr && frame->layers[kStats].bitmap != nullptr ? frame->layers[kStats].bitmap->id : 0;
     };
     ASSERT_TRUE(Eventually([&] { return hud() != 0; }));
     const std::uint64_t without_ping = hud();
@@ -184,7 +188,7 @@ TEST_F(ServerInfoOverlayTest, PingTimesASameCityBlockWhenTheServersOwnHasNoStunS
     overlay->OnGameEvent(server);
     const auto hud = [&]() -> std::uint64_t {
         const auto frame = source->Frame();
-        return frame != nullptr && frame->layers[1].bitmap != nullptr ? frame->layers[1].bitmap->id : 0;
+        return frame != nullptr && frame->layers[kStats].bitmap != nullptr ? frame->layers[kStats].bitmap->id : 0;
     };
     ASSERT_TRUE(Eventually([&] { return hud() != 0; }));
     const std::uint64_t without_ping = hud();
@@ -204,9 +208,9 @@ TEST_F(ServerInfoOverlayTest, LeavingTheGameHidesTheHud) {
     overlay->OnGameEvent(Server());
     ASSERT_TRUE(Eventually([&] {
         const auto frame = source->Frame();
-        return frame != nullptr && frame->layers[1].bitmap != nullptr && frame->layers[1].opacity >= 1.0F;
+        return frame != nullptr && frame->layers[kStats].bitmap != nullptr && frame->layers[kStats].opacity >= 1.0F;
     }));
-    EXPECT_EQ(source->Frame()->layers[0].bitmap, nullptr);
+    EXPECT_EQ(source->Frame()->layers[kPopup].bitmap, nullptr);
     GameEvent left;
     left.kind = GameEvent::Kind::kLeft;
     const auto started = std::chrono::steady_clock::now();
@@ -242,8 +246,8 @@ TEST_F(ServerInfoOverlayTest, ANewUpdateIntervalInTheConfigAppliesWhilePlaying) 
         std::set<std::uint64_t> seen;
         const auto until = std::chrono::steady_clock::now() + span;
         while (seen.size() < wanted && std::chrono::steady_clock::now() < until) {
-            if (const auto frame = source->Frame(); frame != nullptr && frame->layers[1].bitmap != nullptr) {
-                seen.insert(frame->layers[1].bitmap->id);
+            if (const auto frame = source->Frame(); frame != nullptr && frame->layers[kStats].bitmap != nullptr) {
+                seen.insert(frame->layers[kStats].bitmap->id);
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
@@ -272,12 +276,12 @@ TEST_F(ServerInfoOverlayTest, ShowsTheLocationAsItsOwnLayer) {
     overlay->OnGameEvent(Server());
     ASSERT_TRUE(Eventually([&] {
         const auto frame = source->Frame();
-        return frame != nullptr && frame->layers[0].bitmap != nullptr && frame->layers[1].bitmap != nullptr &&
-               frame->layers[0].opacity >= 1.0F && frame->layers[1].opacity >= 1.0F;
+        return frame != nullptr && frame->layers[kPopup].bitmap != nullptr && frame->layers[kStats].bitmap != nullptr &&
+               frame->layers[kPopup].opacity >= 1.0F && frame->layers[kStats].opacity >= 1.0F;
     }));
     const auto frame = source->Frame();
-    const graphics::OverlayLayer& popup = frame->layers[0];
-    const graphics::OverlayLayer& stats = frame->layers[1];
+    const graphics::OverlayLayer& popup = frame->layers[kPopup];
+    const graphics::OverlayLayer& stats = frame->layers[kStats];
     EXPECT_EQ(popup.bitmap->height, 44U);
     EXPECT_EQ(popup.y, 12);
     EXPECT_EQ(stats.x, 24);
@@ -288,6 +292,36 @@ TEST_F(ServerInfoOverlayTest, ShowsTheLocationAsItsOwnLayer) {
     std::printf("layer bytes at 1080p: popup %zu (%ux%u), hud %zu (%ux%u)\n", popup.bitmap->rgba.size(),
                 popup.bitmap->width, popup.bitmap->height, stats.bitmap->rgba.size(), stats.bitmap->width,
                 stats.bitmap->height);
+}
+
+TEST_F(ServerInfoOverlayTest, EditModeShowsWhatIsSwitchedOnOutsideAGame) {
+    config::OverlaySettings settings;
+    settings.location = settings.fps = true;
+    const auto overlay = Make(settings);
+    overlay->Start();
+    stack_->NoteView(1280, 720, 1.0F);
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    EXPECT_EQ(stack_->Frame(), nullptr);
+    stack_->Edit(overlay::EditLook{});
+    EXPECT_TRUE(
+        Eventually([&] { return stack_->Where(overlay::Item::kLocation) && stack_->Where(overlay::Item::kStats); }));
+    stack_->Edit(std::nullopt);
+    EXPECT_TRUE(Eventually([&] { return stack_->Frame() == nullptr; }));
+}
+
+TEST_F(ServerInfoOverlayTest, ANewPositionTakesADraggedOverlayBackButStoppingDoesNot) {
+    config::OverlaySettings settings;
+    settings.fps = true;
+    const auto overlay = Make(settings);
+    overlay->Start();
+    stack_->NoteView(1280, 720, 1.0F);
+    stack_->Move(overlay::Item::kStats, {500, 300, 80, 44});
+    settings.position = config::OverlayPosition::kTopRight;
+    overlay->Apply(settings);
+    EXPECT_FALSE(stack_->moved(overlay::Item::kStats));
+    stack_->Move(overlay::Item::kStats, {500, 300, 80, 44});
+    overlay->Stop();
+    EXPECT_TRUE(stack_->moved(overlay::Item::kStats));
 }
 
 }
