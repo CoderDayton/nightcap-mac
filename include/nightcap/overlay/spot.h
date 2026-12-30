@@ -6,11 +6,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <filesystem>
 #include <optional>
 #include <string>
-
-#include "nightcap/base/result.h"
 
 namespace nightcap::overlay {
 
@@ -20,6 +17,11 @@ inline constexpr std::size_t kItemCount = 2;
 struct Size {
     std::uint32_t width = 0;
     std::uint32_t height = 0;
+};
+
+struct Point {
+    float x = 0.0F;
+    float y = 0.0F;
 };
 
 struct Rect {
@@ -34,6 +36,10 @@ struct Rect {
     }
     friend bool operator==(const Rect&, const Rect&) = default;
 };
+
+enum class Corner : std::uint8_t { kTopLeft, kTopRight, kBottomLeft, kBottomRight };
+
+constexpr Corner Opposite(Corner corner) { return static_cast<Corner>(3 - static_cast<int>(corner)); }
 
 enum class Edge : std::uint8_t { kNear, kMiddle, kFar };
 
@@ -52,10 +58,8 @@ struct Spot {
 using Spots = std::array<std::optional<Spot>, kItemCount>;
 
 Spot SpotOf(const Rect& item, Size view, float scale);
+// Keeps `corner` where it is while the item changes size.
+Spot SpotHolding(const Rect& item, Corner corner, Size view, float scale);
 Rect PlaceAt(const Spot& spot, Size item, Size view, float scale);
-
-// A missing file holds no spots; an entry that can't be used is left out.
-Result<Spots> LoadSpots(const std::filesystem::path& file);
-Result<void> SaveSpots(const std::filesystem::path& file, const Spots& spots);
 
 }

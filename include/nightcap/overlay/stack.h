@@ -17,22 +17,25 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 
 #include "nightcap/graphics/overlay_source.h"
 #include "nightcap/overlay/border.h"
+#include "nightcap/overlay/saved.h"
 #include "nightcap/overlay/spot.h"
 
 namespace nightcap::overlay {
 
-// Each thing drawn keeps its own layer, and so its texture: the dimmed game, a solid backing per item, the
-// items, a border per item, two guide lines, the edit bar and the X that closes it.
+// Each thing drawn keeps its own layer, and so its texture: the dimmed game, a solid backing per item, the items, and
+// then what only edit mode draws.
 inline constexpr std::size_t kFirstSolidLayer = 1;
 inline constexpr std::size_t kFirstItemLayer = kFirstSolidLayer + kItemCount;
 inline constexpr std::size_t kFirstBorderLayer = kFirstItemLayer + kItemCount;
 inline constexpr std::size_t kFirstGuideLayer = kFirstBorderLayer + kItemCount;
-inline constexpr std::size_t kBarLayer = kFirstGuideLayer + 2;
-inline constexpr std::size_t kCloseLayer = kBarLayer + 1;
-static_assert(kCloseLayer < graphics::kMaxOverlayLayers);
+inline constexpr std::size_t kGripLayer = kFirstGuideLayer + 2;
+inline constexpr std::size_t kCardLayer = kGripLayer + 1;
+inline constexpr std::size_t kToolbarLayer = kCardLayer + 1;
+static_assert(kToolbarLayer < graphics::kMaxOverlayLayers);
 
 constexpr std::size_t LayerOf(Item item) { return kFirstItemLayer + static_cast<std::size_t>(item); }
 
@@ -42,23 +45,28 @@ struct ItemLayer {
     float radius = 0.0F;           // of its corners, in pixels, for the border
     // The item's own shape, opaque. It fades in behind the item in edit mode, so nothing shows through.
     std::shared_ptr<const graphics::OverlayBitmap> solid = nullptr;
+    std::string_view name = {};  // on its card; must outlive the stack
 };
 
 struct EditLook {
     std::optional<Item> hover;
     std::optional<Item> held;
-    bool guide_x = false;
-    bool guide_y = false;
-    std::shared_ptr<const graphics::OverlayBitmap> bar;
-    std::shared_ptr<const graphics::OverlayBitmap> close;
+    std::optional<Item> preview;  // shown as see-through as it is in the game
+    std::optional<std::int32_t> guide_x;
+    std::optional<std::int32_t> guide_y;
+    std::shared_ptr<const graphics::OverlayBitmap> toolbar;
+    std::shared_ptr<const graphics::OverlayBitmap> card;
+    std::optional<Rect> card_at;  // where it stays while a slider is dragged
+    std::shared_ptr<const graphics::OverlayBitmap> grip;
+    Corner corner = Corner::kTopLeft;
 };
 
 // The one frame that every overlay draws into. It is the renderers' overlay source while anything is attached, so
 // with every overlay off a frame costs one atomic read.
 class Stack final : public graphics::OverlaySource, public std::enable_shared_from_this<Stack> {
 public:
-    // Spots are read from `spots_file` and saved there; without one they last as long as the stack.
-    static std::shared_ptr<Stack> Create(std::filesystem::path spots_file = {});
+    // Spots and styles are read from `file` and saved there; without one they last as long as the stack.
+    static std::shared_ptr<Stack> Create(std::filesystem::path file = {});
 
     class Attachment {
     public:
@@ -81,26 +89,36 @@ public:
 
     void Show(std::span<const ItemLayer> layers);
     std::optional<Rect> Where(Item item) const;
+    std::string NameOf(Item item) const;
+
+    Style StyleOf(Item item) const;
+    void SetStyle(Item item, const Style& style);
+    // For an item switched on in Settings, which hiding it earlier must not undo.
+    void Unhide(Item item);
 
     // The position setting an item starts from. A spot dragged from another one is dropped.
     void SetBase(Item item, const std::string& base);
     void Move(Item item, const Rect& to);
-    void ForgetSpots();
+    // Until it is moved again, the item grows and shrinks away from `corner`.
+    void Hold(Item item, Corner corner);
+    // Every item back to its place and look from before edit mode was ever used.
+    void Reset();
     // Writes on another thread: the input thread also renders, and the write waits for the disk.
-    void SaveSpots();
+    void SaveChanges();
     void FinishSaving();
 
+    // It fades out after the last look, still drawn but taking no input.
     void Edit(std::optional<EditLook> look);
-    std::optional<Rect> BarRect() const;
-    std::optional<Rect> CloseRect() const;
+    std::optional<Rect> ToolbarRect() const;
+    std::optional<Rect> CardRect() const;
+    std::optional<Point> CornerOf(Item item, Corner corner) const;
 
     void NoteView(std::uint32_t pixel_width, std::uint32_t pixel_height, float scale) override;
     std::shared_ptr<const graphics::OverlayFrame> Frame() const override { return frame_.load(); }
 
     bool editing() const { return editing_.load(std::memory_order_relaxed); }
-    bool moved(Item item) const {
-        return ((moved_.load(std::memory_order_relaxed) >> static_cast<unsigned>(item)) & 1U) != 0;
-    }
+    bool moved(Item item) const { return Has(moved_, item); }
+    bool hidden(Item item) const { return Has(hidden_, item); }
     // Frames since the first overlay attached.
     std::uint64_t presented() const { return presented_.load(std::memory_order_relaxed); }
     // Zero until the first of those frames.
@@ -109,16 +127,39 @@ public:
     float scale() const;
 
 private:
+    struct Shown {
+        graphics::OverlayLayer layer;
+        std::shared_ptr<const graphics::OverlayBitmap> solid;
+        float radius = 0.0F;
+        std::string_view name;
+        Border border;
+        float solidity = 0.0F;
+        float presence = 1.0F;
+    };
+
+    // Something edit mode shows and hides, which keeps its last picture while it fades out.
+    struct Fading {
+        graphics::OverlayLayer layer;
+        float shown = 0.0F;
+    };
+
+    static bool Has(const std::atomic<std::uint32_t>& items, Item item) {
+        return ((items.load(std::memory_order_relaxed) >> static_cast<unsigned>(item)) & 1U) != 0;
+    }
+
     Stack() = default;
     void Detach(std::uint64_t id);
     // The rest need `lock_`.
     void Rebuild();
+    void DrawEditor(graphics::OverlayFrame& frame);
     void Animate();
+    void StartAnimating();
     Rect Placed(std::size_t item) const;
-    std::optional<Rect> Bar() const;
-    std::optional<Rect> CloseButton() const;
-    void NoteMoved();
-    void Save();
+    std::optional<Rect> PlacedToolbar() const;
+    std::optional<Rect> PlacedCard() const;
+    std::optional<Point> PlacedCorner(std::size_t item, Corner corner) const;
+    void NoteSaved();
+    void Write();
     void Tell() const;
 
     std::atomic<std::uint64_t> presented_{0};
@@ -127,20 +168,23 @@ private:
     std::atomic<bool> editing_{false};
     std::atomic<bool> animating_{false};
     std::atomic<std::uint32_t> moved_{0};
+    std::atomic<std::uint32_t> hidden_{0};
     std::atomic<std::shared_ptr<const graphics::OverlayFrame>> frame_;
 
     mutable std::mutex lock_;
-    std::array<graphics::OverlayLayer, kItemCount> items_{};
-    std::array<float, kItemCount> radii_{};
-    std::array<std::shared_ptr<const graphics::OverlayBitmap>, kItemCount> solids_{};
-    float solid_ = 0.0F;  // 0 to 1
-    std::array<Border, kItemCount> borders_{};
-    std::chrono::steady_clock::time_point stepped_at_;
+    std::array<Shown, kItemCount> items_{};
     std::array<std::string, kItemCount> bases_{};
-    Spots spots_{};
-    std::filesystem::path spots_file_;
+    Saved saved_;
+    std::filesystem::path file_;
     std::future<void> saving_;
+
     std::optional<EditLook> edit_;
+    float open_ = 0.0F;
+    Fading toolbar_;
+    Fading card_;
+    Fading grip_;
+    std::chrono::steady_clock::time_point stepped_at_;
+
     std::map<std::uint64_t, std::function<void()>> attached_;
     std::uint64_t last_id_ = 0;
 };

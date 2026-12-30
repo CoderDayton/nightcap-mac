@@ -1,0 +1,54 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "nightcap/graphics/overlay_source.h"
+#include "nightcap/overlay/spot.h"
+
+namespace nightcap::overlay {
+
+struct Color {
+    std::uint8_t r = 0, g = 0, b = 0;
+    float a = 1.0F;
+};
+
+struct TextMask {
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    std::vector<std::uint8_t> alpha;
+};
+
+// Text as tall as `size`, in pixels. Nothing when there is no font to draw it with.
+using TextDrawer = std::function<std::optional<TextMask>(const std::string& text, float size)>;
+
+// A bitmap drawn from smooth-edged shapes, in pixels.
+class Canvas {
+public:
+    Canvas(std::uint32_t width, std::uint32_t height);
+
+    void Round(Point from, Point to, float radius, Color color);
+    void Outline(Point from, Point to, float radius, float thickness, Color color);
+    void Disc(Point center, float radius, Color color);
+    void Line(Point from, Point to, float thickness, Color color);
+    void Eye(Point center, float half_width, float half_height, float thickness, Color color);
+    void Text(const TextMask& text, float left, float middle, Color color);
+
+    std::shared_ptr<const graphics::OverlayBitmap> Take(std::uint64_t id);
+
+private:
+    template <typename Distance>
+    void Fill(Point from, Point to, Color color, Distance distance);
+    void Blend(std::uint32_t x, std::uint32_t y, Color color, float coverage);
+
+    std::shared_ptr<graphics::OverlayBitmap> bitmap_;
+};
+
+}

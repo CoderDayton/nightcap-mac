@@ -26,13 +26,18 @@ std::shared_ptr<const graphics::OverlayBitmap> Bitmap(std::uint32_t width, std::
     return bitmap;
 }
 
+std::optional<TextMask> Letters(const std::string& text, float size) {
+    const auto wide = static_cast<std::uint32_t>(size / 2.0F * static_cast<float>(text.size()));
+    const auto high = static_cast<std::uint32_t>(size);
+    return TextMask{wide, high, std::vector<std::uint8_t>(std::size_t{wide} * high, 255)};
+}
+
 class EditorTest : public ::testing::Test {
 protected:
     void SetUp() override {
         editor_.SetKey(kF8);
-        stack_->NoteView(1000, 600, 1.0F);
-        const ItemLayer stats{Item::kStats, {Bitmap(100, 40), 24, 536, 1.0F}};
-        stack_->Show({&stats, 1});
+        Frame();
+        ShowStats();
         stack_->SetBase(Item::kStats, "bottom_left");
     }
     void TearDown() override {
@@ -41,34 +46,71 @@ protected:
         graphics::SetOverlaySource(nullptr);
     }
 
+    // 100 by 40 at 24,536, as large as its style says.
+    void ShowStats() {
+        const float size = stack_->StyleOf(Item::kStats).size;
+        const ItemLayer stats{
+            .item = Item::kStats,
+            .layer = {Bitmap(static_cast<std::uint32_t>(100 * size), static_cast<std::uint32_t>(40 * size)), 24, 536},
+            .radius = 20.0F * size,
+            .solid = solid_,
+            .name = "FPS"};
+        stack_->Show({&stats, 1});
+    }
+    void ShowLocation(std::int32_t x, std::int32_t y) {
+        const ItemLayer location{.item = Item::kLocation, .layer = {Bitmap(160, 40), x, y}, .radius = 20.0F};
+        stack_->Show({&location, 1});
+    }
+
+    void Frame() { stack_->NoteView(1000, 600, 1.0F); }
+    // Frames until `done`, or for 3 seconds.
+    template <typename Done>
+    bool Settle(const Done& done) {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+        while (!done() && std::chrono::steady_clock::now() < until) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            Frame();
+        }
+        return done();
+    }
+    graphics::OverlayLayer Layer(std::size_t layer) const {
+        const auto frame = stack_->Frame();
+        return frame == nullptr ? graphics::OverlayLayer{} : frame->layers[layer];
+    }
+    static std::size_t Of(std::size_t first, Item item) { return first + static_cast<std::size_t>(item); }
+
     bool Down(std::uint32_t code) { return editor_.OnKey({.scancode = code, .pressed = true}); }
     bool Up(std::uint32_t code) { return editor_.OnKey({.scancode = code}); }
     void Open() {
         Down(kF8);
         Up(kF8);
-        stack_->NoteView(1000, 600, 1.0F);
+        Frame();
     }
     void Mouse(Kind kind, float x, float y, bool left = true) {
         editor_.OnPointer({.kind = kind, .left = left, .x = x / 1000.0F, .y = y / 600.0F});
+    }
+    void Point(float x, float y) { Mouse(Kind::kMove, x, y, false); }
+    void Click(float x, float y) {
+        Mouse(Kind::kPress, x, y);
+        Mouse(Kind::kRelease, x, y);
+    }
+    void Scroll(float x, float y, float notches) {
+        editor_.OnPointer({.kind = Kind::kScroll, .x = x / 1000.0F, .y = y / 600.0F, .scroll = notches});
+        ShowStats();
     }
     void Shift(bool held) { editor_.OnKey({.scancode = 225, .pressed = held, .shift = held}); }
     void ShiftMove(float x, float y) {
         editor_.OnPointer({.left = true, .shift = true, .x = x / 1000.0F, .y = y / 600.0F});
     }
     Rect Stats() const { return stack_->Where(Item::kStats).value_or(Rect{}); }
+    Style StatsStyle() const { return stack_->StyleOf(Item::kStats); }
 
     test_support::ScratchDir scratch_;
     std::filesystem::path file_ = scratch_.path() / "overlay.json";
     std::shared_ptr<Stack> stack_ = Stack::Create(file_);
     std::unique_ptr<Stack::Attachment> overlay_ = stack_->Attach([] {});
-    bool nothing_on_ = false;
-    std::uint32_t key_shown_ = 0;
-    // A 200 by 50 bar, so at 400,275 in this view, and an X at 950,16.
-    Editor editor_{stack_, [this](const EditBarLook& look) {
-                       nothing_on_ = look.nothing_on;
-                       key_shown_ = look.key;
-                       return EditBar{Bitmap(200, 50), {10, 10, 80, 30}, {110, 10, 80, 30}, Bitmap(34, 56)};
-                   }};
+    std::shared_ptr<const graphics::OverlayBitmap> solid_ = Bitmap(100, 40);
+    Editor editor_{stack_, &Letters, [](std::uint32_t code) { return code == kF8 ? "F8" : ""; }};
 };
 
 TEST_F(EditorTest, TheKeyOpensAndClosesItAndTheGameSeesNeither) {
@@ -104,13 +146,13 @@ TEST_F(EditorTest, ATextBoxKeepsTheKeysItUses) {
 
 TEST_F(EditorTest, DraggingMovesAnItemAndSavesItWhenDropped) {
     Open();
-    Mouse(Kind::kPress, 30, 540);
-    Mouse(Kind::kMove, 206, 154);
+    Mouse(Kind::kPress, 60, 550);
+    Mouse(Kind::kMove, 236, 164);
     EXPECT_EQ(Stats(), (Rect{200, 150, 100, 40}));
     stack_->FinishSaving();
     EXPECT_FALSE(std::filesystem::exists(file_));
-    Mouse(Kind::kRelease, 206, 154);
-    Mouse(Kind::kMove, 700, 400, false);
+    Mouse(Kind::kRelease, 236, 164);
+    Point(700, 400);
     EXPECT_EQ(Stats(), (Rect{200, 150, 100, 40}));
 
     stack_->FinishSaving();
@@ -126,169 +168,277 @@ TEST_F(EditorTest, DraggingMovesAnItemAndSavesItWhenDropped) {
 
 TEST_F(EditorTest, SnapsToTheMiddleAndTheMarginsAndStaysInside) {
     Open();
-    Mouse(Kind::kPress, 24, 536);
-    Mouse(Kind::kMove, 455, 150);
+    Mouse(Kind::kPress, 74, 556);
+    Mouse(Kind::kMove, 505, 170);
     EXPECT_EQ(Stats().x, 450);
-    EXPECT_NE(stack_->Frame()->layers[kFirstGuideLayer].bitmap, nullptr);
-    EXPECT_EQ(stack_->Frame()->layers[kFirstGuideLayer + 1].bitmap, nullptr);
-    Mouse(Kind::kMove, 30, 150);
+    EXPECT_NE(Layer(kFirstGuideLayer).bitmap, nullptr);
+    EXPECT_EQ(Layer(kFirstGuideLayer + 1).bitmap, nullptr);
+    Mouse(Kind::kMove, 80, 170);
     EXPECT_EQ(Stats().x, 24);
-    EXPECT_EQ(stack_->Frame()->layers[kFirstGuideLayer].bitmap, nullptr);
+    EXPECT_EQ(Layer(kFirstGuideLayer).bitmap, nullptr);
     Mouse(Kind::kMove, 2000, -90);
     EXPECT_EQ(Stats(), (Rect{900, 0, 100, 40}));
 }
 
+TEST_F(EditorTest, LinesUpWithTheOtherItemButNotAHiddenOne) {
+    ShowLocation(600, 200);
+    Open();
+    Mouse(Kind::kPress, 74, 556);
+    Mouse(Kind::kMove, 655, 370);
+    EXPECT_EQ(Stats().x, 600);
+    EXPECT_EQ(Layer(kFirstGuideLayer).x, 600);
+    Mouse(Kind::kMove, 815, 224);
+    EXPECT_EQ(Stats(), (Rect{768, 200, 100, 40})) << "beside it, with a gap";
+    stack_->SetStyle(Item::kLocation, {.hidden = true});
+    Mouse(Kind::kMove, 655, 370);
+    EXPECT_EQ(Stats().x, 605);
+}
+
 TEST_F(EditorTest, ShiftSnapsToTheGridAndSwitchesMidDrag) {
     Open();
-    Mouse(Kind::kPress, 24, 536);
-    Mouse(Kind::kMove, 207, 150);
+    Mouse(Kind::kPress, 74, 556);
+    Mouse(Kind::kMove, 257, 170);
     EXPECT_EQ(Stats().x, 207);
     Shift(true);
     // Lines at 500 - 12 * 24 = 212 and 300 - 6 * 24 = 156.
     EXPECT_EQ(Stats(), (Rect{212, 156, 100, 40}));
-    ShiftMove(843, 150);
+    ShiftMove(893, 170);
     EXPECT_EQ(Stats().x + 100, 500 + 18 * 24) << "the right edge lines up on the right";
-    ShiftMove(446, 283);
+    ShiftMove(496, 303);
     EXPECT_EQ(Stats(), (Rect{450, 280, 100, 40})) << "the middle is on the grid";
     Shift(false);
-    Mouse(Kind::kMove, 207, 150);
+    Mouse(Kind::kMove, 257, 170);
     EXPECT_EQ(Stats().x, 207);
 }
 
 TEST_F(EditorTest, TheBorderGrowsFromHoverToDragAndGoesWithThePointer) {
-    const std::size_t slot = kFirstBorderLayer + static_cast<std::size_t>(Item::kStats);
-    const auto border = [&] { return stack_->Frame()->layers[slot]; };
-    const auto settle = [&](const auto& done) {
-        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
-        while (!done() && std::chrono::steady_clock::now() < until) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
-            stack_->NoteView(1000, 600, 1.0F);
-        }
-        return done();
-    };
+    const auto border = [&] { return Layer(Of(kFirstBorderLayer, Item::kStats)); };
     Open();
-    Mouse(Kind::kMove, 300, 300, false);
-    stack_->NoteView(1000, 600, 1.0F);
+    Point(300, 300);
+    EXPECT_TRUE(Settle([&] { return Layer(0).opacity >= 0.6F; }));
     EXPECT_EQ(border().bitmap, nullptr);
     const auto hovered = [&] { return border().bitmap != nullptr && border().bitmap->width == 106; };
-    Mouse(Kind::kMove, 60, 550, false);
-    EXPECT_TRUE(settle([&] { return hovered() && border().opacity > 0.54F; }));
+    Point(60, 550);
+    EXPECT_TRUE(Settle([&] { return hovered() && border().opacity > 0.54F; }));
     EXPECT_LT(border().opacity, 0.56F);
     Mouse(Kind::kPress, 60, 550);
     // Three pixels, and one for the soft edge.
-    EXPECT_TRUE(settle([&] { return border().bitmap != nullptr && border().bitmap->width == 108; }));
-    EXPECT_TRUE(settle([&] { return border().x == 20; }));
+    EXPECT_TRUE(Settle([&] { return border().bitmap != nullptr && border().bitmap->width == 108; }));
+    EXPECT_TRUE(Settle([&] { return border().x == 20; }));
     Mouse(Kind::kRelease, 60, 550);
-    EXPECT_TRUE(settle([&] { return hovered() && border().opacity < 0.56F; }));
-    Mouse(Kind::kMove, 300, 300, false);
-    EXPECT_TRUE(settle([&] { return border().bitmap == nullptr; }));
-    const auto still = stack_->Frame();
-    stack_->NoteView(1000, 600, 1.0F);
-    stack_->NoteView(1000, 600, 1.0F);
-    EXPECT_EQ(stack_->Frame(), still);
+    EXPECT_TRUE(Settle([&] { return hovered() && border().opacity < 0.56F; }));
+    Point(300, 300);
+    EXPECT_TRUE(Settle([&] { return border().bitmap == nullptr; }));
 }
 
 TEST_F(EditorTest, AReleaseTheWindowNeverSawEndsTheDrag) {
     Open();
-    Mouse(Kind::kPress, 30, 540);
-    Mouse(Kind::kMove, 206, 154);
-    Mouse(Kind::kMove, 600, 154, false);
+    Mouse(Kind::kPress, 60, 550);
+    Mouse(Kind::kMove, 236, 164);
+    Point(600, 154);
     EXPECT_EQ(Stats().x, 200);
     stack_->FinishSaving();
     EXPECT_TRUE(std::filesystem::exists(file_));
 }
 
-TEST_F(EditorTest, AnItemDroppedUnderTheBarCanBeDraggedOut) {
+TEST_F(EditorTest, EverythingFadesInAndOutTogetherAndThenCostsNothing) {
     Open();
-    Mouse(Kind::kPress, 24, 536);
-    Mouse(Kind::kMove, 450, 280);
-    Mouse(Kind::kRelease, 450, 280);
-    ASSERT_EQ(Stats(), (Rect{450, 280, 100, 40}));
-    Mouse(Kind::kPress, 500, 300);
-    Mouse(Kind::kMove, 250, 170);
-    EXPECT_EQ(Stats(), (Rect{200, 150, 100, 40}));
-}
-
-TEST_F(EditorTest, ResetPutsEverythingBackAndDoneCloses) {
-    Open();
-    Mouse(Kind::kPress, 30, 540);
-    Mouse(Kind::kMove, 206, 154);
-    Mouse(Kind::kRelease, 206, 154);
-    Mouse(Kind::kPress, 420, 295);
-    EXPECT_TRUE(stack_->moved(Item::kStats));
-    Mouse(Kind::kRelease, 420, 295);
-    EXPECT_EQ(Stats(), (Rect{24, 536, 100, 40}));
-    Mouse(Kind::kPress, 420, 295);
-    Mouse(Kind::kRelease, 520, 295);
-    EXPECT_TRUE(editor_.open());
-    Mouse(Kind::kPress, 520, 295);
-    Mouse(Kind::kRelease, 520, 295);
-    EXPECT_FALSE(editor_.open());
-    EXPECT_EQ(stack_->Frame()->count, kFirstBorderLayer);
-}
-
-TEST_F(EditorTest, ItemsTurnSolidWhileItIsOpenAndGoBackAfter) {
-    const auto solid = Bitmap(100, 40);
-    const ItemLayer stats{Item::kStats, {Bitmap(100, 40), 24, 536, 1.0F}, 20.0F, solid};
-    stack_->Show({&stats, 1});
-    const auto backing = [&] {
-        return stack_->Frame()->layers[kFirstSolidLayer + static_cast<std::size_t>(Item::kStats)];
+    EXPECT_LT(Layer(0).opacity, 0.6F);
+    Point(60, 550);
+    const auto all = [&] {
+        return Layer(0).opacity >= 0.6F && Layer(kToolbarLayer).opacity == 1.0F && Layer(kCardLayer).opacity == 1.0F &&
+               Layer(Of(kFirstSolidLayer, Item::kStats)).opacity == 1.0F;
     };
-    const auto settle = [&](const auto& done) {
-        bool between = false;
-        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
-        while (!done() && std::chrono::steady_clock::now() < until) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
-            stack_->NoteView(1000, 600, 1.0F);
-            between = between || (backing().opacity > 0.1F && backing().opacity < 0.9F);
-        }
-        return done() && between;
-    };
-    EXPECT_EQ(backing().bitmap, nullptr);
-    Open();
-    EXPECT_TRUE(settle([&] { return backing().bitmap == solid && backing().opacity == 1.0F; }));
-    EXPECT_EQ(backing().x, 24);
+    EXPECT_TRUE(Settle(all));
     editor_.Close();
-    EXPECT_EQ(backing().bitmap, solid) << "it fades out rather than vanishing";
-    EXPECT_TRUE(settle([&] { return backing().bitmap == nullptr; }));
+    EXPECT_FALSE(stack_->editing());
+    EXPECT_FALSE(editor_.OnPointer({.kind = Kind::kPress, .left = true}));
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    Frame();
+    const float dim = Layer(0).opacity;
+    EXPECT_GT(dim, 0.0F);
+    EXPECT_LT(dim, 0.6F);
+    EXPECT_NE(Layer(kToolbarLayer).bitmap, nullptr);
+    EXPECT_NE(Layer(Of(kFirstSolidLayer, Item::kStats)).bitmap, nullptr);
+    EXPECT_TRUE(Settle([&] { return stack_->Frame()->count == kFirstBorderLayer; }));
+    EXPECT_TRUE(Settle([&] { return Layer(Of(kFirstSolidLayer, Item::kStats)).bitmap == nullptr; }));
+    Frame();
     const auto still = stack_->Frame();
-    stack_->NoteView(1000, 600, 1.0F);
-    stack_->NoteView(1000, 600, 1.0F);
+    Frame();
+    Frame();
     EXPECT_EQ(stack_->Frame(), still);
 }
 
-TEST_F(EditorTest, TheXInTheCornerClosesItAndStaysClickableOverAnItem) {
+TEST_F(EditorTest, TheCardStaysWhileThePointerCrossesToItAndGoesDuringADrag) {
     Open();
-    EXPECT_EQ(key_shown_, kF8);
-    EXPECT_EQ(stack_->CloseRect(), (Rect{950, 16, 34, 56}));
-    Mouse(Kind::kPress, 30, 540);
-    Mouse(Kind::kMove, 890, 24);
-    Mouse(Kind::kRelease, 890, 24);
-    const Rect under = Stats();
-    ASSERT_TRUE(under.Contains(960, 40));
-    Mouse(Kind::kPress, 960, 40);
-    Mouse(Kind::kMove, 700, 300);
-    EXPECT_EQ(Stats(), under);
-    Mouse(Kind::kRelease, 700, 300);
-    EXPECT_TRUE(editor_.open());
-    Mouse(Kind::kPress, 960, 40);
-    Mouse(Kind::kRelease, 960, 40);
-    EXPECT_FALSE(editor_.open());
-    EXPECT_EQ(stack_->CloseRect(), std::nullopt);
+    EXPECT_EQ(stack_->CardRect(), std::nullopt);
+    Point(74, 550);
+    const std::optional<Rect> card = stack_->CardRect();
+    ASSERT_TRUE(card);
+    EXPECT_LT(card->y + static_cast<int>(card->height), 536);
+    EXPECT_GE(card->x, 0);
+    Point(74, 531);
+    EXPECT_EQ(stack_->CardRect(), card);
+    Point(static_cast<float>(card->x) + 20, static_cast<float>(card->y) + 5);
+    EXPECT_EQ(stack_->CardRect(), card);
+    Point(700, 200);
+    EXPECT_EQ(stack_->CardRect(), std::nullopt);
+    Mouse(Kind::kPress, 74, 550);
+    EXPECT_EQ(stack_->CardRect(), std::nullopt);
+    Mouse(Kind::kRelease, 74, 550);
+    EXPECT_NE(stack_->CardRect(), std::nullopt);
 }
 
-TEST_F(EditorTest, OpensWithNothingSwitchedOn) {
+TEST_F(EditorTest, TheCardOpensTowardsTheMiddleOfTheScreen) {
+    Open();
+    const auto opens_up = [&](std::int32_t y) {
+        stack_->Move(Item::kStats, {400, y, 100, 40});
+        Point(700, 20);
+        Point(450, static_cast<float>(y) + 20);
+        const Rect card = stack_->CardRect().value_or(Rect{});
+        EXPECT_GT(card.height, 0U);
+        const bool up = card.y + static_cast<int>(card.height) <= y;
+        EXPECT_TRUE(up || card.y >= y + 40) << "never over the item";
+        return up;
+    };
+    EXPECT_FALSE(opens_up(0));
+    EXPECT_FALSE(opens_up(240));
+    EXPECT_TRUE(opens_up(320)) << "with room on both sides";
+    EXPECT_TRUE(opens_up(560));
+}
+
+TEST_F(EditorTest, TheEyeHidesAnItemWhichStaysAGhostUntilItCloses) {
+    Open();
+    Point(74, 550);
+    const Rect card = *stack_->CardRect();
+    const float x = static_cast<float>(card.x) + 212, y = static_cast<float>(card.y) + 21;
+    Click(x, y);
+    EXPECT_TRUE(stack_->hidden(Item::kStats));
+    const auto opacity = [&] { return Layer(LayerOf(Item::kStats)).opacity; };
+    EXPECT_TRUE(Settle([&] { return opacity() < 0.31F; }));
+    EXPECT_GT(opacity(), 0.29F);
+    EXPECT_NE(stack_->CardRect(), std::nullopt) << "so it can be brought back";
+    editor_.Close();
+    EXPECT_TRUE(Settle([&] { return stack_->Frame() == nullptr; }));
+    stack_->FinishSaving();
+    EXPECT_TRUE(Stack::Create(file_)->hidden(Item::kStats));
+    stack_->Unhide(Item::kStats);
+    EXPECT_TRUE(Settle([&] { return Layer(LayerOf(Item::kStats)).opacity == 1.0F; }));
+}
+
+TEST_F(EditorTest, TheOpacitySliderShowsTheRealThingWhileItIsHeld) {
+    const auto solid = [&] { return Layer(Of(kFirstSolidLayer, Item::kStats)); };
+    Open();
+    Point(74, 550);
+    EXPECT_TRUE(Settle([&] { return solid().opacity == 1.0F; }));
+    const Rect card = *stack_->CardRect();
+    const auto track = [&](float along) { return static_cast<float>(card.x) + 74 + 104 * along; };
+    const float y = static_cast<float>(card.y) + 76;
+    Mouse(Kind::kPress, track(0.5F), y);
+    EXPECT_FLOAT_EQ(StatsStyle().opacity, 0.5F);
+    EXPECT_TRUE(Settle([&] { return solid().bitmap == nullptr; }));
+    Mouse(Kind::kMove, track(-1.0F), 10);
+    EXPECT_FLOAT_EQ(StatsStyle().opacity, 0.0F);
+    Mouse(Kind::kMove, track(0.3F), y);
+    Mouse(Kind::kRelease, track(0.3F), y);
+    EXPECT_FLOAT_EQ(StatsStyle().opacity, 0.3F);
+    EXPECT_TRUE(Settle([&] { return solid().opacity == 1.0F; }));
+}
+
+TEST_F(EditorTest, TheCardHoldsStillWhileTheSizeSliderMovesTheItem) {
+    Open();
+    Point(74, 550);
+    const Rect card = *stack_->CardRect();
+    const float y = static_cast<float>(card.y) + 50, left = static_cast<float>(card.x) + 74;
+    Mouse(Kind::kPress, left + 104, y);
+    EXPECT_FLOAT_EQ(StatsStyle().size, kLargestSize);
+    ShowStats();
+    EXPECT_EQ(stack_->CardRect(), card);
+    Mouse(Kind::kMove, left + 28, y);
+    EXPECT_FLOAT_EQ(StatsStyle().size, 1.0F) << "sticks at 100%";
+    Mouse(Kind::kRelease, left + 28, y);
+}
+
+TEST_F(EditorTest, ScrollingResizesAndPartsOfANotchAddUp) {
+    Open();
+    Scroll(74, 550, 2.0F);
+    EXPECT_FLOAT_EQ(StatsStyle().size, 1.1F);
+    Scroll(74, 550, -0.5F);
+    EXPECT_FLOAT_EQ(StatsStyle().size, 1.1F);
+    Scroll(74, 550, -0.5F);
+    EXPECT_FLOAT_EQ(StatsStyle().size, 1.05F);
+    Scroll(700, 200, 5.0F);
+    EXPECT_FLOAT_EQ(StatsStyle().size, 1.05F) << "nothing is there";
+    editor_.Close();
+    stack_->FinishSaving();
+    EXPECT_FLOAT_EQ(Stack::Create(file_)->StyleOf(Item::kStats).size, 1.05F);
+}
+
+TEST_F(EditorTest, PullingACornerKeepsTheOneAcrossFromIt) {
+    Open();
+    Mouse(Kind::kPress, 74, 556);
+    Mouse(Kind::kMove, 350, 320);
+    Mouse(Kind::kRelease, 350, 320);
+    const Rect before = Stats();
+    const auto right = static_cast<float>(before.x + 100), bottom = static_cast<float>(before.y + 40);
+    // On the curve, where the handle is.
+    Point(right - 6, bottom - 6);
+    EXPECT_TRUE(Settle([&] { return Layer(kGripLayer).bitmap != nullptr && Layer(kGripLayer).opacity == 1.0F; }));
+    Mouse(Kind::kPress, right - 6, bottom - 6);
+    Mouse(Kind::kMove, right - 6 + 94, bottom - 6 + 34);
+    ShowStats();
+    EXPECT_FLOAT_EQ(StatsStyle().size, 2.0F);
+    EXPECT_EQ(Stats(), (Rect{before.x, before.y, 200, 80}));
+    Mouse(Kind::kRelease, right + 88, bottom + 28);
+    EXPECT_EQ(Stats(), (Rect{before.x, before.y, 200, 80}));
+}
+
+TEST_F(EditorTest, ResetPutsBackEverythingAndTheXCloses) {
+    Open();
+    Scroll(74, 550, 4.0F);
+    stack_->SetStyle(Item::kStats, {.size = 1.2F, .opacity = 0.2F, .hidden = true});
+    Mouse(Kind::kPress, 90, 556);
+    Mouse(Kind::kMove, 300, 170);
+    Mouse(Kind::kRelease, 300, 170);
+    EXPECT_TRUE(stack_->moved(Item::kStats));
+    const Rect bar = *stack_->ToolbarRect();
+    EXPECT_EQ(bar.x + static_cast<int>(bar.width), 1000 - 16);
+    const float close = 1000 - 16 - 17, reset = close - 17 - 10 - 20, y = 16 + 17;
+    Click(reset, y);
+    ShowStats();
+    EXPECT_EQ(Stats(), (Rect{24, 536, 100, 40}));
+    EXPECT_EQ(StatsStyle(), Style{});
+    Mouse(Kind::kPress, close, y);
+    Mouse(Kind::kRelease, 500, 300);
+    EXPECT_TRUE(editor_.open());
+    Click(close, y);
+    EXPECT_FALSE(editor_.open());
+}
+
+TEST_F(EditorTest, OpensWithNothingSwitchedOnAndLetsGoOnceItHasFaded) {
     const ItemLayer none{Item::kStats, {}};
     stack_->Show({&none, 1});
     overlay_.reset();
     EXPECT_EQ(graphics::CurrentOverlaySource(), nullptr);
     Open();
-    EXPECT_TRUE(nothing_on_);
     ASSERT_NE(stack_->Frame(), nullptr);
-    EXPECT_EQ(stack_->Frame()->layers[0].width, 1000U);
+    EXPECT_EQ(Layer(0).width, 1000U);
+    EXPECT_TRUE(Settle([&] { return Layer(0).opacity >= 0.6F; }));
     editor_.Close();
-    EXPECT_EQ(graphics::CurrentOverlaySource(), nullptr);
+    EXPECT_EQ(graphics::CurrentOverlaySource(), stack_);
+    EXPECT_TRUE(Settle([&] { return graphics::CurrentOverlaySource() == nullptr; }));
     EXPECT_EQ(stack_->Frame(), nullptr);
+}
+
+TEST_F(EditorTest, StillClosesWithoutAFont) {
+    Editor plain(stack_, [](const std::string&, float) { return std::nullopt; }, nullptr);
+    plain.SetKey(kF8);
+    EXPECT_TRUE(plain.OnKey({.scancode = kF8, .pressed = true}));
+    EXPECT_TRUE(plain.OnPointer({.kind = Kind::kPress, .left = true, .x = 0.074F, .y = 0.92F}));
+    EXPECT_TRUE(plain.OnPointer({.kind = Kind::kRelease, .left = true, .x = 0.074F, .y = 0.92F}));
+    EXPECT_EQ(stack_->ToolbarRect(), std::nullopt);
+    EXPECT_TRUE(plain.OnKey({.scancode = kEsc, .pressed = true}));
+    EXPECT_FALSE(plain.open());
 }
 
 }

@@ -309,6 +309,42 @@ TEST_F(ServerInfoOverlayTest, EditModeShowsWhatIsSwitchedOnOutsideAGame) {
     EXPECT_TRUE(Eventually([&] { return stack_->Frame() == nullptr; }));
 }
 
+TEST_F(ServerInfoOverlayTest, TakesItsSizeOpacityAndHidingFromTheStack) {
+    constexpr auto kItem = overlay::Item::kStats;
+    config::OverlaySettings settings;
+    settings.fps = true;
+    const auto overlay = Make(settings);
+    overlay->Start();
+    stack_->NoteView(1920, 1080, 1.0F);
+    overlay->OnGameEvent(Server());
+    // The background, above the text.
+    const auto drawn = [&](std::uint32_t height, int alpha) {
+        const auto frame = stack_->Frame();
+        if (frame == nullptr || frame->layers[kStats].bitmap == nullptr) return false;
+        const graphics::OverlayBitmap& bitmap = *frame->layers[kStats].bitmap;
+        const std::size_t pixel = std::size_t{bitmap.width} * 3 + bitmap.width / 2;
+        return bitmap.height == height && std::abs(bitmap.rgba[pixel * 4 + 3] - alpha) <= 1;
+    };
+    ASSERT_TRUE(Eventually([&] { return drawn(44, 191); }));
+    stack_->SetStyle(kItem, {.size = 1.5F, .opacity = 0.2F});
+    EXPECT_TRUE(Eventually([&] { return drawn(66, 51); }));
+
+    const auto shown = [&] {
+        stack_->NoteView(1920, 1080, 1.0F);
+        return stack_->Frame() != nullptr;
+    };
+    stack_->SetStyle(kItem, {.size = 1.5F, .opacity = 0.2F, .hidden = true});
+    EXPECT_TRUE(Eventually([&] { return !shown(); }));
+    settings.fps = false;
+    overlay->Apply(settings);
+    EXPECT_TRUE(stack_->hidden(kItem));
+    settings.fps = true;
+    overlay->Apply(settings);
+    EXPECT_FALSE(stack_->hidden(kItem));
+    overlay->OnGameEvent(Server());
+    EXPECT_TRUE(Eventually([&] { return shown() && drawn(66, 51); }));
+}
+
 TEST_F(ServerInfoOverlayTest, ANewPositionTakesADraggedOverlayBackButStoppingDoesNot) {
     config::OverlaySettings settings;
     settings.fps = true;

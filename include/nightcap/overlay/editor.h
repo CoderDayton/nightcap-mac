@@ -8,28 +8,13 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <string>
+#include <utility>
 
+#include "nightcap/overlay/panels.h"
 #include "nightcap/overlay/stack.h"
 
 namespace nightcap::overlay {
-
-enum class BarButton : std::uint8_t { kNone, kReset, kDone, kClose };
-
-struct EditBar {
-    std::shared_ptr<const graphics::OverlayBitmap> bitmap;
-    Rect reset;
-    Rect done;
-    std::shared_ptr<const graphics::OverlayBitmap> close;  // the X in the corner
-};
-
-struct EditBarLook {
-    float scale = 1.0F;
-    BarButton hot = BarButton::kNone;
-    bool nothing_on = false;
-    std::uint32_t key = 0;  // the scancode that closes it, named under the X
-};
-
-using EditBarPainter = std::function<EditBar(const EditBarLook&)>;
 
 struct KeyInput {
     std::uint32_t scancode = 0;  // as SDL numbers them; 0 is none
@@ -42,18 +27,22 @@ struct KeyInput {
 };
 
 struct PointerInput {
-    enum class Kind : std::uint8_t { kMove, kPress, kRelease };
+    enum class Kind : std::uint8_t { kMove, kPress, kRelease, kScroll };
     Kind kind = Kind::kMove;
     bool left = false;
     bool shift = false;
     float x = 0.0F;  // 0 to 1 across the view
     float y = 0.0F;
+    float scroll = 0.0F;  // notches, up is positive
 };
+
+using KeyNamer = std::function<std::string(std::uint32_t scancode)>;
 
 // Only SetKey may be called off the input thread.
 class Editor {
 public:
-    Editor(std::shared_ptr<Stack> stack, EditBarPainter paint) : stack_(std::move(stack)), paint_(std::move(paint)) {}
+    Editor(std::shared_ptr<Stack> stack, TextDrawer text, KeyNamer name_key)
+        : stack_(std::move(stack)), panels_(std::move(text)), name_key_(std::move(name_key)) {}
     ~Editor() { Close(); }
     Editor(const Editor&) = delete;
     Editor& operator=(const Editor&) = delete;
@@ -68,33 +57,77 @@ public:
     bool OnPointer(const PointerInput& pointer);
 
 private:
+    struct Pixel {
+        std::int32_t x = 0;
+        std::int32_t y = 0;
+    };
+
     struct Drag {
         Item item = Item::kLocation;
-        std::int32_t grab_x = 0;
-        std::int32_t grab_y = 0;
-        std::int32_t x = 0;  // where the pointer is
-        std::int32_t y = 0;
+        Pixel grab;
+        Pixel pointer;
+    };
+
+    struct Resize {
+        Item item = Item::kLocation;
+        float size = 1.0F;
+        Pixel fixed;  // the corner across from the one being pulled
+        Pixel start;
+    };
+
+    struct Slide {
+        Item item = Item::kLocation;
+        Button slider = Button::kNone;
+        Rect card;
     };
 
     void Open(float scale);
     void Publish();
-    void DragTo(std::int32_t x, std::int32_t y);
+    void PaintToolbar();
+    void PaintCard();
+
+    bool Busy() const { return drag_ || resize_ || slide_; }
+    void Press(Pixel at);
+    void Release(Pixel at);
+    void Scroll(Pixel at, float notches);
+    void Hover(Pixel at);
+    void DragTo(Pixel at);
+    void ResizeTo(Pixel at);
+    void SlideTo(Pixel at);
+    void Finish();
     void HoldShift(bool held);
-    void EndDrag();
-    BarButton ButtonAt(std::int32_t x, std::int32_t y) const;
-    std::optional<Item> ItemAt(std::int32_t x, std::int32_t y) const;
+
+    Button ButtonAt(Pixel at) const;
+    std::optional<Item> ItemAt(Pixel at) const;
+    // The item whose card is up, which stays while the pointer is on the card.
+    std::optional<Item> FocusAt(Pixel at) const;
+    std::optional<Corner> GripAt(Item item, Pixel at) const;
+    Corner ClosestCorner(Item item, Pixel at) const;
+    void ChangeStyle(Item item, const Style& style);
 
     std::shared_ptr<Stack> stack_;
-    EditBarPainter paint_;
+    Panels panels_;
+    KeyNamer name_key_;
     std::atomic<std::uint32_t> key_{0};
     std::unique_ptr<Stack::Attachment> attachment_;
     std::uint32_t swallow_ = 0;
-    EditBarLook bar_look_;
-    EditBar bar_;
+
+    ToolbarLook toolbar_look_;
+    Toolbar toolbar_;
+    CardLook card_look_;
+    Card card_;
+    std::shared_ptr<const graphics::OverlayBitmap> grip_;
+    std::shared_ptr<const graphics::OverlayBitmap> grip_hot_;
     EditLook look_;
+
     std::optional<Drag> drag_;
+    std::optional<Resize> resize_;
+    std::optional<Slide> slide_;
+    Button hot_ = Button::kNone;
+    Button pressed_ = Button::kNone;
     bool shift_ = false;
-    BarButton pressed_ = BarButton::kNone;
+    bool unsaved_ = false;
+    float scroll_ = 0.0F;
 };
 
 void SetEditor(std::shared_ptr<Editor> editor);

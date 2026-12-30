@@ -5,21 +5,10 @@
 
 #include <algorithm>
 #include <cmath>
-#include <nlohmann/json.hpp>
-#include <string_view>
 #include <utility>
-
-#include "nightcap/runtime/text_file.h"
 
 namespace nightcap::overlay {
 namespace {
-
-using json = nlohmann::json;
-
-constexpr std::array<std::string_view, kItemCount> kItemNames = {"location", "stats"};
-constexpr std::array<std::string_view, 3> kEdgeNames = {"near", "middle", "far"};
-constexpr float kFarthest = 20'000.0F;
-constexpr std::size_t kLargestFile = 64 * 1024;
 
 std::pair<Edge, float> Along(std::int32_t at, std::uint32_t size, std::uint32_t view, float scale) {
     const double middle = at + size / 2.0;
@@ -38,31 +27,6 @@ std::int32_t Back(Edge edge, float points, std::uint32_t size, std::uint32_t vie
     return static_cast<std::int32_t>(std::lround(std::clamp(at, 0.0, room)));
 }
 
-std::optional<Edge> ReadEdge(const json& entry, const char* key) {
-    const auto found = entry.find(key);
-    if (found == entry.end() || !found->is_string()) return std::nullopt;
-    const auto name = std::ranges::find(kEdgeNames, found->get<std::string>());
-    if (name == kEdgeNames.end()) return std::nullopt;
-    return static_cast<Edge>(name - kEdgeNames.begin());
-}
-
-std::optional<float> ReadDistance(const json& entry, const char* key) {
-    const auto found = entry.find(key);
-    if (found == entry.end() || !found->is_number()) return std::nullopt;
-    const float points = found->get<float>();
-    if (!std::isfinite(points) || std::abs(points) > kFarthest) return std::nullopt;
-    return points;
-}
-
-std::optional<Spot> ReadSpot(const json& entry) {
-    if (!entry.is_object()) return std::nullopt;
-    const std::optional<Edge> x_edge = ReadEdge(entry, "x_edge"), y_edge = ReadEdge(entry, "y_edge");
-    const std::optional<float> x = ReadDistance(entry, "x"), y = ReadDistance(entry, "y");
-    const auto base = entry.find("base");
-    if (!x_edge || !y_edge || !x || !y || base == entry.end() || !base->is_string()) return std::nullopt;
-    return Spot{*x_edge, *x, *y_edge, *y, base->get<std::string>()};
-}
-
 }
 
 Spot SpotOf(const Rect& item, Size view, float scale) {
@@ -71,37 +35,24 @@ Spot SpotOf(const Rect& item, Size view, float scale) {
     return Spot{x_edge, x, y_edge, y, {}};
 }
 
+Spot SpotHolding(const Rect& item, Corner corner, Size view, float scale) {
+    const bool right = corner == Corner::kTopRight || corner == Corner::kBottomRight;
+    const bool bottom = corner == Corner::kBottomLeft || corner == Corner::kBottomRight;
+    const auto far_off = [](std::uint32_t whole, std::int32_t at, std::uint32_t size) {
+        return static_cast<float>(static_cast<std::int64_t>(whole) - at - size);
+    };
+    return Spot{
+        right ? Edge::kFar : Edge::kNear,
+        (right ? far_off(view.width, item.x, item.width) : static_cast<float>(item.x)) / scale,
+        bottom ? Edge::kFar : Edge::kNear,
+        (bottom ? far_off(view.height, item.y, item.height) : static_cast<float>(item.y)) / scale,
+        {}};
+}
+
 Rect PlaceAt(const Spot& spot, Size item, Size view, float scale) {
     return Rect{
         Back(spot.x_edge, spot.x, item.width, view.width, scale),
         Back(spot.y_edge, spot.y, item.height, view.height, scale), item.width, item.height};
-}
-
-Result<Spots> LoadSpots(const std::filesystem::path& file) {
-    const runtime::TextRead read = runtime::ReadTextFile(file, true, kLargestFile);
-    if (!read) return fail(read.error);
-    Spots spots;
-    if (read.missing) return spots;
-    const json root = json::parse(read.text, nullptr, false);
-    if (!root.is_object()) return fail(file.string() + " is not a JSON object");
-    for (std::size_t i = 0; i < kItemCount; ++i) {
-        if (const auto entry = root.find(kItemNames[i]); entry != root.end()) spots[i] = ReadSpot(*entry);
-    }
-    return spots;
-}
-
-Result<void> SaveSpots(const std::filesystem::path& file, const Spots& spots) {
-    json root = json::object();
-    for (std::size_t i = 0; i < kItemCount; ++i) {
-        if (!spots[i]) continue;
-        root[std::string(kItemNames[i])] = {
-            {"x_edge", kEdgeNames[static_cast<std::size_t>(spots[i]->x_edge)]},
-            {"x", spots[i]->x},
-            {"y_edge", kEdgeNames[static_cast<std::size_t>(spots[i]->y_edge)]},
-            {"y", spots[i]->y},
-            {"base", spots[i]->base}};
-    }
-    return runtime::AtomicWritePrivate(file, root.dump(2) + "\n");
 }
 
 }

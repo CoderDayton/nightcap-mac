@@ -18,6 +18,7 @@
 #include <cstdio>
 #include <mutex>
 #include <optional>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -93,13 +94,33 @@ struct Signal {
     }
 };
 
+// How one overlay is drawn. Edit mode sets each its own.
+struct Look {
+    float scale = 0;
+    float opacity = 0;
+    friend bool operator==(const Look&, const Look&) = default;
+};
+
 struct Shown {
     std::string place;
     bool flag = false;
-    float scale = 0;
     float room = 0;
+    Look popup;
+    Look hud;
     hud::HudReading reading;
 };
+
+// Each has its own font size, which would otherwise be set again for every one drawn.
+struct Rasters {
+    explicit Rasters(const std::filesystem::path& fonts) : popup(fonts), hud(fonts) {}
+    hud::Raster popup;
+    hud::Raster hud;
+};
+
+std::string_view StatsName(const config::OverlaySettings& settings) {
+    if (settings.fps && settings.ping) return "FPS and ping";
+    return settings.fps ? "FPS" : "Ping";
+}
 
 }
 
@@ -112,8 +133,8 @@ struct ServerInfoOverlay::State {
     void Watch();
     void Apply(const config::OverlaySettings& next, bool log);
     void OnPlace(const GeoResult& result);
-    bool Render(hud::Raster& raster, const StatsView& view, Shown& shown, float scale, float room, bool flag,
-                bool want_popup, bool want_hud);
+    bool Render(Rasters& rasters, const StatsView& view, Shown& shown, const Look& popup, const Look& hud, float room,
+                bool flag, bool want_popup, bool want_hud);
 
     OverlayOptions options;
     std::mutex control;
@@ -157,17 +178,18 @@ std::shared_ptr<const graphics::OverlayBitmap> ToBitmap(hud::Image image, std::u
 
 }
 
-bool ServerInfoOverlay::State::Render(hud::Raster& raster, const StatsView& view, Shown& shown, float scale, float room,
-                                      bool flag, bool want_popup, bool want_hud) {
-    if (scale != shown.scale) {
-        popup_bitmap.reset();
-        hud_bitmap.reset();
-        shown.place.clear();
-        shown.scale = scale;
-    }
+bool ServerInfoOverlay::State::Render(Rasters& rasters, const StatsView& view, Shown& shown, const Look& popup,
+                                      const Look& hud, float room, bool flag, bool want_popup, bool want_hud) {
+    // A fading popup has no place left to draw again.
+    if (popup != shown.popup && (popup.scale != shown.popup.scale || !view.place.empty())) popup_bitmap.reset();
+    if (hud != shown.hud) hud_bitmap.reset();
+    shown.popup = popup;
+    shown.hud = hud;
+    rasters.popup.SetPanelOpacity(popup.opacity);
+    rasters.hud.SetPanelOpacity(hud.opacity);
     if (want_popup && !view.place.empty() &&
         (view.place != shown.place || flag != shown.flag || room != shown.room || popup_bitmap == nullptr)) {
-        std::optional<hud::Image> image = raster.Popup(view.place, scale, room, flag);
+        std::optional<hud::Image> image = rasters.popup.Popup(view.place, popup.scale, room, flag);
         if (!image) return false;
         popup_size = {image->width, image->height};
         popup_bitmap = ToBitmap(std::move(*image), ++bitmap_ids);
@@ -176,7 +198,7 @@ bool ServerInfoOverlay::State::Render(hud::Raster& raster, const StatsView& view
         shown.room = room;
     }
     if (want_hud && hud_bitmap == nullptr) {
-        std::optional<hud::Image> image = raster.Hud(shown.reading, scale);
+        std::optional<hud::Image> image = rasters.hud.Hud(shown.reading, hud.scale);
         if (!image) return false;
         hud_size = {image->width, image->height};
         hud_bitmap = ToBitmap(std::move(*image), ++bitmap_ids);
@@ -187,12 +209,11 @@ bool ServerInfoOverlay::State::Render(hud::Raster& raster, const StatsView& view
     };
     keep_solid(popup_solid, popup_size);
     keep_solid(hud_solid, hud_size);
-    shown.scale = scale;
     return true;
 }
 
 void ServerInfoOverlay::State::Run() {
-    hud::Raster raster(options.font_folder);
+    Rasters rasters(options.font_folder);
     StunPinger stun;
     std::vector<PacketEvent> events;
     std::uint64_t server_generation = 0;
@@ -231,14 +252,15 @@ void ServerInfoOverlay::State::Run() {
             stats.OnPing(stun.EstimateMs(now));
         }
         stats.OnFrames(stack.presented(), current.update_interval_ms);
-        const StatsView view = stats.View(current, stack.editing());
+        const bool editing = stack.editing();
+        const StatsView view = stats.View(current, editing);
         if (view.log_line) std::fprintf(stderr, "%s\n", view.log_line->c_str());
         const std::uint32_t width = stack.width();
         const std::uint32_t height = stack.height();
         const float scale = hud::QuantizeScale(stack.scale());
         const bool can_show = width > 0 && height > 0 && retry.Allowed(now, scale);
-        const bool want_popup = can_show && view.popup;
-        const bool want_hud = can_show && view.hud;
+        const bool want_popup = can_show && view.popup && (editing || !stack.hidden(overlay::Item::kLocation));
+        const bool want_hud = can_show && view.hud && (editing || !stack.hidden(overlay::Item::kStats));
         if (view.ping >= 0) rating = RatePing(view.ping, rating);
         if (current.fps || current.ping) drawn = {current.fps, view.fps, current.ping, view.ping, rating};
         const std::int64_t elapsed = fading ? now - last_tick : kFadeTickUs;
@@ -251,9 +273,15 @@ void ServerInfoOverlay::State::Run() {
         const bool hud_changed = !(drawn == shown.reading);
         shown.reading = drawn;
         if (hud_changed) hud_bitmap.reset();
-        const float room = hud::PopupTextRoom(width, scale);
+        const auto look = [&](overlay::Item item) {
+            const overlay::Style style = stack.StyleOf(item);
+            return Look{scale * style.size, style.opacity};
+        };
+        const Look popup_look = look(overlay::Item::kLocation), hud_look = look(overlay::Item::kStats);
+        const float room = hud::PopupTextRoom(width, popup_look.scale);
         const bool drawing = popup_opacity > 0.0 || hud_opacity > 0.0;
-        if (!Render(raster, view, shown, scale, room, current.location_flag, popup_opacity > 0.0, hud_opacity > 0.0)) {
+        if (!Render(rasters, view, shown, popup_look, hud_look, room, current.location_flag, popup_opacity > 0.0,
+                    hud_opacity > 0.0)) {
             popup_opacity = 0.0;
             hud_opacity = 0.0;
             fading = false;
@@ -279,12 +307,14 @@ void ServerInfoOverlay::State::Run() {
                     popup_bitmap, placed.popup.x, placed.popup.y, static_cast<float>(hud::Smoothstep(popup_opacity))};
                 layers[0].radius = static_cast<float>(popup_size.height) / 2.0F;
                 layers[0].solid = popup_solid;
+                layers[0].name = "Server location";
             }
             if (hud_on) {
                 layers[1].layer = {
                     hud_bitmap, placed.hud.x, placed.hud.y, static_cast<float>(hud::Smoothstep(hud_opacity))};
                 layers[1].radius = static_cast<float>(hud_size.height) / 2.0F;
                 layers[1].solid = hud_solid;
+                layers[1].name = StatsName(current);
             }
         }
         stack.Show(layers);
@@ -322,13 +352,16 @@ void ServerInfoOverlay::State::OnPlace(const GeoResult& result) {
 void ServerInfoOverlay::State::Apply(const config::OverlaySettings& next, bool log) {
     const std::lock_guard control_guard(control);
     std::unique_ptr<GeoLookup> retired_geo;
+    config::OverlaySettings before;
     {
         const std::lock_guard guard(lock);
-        settings = next;
+        before = std::exchange(settings, next);
         if (log) std::fprintf(stderr, "%s\n", DescribeOverlay(next).c_str());
     }
     options.stack->SetBase(overlay::Item::kLocation, std::to_string(next.location_offset));
     options.stack->SetBase(overlay::Item::kStats, OverlayPositionName(next.position));
+    if (next.location && !before.location) options.stack->Unhide(overlay::Item::kLocation);
+    if ((next.fps && !before.fps) || (next.ping && !before.ping)) options.stack->Unhide(overlay::Item::kStats);
     if (options.on_settings) options.on_settings(next);
     if (next.location && geo == nullptr && options.fetch) {
         auto made = std::make_unique<GeoLookup>(options.fetch, options.geo_cache_file,

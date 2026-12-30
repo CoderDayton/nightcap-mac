@@ -74,7 +74,7 @@ absolute paths; a relative one is ignored with a log line.
 | `~/.local/state/nightcap/logs/update-canary/` | logs of the last 10 test launches |
 | `~/.local/state/nightcap/support/` | support bundles (newest 5) |
 | `~/.local/state/nightcap/window-state.json`, `ClientAppSettings.json` | saved window geometry; the merged FFlags handed to the client |
-| `~/.local/state/nightcap/overlay.json` | where you dragged each overlay (mode 0600) |
+| `~/.local/state/nightcap/overlay.json` | where you put each overlay, its size, opacity and whether it is hidden (mode 0600) |
 | `~/.local/state/nightcap/servers.json` | the servers you played on, newest first, for Home and Servers, with how you joined each and a private server's link or access code so Rejoin can repeat the join, and the server's location when Server location found it (mode 0600; `launcher.server_history` entries) |
 | `~/.local/state/nightcap/play_time.json` | time in game per place and when it was last played, for Servers (mode 0600; the 500 most recently played places; `launcher.play_time`) |
 | `~/.local/state/nightcap/app-menu-asked` | written once the AppImage has asked about the app menu, so it asks only once |
@@ -140,7 +140,7 @@ Dotted names are nested keys. Defaults are what a missing key means.
 | `overlay.fps`, `overlay.ping` | `false` | `NIGHTCAP_OVERLAY_FPS`, `NIGHTCAP_OVERLAY_PING` | on-screen readouts, under Metal and OpenGL. Ping times one STUN request a second to the Roblox STUN server in the game server's datacentre (`.65` to `.79` of its /24, UDP 3478); where there is none, no ping is shown |
 | `overlay.position` | `bottom_left` | `NIGHTCAP_OVERLAY_POSITION` | `top_center`, `top_right`, `bottom_left`, `bottom_center`, `bottom_right` |
 | `overlay.update_interval_ms` | `500` | `NIGHTCAP_OVERLAY_UPDATE_INTERVAL_MS` | how often the frame rate and ping change: `250`, `500`, `1000`, `2000` or `4000` ms |
-| `overlay.edit_key` | `f8` | `NIGHTCAP_OVERLAY_EDIT_KEY` | opens edit mode, where overlays are dragged into place: `off`, `f1` to `f8`, `f10`, `pause`, `insert`, `home`, `end`, `page_up` or `page_down`. Holding Shift while dragging snaps to a grid. The key, Esc or the X in the corner closes it. Keys other than the function keys do nothing while a text box has the keyboard. A new `overlay.position` or `overlay.location_offset` puts that overlay back |
+| `overlay.edit_key` | `f8` | `NIGHTCAP_OVERLAY_EDIT_KEY` | opens edit mode, where overlays are moved, resized (50% to 250%), made more or less see-through, and hidden: `off`, `f1` to `f8`, `f10`, `pause`, `insert`, `home`, `end`, `page_up` or `page_down`. Dragged overlays snap to the screen and to each other, or to a grid while Shift is held. The key, Esc or the X in the corner closes it. Keys other than the function keys do nothing while a text box has the keyboard. A new `overlay.position` or `overlay.location_offset` puts that overlay back |
 | `window.width`, `window.height` | `1280`, `720` | `NIGHTCAP_WIN_WIDTH`, `NIGHTCAP_WIN_HEIGHT` | starting size in desktop units; the saved size wins afterwards |
 | `window.title` | `Roblox` | `NIGHTCAP_WIN_TITLE` | not empty |
 | `window.high_dpi` | `false` | `NIGHTCAP_WIN_HIGH_DPI` | render at physical pixel density |
@@ -185,7 +185,7 @@ accepted and ignored; `testing_latest_only` is ignored with a warning; any
 Roblox's Mac client expects a Mac. Nightcap makes these behave the Linux way:
 
 - **F11** toggles fullscreen.
-- **F8** lets you drag the overlays around (`overlay.edit_key`).
+- **F8** lets you move, resize, fade and hide the overlays (`overlay.edit_key`).
 - **Ctrl + left click** is a left click. On a Mac it would be a right click.
 - **Middle and side buttons** reach Roblox as the middle button and the two
   extra buttons, as a Mac mouse would send them.

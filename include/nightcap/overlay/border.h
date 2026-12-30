@@ -18,7 +18,6 @@ public:
         hovered_ = hovered;
         held_ = held;
     }
-    void Clear() { *this = Border{}; }
 
     // False once it has settled.
     bool Step(float seconds);

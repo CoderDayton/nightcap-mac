@@ -127,7 +127,8 @@
 #include "nightcap/session/discord_presence.h"
 #endif
 #ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
-#include "nightcap/session/edit_bar.h"
+#include "nightcap/overlay/editor.h"
+#include "nightcap/session/overlay_text.h"
 #include "nightcap/session/server_info_overlay.h"
 #endif
 #ifdef NIGHTCAP_HAS_ONLINE_LOOKUPS
@@ -1029,7 +1030,7 @@ void watch_game(const nightcap::config::Settings& settings, const nightcap::runt
             nightcap::darwin::set_datagram_observer(hook);
         };
         auto editor = std::make_shared<nightcap::overlay::Editor>(
-            options.stack, nightcap::session::MakeEditBarPainter(options.font_folder));
+            options.stack, nightcap::session::MakeTextDrawer(options.font_folder), &nightcap::session::KeyName);
         options.on_settings = [editor](const nightcap::config::OverlaySettings& now) {
             editor->SetKey(static_cast<std::uint32_t>(now.edit_key));
         };

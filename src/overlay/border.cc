@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "nightcap/overlay/fade.h"
+
 namespace nightcap::overlay {
 namespace {
 
@@ -15,13 +17,6 @@ constexpr float kHoverThickness = 1.5F;
 constexpr float kHoverOpacity = 0.55F;
 constexpr float kHoverSeconds = 0.12F;
 constexpr float kOvershoot = 2.6F;  // peaks a fifth past the full thickness
-
-// True while it still moves.
-bool Approach(float& value, bool on, float step) {
-    const float target = on ? 1.0F : 0.0F;
-    value = on ? std::min(target, value + step) : std::max(target, value - step);
-    return value != target;
-}
 
 float Pop(float t) {
     const float back = t - 1.0F;
@@ -55,12 +50,12 @@ std::shared_ptr<const graphics::OverlayBitmap> Ring(Size item, std::int32_t pad,
 }
 
 bool Border::Step(float seconds) {
-    const bool hovering = Approach(hover_, hovered_, seconds / kHoverSeconds);
-    return Approach(out_, held_, seconds / kSeconds) || hovering;
+    const bool hovering = Toward(hover_, hovered_ ? 1.0F : 0.0F, seconds / kHoverSeconds);
+    return Toward(out_, held_ ? 1.0F : 0.0F, seconds / kSeconds) || hovering;
 }
 
 graphics::OverlayLayer Border::Around(const Rect& item, float radius, float scale) {
-    const float soft = hover_ * hover_ * (3.0F - 2.0F * hover_), out = Pop(out_);
+    const float soft = Eased(hover_), out = Pop(out_);
     const float thickness = std::lerp(kHoverThickness * soft, kThickness, out) * scale;
     const float opacity = std::lerp(kHoverOpacity * soft, 1.0F, std::min(out, 1.0F));
     if (thickness <= 0.0F || opacity <= 0.0F) return {};

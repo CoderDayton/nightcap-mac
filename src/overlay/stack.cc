@@ -9,13 +9,19 @@
 #include <cstdio>
 #include <utility>
 
+#include "nightcap/overlay/fade.h"
+
 namespace nightcap::overlay {
 namespace {
 
 constexpr float kDim = 0.6F;
 constexpr float kGuide = 0.6F;
-constexpr float kCloseMargin = 16.0F;
-constexpr float kSolidSeconds = 0.2F;
+constexpr float kGhost = 0.3F;
+constexpr float kToolbarMargin = 16.0F;
+constexpr float kCardGap = 10.0F;
+constexpr float kCardMargin = 8.0F;
+constexpr float kFadeSeconds = 0.2F;
+constexpr float kCardSeconds = 0.12F;
 
 bool SameLayer(const graphics::OverlayLayer& a, const graphics::OverlayLayer& b) {
     return a.bitmap == b.bitmap && a.x == b.x && a.y == b.y && a.opacity == b.opacity;
@@ -44,16 +50,19 @@ std::int32_t Pixels(float points, float scale) {
 
 }
 
-std::shared_ptr<Stack> Stack::Create(std::filesystem::path spots_file) {
+std::shared_ptr<Stack> Stack::Create(std::filesystem::path file) {
     std::shared_ptr<Stack> stack(new Stack());
-    stack->spots_file_ = std::move(spots_file);
-    if (stack->spots_file_.empty()) return stack;
-    if (Result<Spots> loaded = LoadSpots(stack->spots_file_)) {
-        stack->spots_ = std::move(*loaded);
+    stack->file_ = std::move(file);
+    if (stack->file_.empty()) return stack;
+    if (Result<Saved> loaded = Load(stack->file_)) {
+        stack->saved_ = std::move(*loaded);
     } else {
         std::fprintf(stderr, "  [overlay] saved places ignored: %s\n", loaded.error().message.c_str());
     }
-    stack->NoteMoved();
+    for (std::size_t i = 0; i < kItemCount; ++i) {
+        stack->items_[i].presence = stack->saved_.styles[i].hidden ? 0.0F : 1.0F;
+    }
+    stack->NoteSaved();
     return stack;
 }
 
@@ -64,7 +73,7 @@ std::unique_ptr<Stack::Attachment> Stack::Attach(std::function<void()> changed) 
     if (attached_.empty()) {
         // Frames went uncounted while nothing was attached, so a count carried over would read as a low frame rate.
         presented_.store(0, std::memory_order_relaxed);
-        view_.store(0, std::memory_order_relaxed);
+        if (graphics::CurrentOverlaySource().get() != this) view_.store(0, std::memory_order_relaxed);
         graphics::SetOverlaySource(shared_from_this());
     }
     const std::uint64_t id = ++last_id_;
@@ -75,11 +84,12 @@ std::unique_ptr<Stack::Attachment> Stack::Attach(std::function<void()> changed) 
 void Stack::Detach(std::uint64_t id) {
     const std::lock_guard guard(lock_);
     attached_.erase(id);
-    if (!attached_.empty()) return;
-    // No more frames come to finish a fade.
-    solid_ = 0.0F;
+    // Edit mode still fading out lets go of the renderer itself.
+    if (!attached_.empty() || (open_ > 0.0F && width() > 0)) return;
+    open_ = 0.0F;
     animating_.store(false, std::memory_order_relaxed);
     if (graphics::CurrentOverlaySource().get() == this) graphics::SetOverlaySource(nullptr);
+    Rebuild();
 }
 
 bool Stack::HasAttachments() const {
@@ -95,123 +105,234 @@ void Stack::Show(std::span<const ItemLayer> layers) {
     const std::lock_guard guard(lock_);
     bool changed = false;
     for (const ItemLayer& next : layers) {
-        const auto index = static_cast<std::size_t>(next.item);
-        radii_[index] = next.radius;
-        if (SameLayer(items_[index], next.layer) && solids_[index] == next.solid) continue;
-        items_[index] = next.layer;
-        solids_[index] = next.solid;
+        Shown& item = items_[static_cast<std::size_t>(next.item)];
+        item.radius = next.radius;
+        if (!next.name.empty()) item.name = next.name;
+        if (SameLayer(item.layer, next.layer) && item.solid == next.solid) continue;
+        item.layer = next.layer;
+        item.solid = next.solid;
         changed = true;
     }
     if (changed) Rebuild();
 }
 
 Rect Stack::Placed(std::size_t item) const {
-    const graphics::OverlayLayer& layer = items_[item];
+    const graphics::OverlayLayer& layer = items_[item].layer;
     const Size size{layer.bitmap->width, layer.bitmap->height};
-    if (!spots_[item] || width() == 0 || height() == 0) return {layer.x, layer.y, size.width, size.height};
-    return PlaceAt(*spots_[item], size, {width(), height()}, scale());
+    const std::optional<Spot>& spot = saved_.spots[item];
+    if (!spot || width() == 0 || height() == 0) return {layer.x, layer.y, size.width, size.height};
+    return PlaceAt(*spot, size, {width(), height()}, scale());
 }
 
 std::optional<Rect> Stack::Where(Item item) const {
     const std::lock_guard guard(lock_);
     const auto index = static_cast<std::size_t>(item);
-    if (items_[index].bitmap == nullptr) return std::nullopt;
+    if (items_[index].layer.bitmap == nullptr) return std::nullopt;
     return Placed(index);
 }
 
-std::optional<Rect> Stack::Bar() const {
-    if (!edit_ || edit_->bar == nullptr) return std::nullopt;
-    const std::uint32_t wide = edit_->bar->width, high = edit_->bar->height;
-    return Rect{
-        (static_cast<std::int32_t>(width()) - static_cast<std::int32_t>(wide)) / 2,
-        (static_cast<std::int32_t>(height()) - static_cast<std::int32_t>(high)) / 2, wide, high};
-}
-
-std::optional<Rect> Stack::BarRect() const {
+std::string Stack::NameOf(Item item) const {
     const std::lock_guard guard(lock_);
-    return Bar();
+    return std::string(items_[static_cast<std::size_t>(item)].name);
 }
 
-std::optional<Rect> Stack::CloseButton() const {
-    if (!edit_ || edit_->close == nullptr) return std::nullopt;
-    const std::uint32_t wide = edit_->close->width, high = edit_->close->height;
-    const std::int32_t margin = Pixels(kCloseMargin, scale());
+std::optional<Rect> Stack::PlacedToolbar() const {
+    if (!edit_ || edit_->toolbar == nullptr) return std::nullopt;
+    const std::uint32_t wide = edit_->toolbar->width, high = edit_->toolbar->height;
+    const std::int32_t margin = Pixels(kToolbarMargin, scale());
     return Rect{static_cast<std::int32_t>(width()) - static_cast<std::int32_t>(wide) - margin, margin, wide, high};
 }
 
-std::optional<Rect> Stack::CloseRect() const {
+std::optional<Rect> Stack::ToolbarRect() const {
     const std::lock_guard guard(lock_);
-    return CloseButton();
+    return PlacedToolbar();
+}
+
+std::optional<Rect> Stack::PlacedCard() const {
+    if (!edit_ || edit_->card == nullptr || !edit_->hover) return std::nullopt;
+    if (edit_->card_at) return edit_->card_at;
+    const auto index = static_cast<std::size_t>(*edit_->hover);
+    if (items_[index].layer.bitmap == nullptr) return std::nullopt;
+    const Rect item = Placed(index);
+    const std::uint32_t wide = edit_->card->width, high = edit_->card->height;
+    const std::int32_t gap = Pixels(kCardGap, scale()), margin = Pixels(kCardMargin, scale());
+    const auto inside = [&](std::int32_t at, std::uint32_t size, std::uint32_t view) {
+        const std::int32_t last = static_cast<std::int32_t>(view) - static_cast<std::int32_t>(size) - margin;
+        return std::max(margin, std::min(at, last));
+    };
+    const std::int32_t below = item.y + static_cast<std::int32_t>(item.height) + gap;
+    const std::int32_t above = item.y - gap - static_cast<std::int32_t>(high);
+    const bool fits_below = below + static_cast<std::int32_t>(high) + margin <= static_cast<std::int32_t>(height());
+    const bool fits_above = above >= margin;
+    // Towards the middle of the screen, unless only the other side has room.
+    const bool low = 2 * item.y + static_cast<std::int32_t>(item.height) > static_cast<std::int32_t>(height());
+    const bool up = low ? fits_above || !fits_below : fits_above && !fits_below;
+    const std::int32_t left = item.x + (static_cast<std::int32_t>(item.width) - static_cast<std::int32_t>(wide)) / 2;
+    return Rect{inside(left, wide, width()), inside(up ? above : below, high, height()), wide, high};
+}
+
+std::optional<Rect> Stack::CardRect() const {
+    const std::lock_guard guard(lock_);
+    return PlacedCard();
+}
+
+std::optional<Point> Stack::PlacedCorner(std::size_t item, Corner corner) const {
+    if (items_[item].layer.bitmap == nullptr) return std::nullopt;
+    const Rect at = Placed(item);
+    // On the curve of a rounded corner, not out where the square one would be.
+    const float inset = items_[item].radius * (1.0F - std::sqrt(0.5F));
+    const bool right = corner == Corner::kTopRight || corner == Corner::kBottomRight;
+    const bool bottom = corner == Corner::kBottomLeft || corner == Corner::kBottomRight;
+    const auto left = static_cast<float>(at.x), top = static_cast<float>(at.y);
+    return Point{
+        right ? left + static_cast<float>(at.width) - inset : left + inset,
+        bottom ? top + static_cast<float>(at.height) - inset : top + inset};
+}
+
+std::optional<Point> Stack::CornerOf(Item item, Corner corner) const {
+    const std::lock_guard guard(lock_);
+    return PlacedCorner(static_cast<std::size_t>(item), corner);
+}
+
+void Stack::StartAnimating() {
+    if (!animating_.exchange(true, std::memory_order_relaxed)) stepped_at_ = std::chrono::steady_clock::now();
 }
 
 void Stack::Animate() {
     const auto now = std::chrono::steady_clock::now();
     const float seconds = std::chrono::duration<float>(now - stepped_at_).count();
     stepped_at_ = now;
-    const float solid = edit_ ? 1.0F : 0.0F, step = seconds / kSolidSeconds;
-    solid_ = edit_ ? std::min(solid, solid_ + step) : std::max(solid, solid_ - step);
-    bool moving = solid_ != solid;
-    for (Border& border : borders_) moving = border.Step(seconds) || moving;
+    const float step = seconds / kFadeSeconds, quick = seconds / kCardSeconds;
+    const bool edits = edit_.has_value();
+    bool moving = Toward(open_, edits ? 1.0F : 0.0F, step);
+    moving |= Toward(toolbar_.shown, edits && edit_->toolbar != nullptr ? 1.0F : 0.0F, step);
+    moving |= Toward(card_.shown, edits && edit_->card != nullptr ? 1.0F : 0.0F, quick);
+    moving |= Toward(grip_.shown, edits && edit_->grip != nullptr ? 1.0F : 0.0F, quick);
+    for (std::size_t i = 0; i < kItemCount; ++i) {
+        Shown& item = items_[i];
+        const bool gone = saved_.styles[i].hidden;
+        const bool solid = edits && !gone && edit_->preview != static_cast<Item>(i);
+        moving |= item.border.Step(seconds);
+        moving |= Toward(item.solidity, solid ? 1.0F : 0.0F, step);
+        moving |= Toward(item.presence, !gone ? 1.0F : edits ? kGhost : 0.0F, step);
+    }
+    if (open_ == 0.0F && !edits) {
+        toolbar_ = card_ = grip_ = {};
+        if (attached_.empty() && graphics::CurrentOverlaySource().get() == this) graphics::SetOverlaySource(nullptr);
+    }
     animating_.store(moving, std::memory_order_relaxed);
 }
 
+void Stack::DrawEditor(graphics::OverlayFrame& frame) {
+    const float open = Eased(open_);
+    frame.count = kToolbarLayer + 1;
+    frame.layers[0] = Filled({0, 0, width(), height()}, 0, kDim * open);
+    if (edit_) {
+        const std::int32_t line = Pixels(1.0F, scale());
+        const auto thick = static_cast<std::uint32_t>(line);
+        if (edit_->guide_x) {
+            frame.layers[kFirstGuideLayer] = Filled({*edit_->guide_x - line / 2, 0, thick, height()}, 255, kGuide);
+        }
+        if (edit_->guide_y) {
+            frame.layers[kFirstGuideLayer + 1] = Filled({0, *edit_->guide_y - line / 2, width(), thick}, 255, kGuide);
+        }
+        if (const std::optional<Rect> at = PlacedToolbar()) toolbar_.layer = {edit_->toolbar, at->x, at->y, 1.0F};
+        if (const std::optional<Rect> at = PlacedCard()) card_.layer = {edit_->card, at->x, at->y, 1.0F};
+        const std::optional<Point> corner = edit_->grip != nullptr && edit_->hover
+                                                ? PlacedCorner(static_cast<std::size_t>(*edit_->hover), edit_->corner)
+                                                : std::nullopt;
+        if (corner) {
+            const float half = static_cast<float>(edit_->grip->width) / 2.0F;
+            grip_.layer = {
+                edit_->grip, static_cast<std::int32_t>(std::lround(corner->x - half)),
+                static_cast<std::int32_t>(std::lround(corner->y - half)), 1.0F};
+        }
+    }
+    const auto draw = [&](std::size_t layer, const Fading& fading) {
+        if (fading.shown <= 0.0F) return;
+        frame.layers[layer] = fading.layer;
+        frame.layers[layer].opacity = Eased(fading.shown) * open;
+    };
+    draw(kGripLayer, grip_);
+    draw(kCardLayer, card_);
+    draw(kToolbarLayer, toolbar_);
+}
+
 void Stack::Rebuild() {
-    const bool any =
-        std::ranges::any_of(items_, [](const graphics::OverlayLayer& layer) { return layer.bitmap != nullptr; });
-    const bool edits = edit_.has_value() && width() > 0 && height() > 0;
+    const bool any = std::ranges::any_of(
+        items_, [](const Shown& item) { return item.layer.bitmap != nullptr && item.presence > 0.0F; });
+    const bool edits = (edit_.has_value() || open_ > 0.0F) && width() > 0 && height() > 0;
     if (!any && !edits) {
         frame_.store(nullptr);
         return;
     }
     auto frame = std::make_shared<graphics::OverlayFrame>();
-    frame->count = edits ? kCloseLayer + 1 : kFirstBorderLayer;
+    frame->count = kFirstBorderLayer;
     for (std::size_t i = 0; i < kItemCount; ++i) {
-        if (items_[i].bitmap == nullptr) continue;
+        Shown& item = items_[i];
+        if (item.layer.bitmap == nullptr || item.presence <= 0.0F) continue;
         const Rect at = Placed(i);
-        graphics::OverlayLayer& layer = frame->layers[kFirstItemLayer + i] = items_[i];
+        graphics::OverlayLayer& layer = frame->layers[kFirstItemLayer + i] = item.layer;
         layer.x = at.x;
         layer.y = at.y;
-        if (solid_ > 0.0F && solids_[i] != nullptr) {
-            const float eased = solid_ * solid_ * (3.0F - 2.0F * solid_);
-            frame->layers[kFirstSolidLayer + i] = {solids_[i], at.x, at.y, eased * layer.opacity};
+        layer.opacity *= item.presence;
+        if (item.solidity > 0.0F && item.solid != nullptr) {
+            frame->layers[kFirstSolidLayer + i] = {item.solid, at.x, at.y, Eased(item.solidity) * layer.opacity};
         }
-        if (edits) frame->layers[kFirstBorderLayer + i] = borders_[i].Around(at, radii_[i], scale());
-    }
-    if (edits) {
-        const std::int32_t line = Pixels(1.0F, scale());
-        const auto thick = static_cast<std::uint32_t>(line);
-        frame->layers[0] = Filled({0, 0, width(), height()}, 0, kDim);
-        if (edit_->guide_x) {
-            const std::int32_t middle = (static_cast<std::int32_t>(width()) - line) / 2;
-            frame->layers[kFirstGuideLayer] = Filled({middle, 0, thick, height()}, 255, kGuide);
-        }
-        if (edit_->guide_y) {
-            const std::int32_t middle = (static_cast<std::int32_t>(height()) - line) / 2;
-            frame->layers[kFirstGuideLayer + 1] = Filled({0, middle, width(), thick}, 255, kGuide);
-        }
-        if (const std::optional<Rect> bar = Bar()) frame->layers[kBarLayer] = {edit_->bar, bar->x, bar->y, 1.0F};
-        if (const std::optional<Rect> close = CloseButton()) {
-            frame->layers[kCloseLayer] = {edit_->close, close->x, close->y, 1.0F};
+        if (edits) {
+            frame->layers[kFirstBorderLayer + i] = item.border.Around(at, item.radius, scale());
+            frame->layers[kFirstBorderLayer + i].opacity *= Eased(open_);
         }
     }
+    if (edits) DrawEditor(*frame);
     frame_.store(std::move(frame));
 }
 
-void Stack::NoteMoved() {
-    std::uint32_t moved = 0;
-    for (std::size_t i = 0; i < kItemCount; ++i) moved |= (spots_[i] ? 1U : 0U) << i;
-    if (moved_.exchange(moved, std::memory_order_relaxed) != moved) Tell();
+void Stack::NoteSaved() {
+    std::uint32_t moved = 0, hidden = 0;
+    for (std::size_t i = 0; i < kItemCount; ++i) {
+        moved |= (saved_.spots[i] ? 1U : 0U) << i;
+        hidden |= (saved_.styles[i].hidden ? 1U : 0U) << i;
+    }
+    const bool changed = moved_.exchange(moved, std::memory_order_relaxed) != moved;
+    if (hidden_.exchange(hidden, std::memory_order_relaxed) != hidden || changed) Tell();
+}
+
+Style Stack::StyleOf(Item item) const {
+    const std::lock_guard guard(lock_);
+    return saved_.styles[static_cast<std::size_t>(item)];
+}
+
+void Stack::SetStyle(Item item, const Style& style) {
+    const std::lock_guard guard(lock_);
+    Style& have = saved_.styles[static_cast<std::size_t>(item)];
+    const Style next = Stepped(style);
+    if (have == next) return;
+    have = next;
+    StartAnimating();
+    NoteSaved();
+    Rebuild();
+    Tell();
+}
+
+void Stack::Unhide(Item item) {
+    if (!hidden(item)) return;
+    Style style = StyleOf(item);
+    style.hidden = false;
+    SetStyle(item, style);
+    SaveChanges();
 }
 
 void Stack::SetBase(Item item, const std::string& base) {
     const std::lock_guard guard(lock_);
     const auto index = static_cast<std::size_t>(item);
     bases_[index] = base;
-    if (!spots_[index] || spots_[index]->base == base) return;
-    spots_[index].reset();
-    NoteMoved();
+    std::optional<Spot>& spot = saved_.spots[index];
+    if (!spot || spot->base == base) return;
+    spot.reset();
+    NoteSaved();
     Rebuild();
-    Save();
+    Write();
 }
 
 void Stack::Move(Item item, const Rect& to) {
@@ -220,23 +341,36 @@ void Stack::Move(Item item, const Rect& to) {
     const auto index = static_cast<std::size_t>(item);
     Spot spot = SpotOf(to, {width(), height()}, scale());
     spot.base = bases_[index];
-    if (spots_[index] == spot) return;
-    spots_[index] = std::move(spot);
-    NoteMoved();
+    if (saved_.spots[index] == spot) return;
+    saved_.spots[index] = std::move(spot);
+    NoteSaved();
     Rebuild();
 }
 
-void Stack::ForgetSpots() {
+void Stack::Hold(Item item, Corner corner) {
     const std::lock_guard guard(lock_);
-    spots_ = {};
-    NoteMoved();
+    const auto index = static_cast<std::size_t>(item);
+    if (width() == 0 || height() == 0 || items_[index].layer.bitmap == nullptr) return;
+    Spot spot = SpotHolding(Placed(index), corner, {width(), height()}, scale());
+    spot.base = bases_[index];
+    saved_.spots[index] = std::move(spot);
+    NoteSaved();
     Rebuild();
-    Save();
 }
 
-void Stack::SaveSpots() {
+void Stack::Reset() {
     const std::lock_guard guard(lock_);
-    Save();
+    saved_ = {};
+    StartAnimating();
+    NoteSaved();
+    Rebuild();
+    Tell();
+    Write();
+}
+
+void Stack::SaveChanges() {
+    const std::lock_guard guard(lock_);
+    Write();
 }
 
 void Stack::FinishSaving() {
@@ -244,13 +378,13 @@ void Stack::FinishSaving() {
     if (saving_.valid()) saving_.wait();
 }
 
-void Stack::Save() {
-    if (spots_file_.empty()) return;
+void Stack::Write() {
+    if (file_.empty()) return;
     // One write at a time, so the newest is the one left on disk.
     if (saving_.valid()) saving_.wait();
-    saving_ = std::async(std::launch::async, [file = spots_file_, spots = spots_] {
-        if (const Result<void> saved = overlay::SaveSpots(file, spots); !saved) {
-            std::fprintf(stderr, "  [overlay] places not saved: %s\n", saved.error().message.c_str());
+    saving_ = std::async(std::launch::async, [file = file_, saved = saved_] {
+        if (const Result<void> written = Save(file, saved); !written) {
+            std::fprintf(stderr, "  [overlay] places not saved: %s\n", written.error().message.c_str());
         }
     });
 }
@@ -261,15 +395,10 @@ void Stack::Edit(std::optional<EditLook> look) {
     edit_ = std::move(look);
     editing_.store(edit_.has_value(), std::memory_order_relaxed);
     for (std::size_t i = 0; i < kItemCount; ++i) {
-        if (!edit_) {
-            borders_[i].Clear();
-            continue;
-        }
-        borders_[i].Set(edit_->hover == static_cast<Item>(i), edit_->held == static_cast<Item>(i));
+        const auto item = static_cast<Item>(i);
+        items_[i].border.Set(edit_ && edit_->hover == item, edit_ && edit_->held == item);
     }
-    if (!animating_.exchange(edit_.has_value() || solid_ > 0.0F, std::memory_order_relaxed)) {
-        stepped_at_ = std::chrono::steady_clock::now();
-    }
+    StartAnimating();
     Rebuild();
     if (toggled) Tell();
 }

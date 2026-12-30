@@ -896,7 +896,9 @@ if(TARGET Nightcap::WindowSupport)
 
 endif()
 
-add_executable(overlay_test overlay/border_test.cc overlay/editor_test.cc overlay/grid_test.cc overlay/spot_test.cc overlay/stack_test.cc)
+add_executable(overlay_test
+  overlay/border_test.cc overlay/editor_test.cc overlay/grid_test.cc overlay/saved_test.cc overlay/snap_test.cc
+  overlay/spot_test.cc overlay/stack_test.cc)
 target_link_libraries(overlay_test PRIVATE Nightcap::Overlay Nightcap::CompileOptions GTest::gtest_main)
 gtest_discover_tests(overlay_test)
 

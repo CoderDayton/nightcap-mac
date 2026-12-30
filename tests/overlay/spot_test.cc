@@ -5,8 +5,6 @@
 
 #include <gtest/gtest.h>
 
-#include "support/scratch.h"
-
 namespace nightcap::overlay {
 namespace {
 
@@ -34,27 +32,12 @@ TEST(Spot, StaysInsideASmallerView) {
     EXPECT_EQ(PlaceAt(spot, {400, 40}, {320, 200}, 1.0F).x, 0);
 }
 
-TEST(SpotFile, KeepsSpotsAndSkipsWhatItCannotUse) {
-    const test_support::ScratchDir scratch;
-    const std::filesystem::path file = scratch.path() / "state/overlay.json";
-    const Result<Spots> missing = LoadSpots(file);
-    ASSERT_TRUE(missing);
-    EXPECT_EQ(*missing, Spots{});
-
-    Spots spots;
-    spots[1] = Spot{Edge::kFar, 24.5F, Edge::kMiddle, -3.0F, "bottom_left"};
-    std::filesystem::create_directories(file.parent_path());
-    ASSERT_TRUE(SaveSpots(file, spots));
-    const Result<Spots> read = LoadSpots(file);
-    ASSERT_TRUE(read);
-    EXPECT_EQ(*read, spots);
-
-    test_support::WriteFile(file, R"({"stats":{"x_edge":"sideways","x":1,"y_edge":"far","y":2,"base":""},"later":7})");
-    const Result<Spots> odd = LoadSpots(file);
-    ASSERT_TRUE(odd);
-    EXPECT_EQ(*odd, Spots{});
-    test_support::WriteFile(file, "[1,");
-    EXPECT_FALSE(LoadSpots(file));
+TEST(Spot, HoldsACornerWhileTheItemChangesSize) {
+    const Rect at{500, 300, 100, 40};
+    const Size view{1000, 600};
+    EXPECT_EQ(PlaceAt(SpotHolding(at, Corner::kTopLeft, view, 2.0F), {200, 80}, view, 2.0F), (Rect{500, 300, 200, 80}));
+    EXPECT_EQ(PlaceAt(SpotHolding(at, Corner::kBottomRight, view, 1.0F), {200, 80}, view, 1.0F),
+              (Rect{400, 260, 200, 80}));
 }
 
 }

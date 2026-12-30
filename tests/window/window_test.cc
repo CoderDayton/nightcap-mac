@@ -541,7 +541,7 @@ TEST_F(WindowHostTest, TheOverlayEditorKeepsInputFromTheGame) {
     ASSERT_NE(game, 0U);
     const auto stack = overlay::Stack::Create();
     const auto editor =
-        std::make_shared<overlay::Editor>(stack, [](const overlay::EditBarLook&) { return overlay::EditBar{}; });
+        std::make_shared<overlay::Editor>(stack, [](const std::string&, float) { return std::nullopt; }, nullptr);
     editor->SetKey(SDL_SCANCODE_F8);
     overlay::SetEditor(editor);
 
@@ -604,6 +604,17 @@ TEST_F(WindowHostTest, TheOverlayEditorKeepsInputFromTheGame) {
     move(310, 210);
     EXPECT_EQ(reached_the_game(), 0);
     EXPECT_EQ(stack->Where(overlay::Item::kStats), (overlay::Rect{600, 400, 100, 100}));
+    button(false, 310, 210);
+    SDL_Event wheel{};
+    wheel.type = SDL_EVENT_MOUSE_WHEEL;
+    wheel.wheel.windowID = game;
+    wheel.wheel.y = 2.0F;
+    wheel.wheel.mouse_x = 320;
+    wheel.wheel.mouse_y = 220;
+    SDL_PushEvent(&wheel);
+    button(true, 320, 220);
+    EXPECT_EQ(reached_the_game(), 0);
+    EXPECT_FLOAT_EQ(stack->StyleOf(overlay::Item::kStats).size, 1.1F);
 
     // Closed with the button still down.
     key(SDL_SCANCODE_ESCAPE, true);
