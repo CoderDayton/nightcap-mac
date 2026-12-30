@@ -163,7 +163,7 @@ TEST_F(ServicesBridgeTest, TheDesktopBlurSwitchFollowsKWinWhenTheWindowComesBack
 TEST_F(ServicesBridgeTest, ThePagesFollowTheLayoutAndEveryRowHoldsItsSettings) {
     Backend& backend = Start();
     RecordList* pages = backend.pages();
-    ASSERT_EQ(pages->count(), 9);
+    ASSERT_EQ(pages->count(), 10);
     EXPECT_EQ(pages->value(0, QStringLiteral("title")).toString(), QStringLiteral("Game"));
     EXPECT_EQ(pages->value(0, QStringLiteral("heading")).toString(), QStringLiteral("Roblox"));
     const int flags = pages->Find("pageId", QStringLiteral("fflags"));

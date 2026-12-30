@@ -58,6 +58,7 @@ Card {
     ColumnLayout {
         id: lead
 
+        visible: lead.children.length > 0
         Layout.fillWidth: true
         spacing: 0
         onImplicitHeightChanged: rowArea.queue()
@@ -72,6 +73,7 @@ Card {
         property real laidHeight: 0
         property bool laidSplit: false
 
+        visible: repeater.count > 0
         function queue() {
             Qt.callLater(rowArea.relayout)
         }
@@ -137,6 +139,7 @@ Card {
 
                 visible: card.shows(layoutRow)
                 floors: card.floors
+                quietReason: !card.on
                 onImplicitHeightChanged: rowArea.queue()
                 onVisibleChanged: rowArea.queue()
             }
@@ -148,6 +151,7 @@ Card {
     ColumnLayout {
         id: trail
 
+        visible: trail.children.length > 0
         Layout.fillWidth: true
         spacing: 0
     }

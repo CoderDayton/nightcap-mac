@@ -86,6 +86,16 @@ void Fill(Image& image, Color color, float left, float top, float right, float b
     }
 }
 
+Image Bubble(std::uint32_t width, std::uint32_t height, Color color) {
+    Image image;
+    image.width = width;
+    image.height = height;
+    image.rgba.assign(std::size_t{width} * height * 4, 0);
+    const float w = static_cast<float>(width), h = static_cast<float>(height);
+    Fill(image, color, 0, 0, w, h, [&](Point p) { return RoundBox(p, {w / 2, h / 2}, {w / 2, h / 2}, h / 2); });
+    return image;
+}
+
 }
 
 std::optional<std::filesystem::path> MatchFont(const std::string& pattern) {
@@ -312,13 +322,12 @@ const Image& Raster::Background(std::uint32_t width, std::uint32_t height, float
     const auto key = std::pair{width, height};
     if (const auto found = backgrounds_.find(key); found != backgrounds_.end()) return found->second;
     if (backgrounds_.size() > 16) backgrounds_.clear();
-    Image image;
-    image.width = width;
-    image.height = height;
-    image.rgba.assign(std::size_t{width} * height * 4, 0);
-    const float w = static_cast<float>(width), h = static_cast<float>(height);
-    Fill(image, kPanel, 0, 0, w, h, [&](Point p) { return RoundBox(p, {w / 2, h / 2}, {w / 2, h / 2}, h / 2); });
-    return backgrounds_.emplace(key, std::move(image)).first->second;
+    return backgrounds_.emplace(key, Bubble(width, height, {kPanel.r, kPanel.g, kPanel.b, panel_opacity_}))
+        .first->second;
+}
+
+Image Raster::SolidBubble(std::uint32_t width, std::uint32_t height) {
+    return Bubble(width, height, {kPanel.r, kPanel.g, kPanel.b, 1.0F});
 }
 
 namespace {
@@ -423,6 +432,21 @@ std::optional<Image> Raster::Hud(const HudReading& reading, float scale) {
         DrawMask(image, ping, start + (kBarsWidth + kBarsGap) * scale, mid, kInk, image.width);
     }
     return image;
+}
+
+void Raster::SetPanelOpacity(float opacity) {
+    if (opacity == panel_opacity_) return;
+    panel_opacity_ = opacity;
+    backgrounds_.clear();
+}
+
+std::optional<overlay::TextMask> Raster::Text(const std::string& text, float points) {
+    if (!Ready(1.0F)) return std::nullopt;
+    TTF_SetFontSize(font_, points);
+    std::optional<Mask> mask = Render(text);
+    TTF_SetFontSize(font_, kFontPoints);
+    if (!mask) return std::nullopt;
+    return overlay::TextMask{mask->width, mask->height, std::move(mask->alpha)};
 }
 
 }

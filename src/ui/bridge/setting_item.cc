@@ -11,6 +11,7 @@
 
 #include "bridge/config_controller.h"
 #include "bridge/value_convert.h"
+#include "nightcap/config/bindable_keys.h"
 
 namespace nightcap::ui {
 namespace {
@@ -42,6 +43,7 @@ SettingItem::Kind KindOf(const Setting& setting) {
     case Control::kDevice: return SettingItem::Device;
     case Control::kHostPort: return SettingItem::HostPort;
     case Control::kAction: return SettingItem::Action;
+    case Control::kKey: return SettingItem::KeyBind;
     }
     return SettingItem::Action;
 }
@@ -144,6 +146,11 @@ qint64 SettingItem::number() const {
     return 0;
 }
 
+QString SettingItem::keyLabel() const {
+    const settings::ConfigEditor* editor = controller_->editor();
+    return editor == nullptr ? QString() : DisplayText(setting_, editor->Get(setting_.key));
+}
+
 bool SettingItem::changed() const {
     const settings::ConfigEditor* editor = controller_->editor();
     return editor != nullptr && editor->IsChanged(setting_.key);
@@ -225,6 +232,21 @@ bool SettingItem::setNumber(qint64 number) {
     if (kind_ != FrameRate) return controller_->Set(*this, clamped);
     custom_rate_ = clamped;
     return controller_->Set(*this, MakeFrameRate(ToQString(kCustomFrameRate), clamped));
+}
+
+bool SettingItem::recordKey(quint32 native_scan_code) {
+    // Wayland and X11 both number keys 8 above Linux.
+    const config::BindableKey* key = config::FindKeyByLinuxKey(static_cast<int>(native_scan_code) - 8);
+    return key != nullptr && controller_->Set(*this, std::string(key->name));
+}
+
+bool SettingItem::recordButton(int button) {
+    const int number = button == Qt::MiddleButton    ? 2
+                       : button == Qt::BackButton    ? 4
+                       : button == Qt::ForwardButton ? 5
+                                                     : 0;
+    const config::BindableKey* key = config::FindKeyByCode(config::kMouseKeys + number);
+    return key != nullptr && controller_->Set(*this, std::string(key->name));
 }
 
 void SettingItem::reset() {

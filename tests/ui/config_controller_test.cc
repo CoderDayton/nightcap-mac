@@ -60,7 +60,7 @@ TEST_F(ConfigControllerTest, AnEditSavesAndSignalsExactlyTheKeysItChanged) {
     EXPECT_TRUE(keys.contains(QStringLiteral("overlay.fps")));
     EXPECT_TRUE(keys.contains(QStringLiteral("overlay.position")));
     EXPECT_EQ(RowsChanged(rows, *config.settings()), std::set<QString>(keys.begin(), keys.end()));
-    EXPECT_EQ(config.status(), QStringLiteral("Frame rate set to On"));
+    EXPECT_EQ(config.status(), QStringLiteral("FPS set to On"));
     EXPECT_NE(ReadFile(config_file()).find("fps: true"), std::string::npos);
 
     rows.clear();

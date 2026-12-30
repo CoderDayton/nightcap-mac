@@ -172,7 +172,7 @@ Result<PresentScaler::Target> PresentScaler::TargetFor(const VulkanSwapchain::Fr
     return Target{slot->image, slot->view, slot->extent};
 }
 
-Result<VkSemaphore> PresentScaler::Scale(const VulkanSwapchain::Frame& frame) {
+Result<VkSemaphore> PresentScaler::Scale(const VulkanSwapchain::Frame& frame, std::span<const VkCommandBuffer> after) {
     if (frame.index >= slots_.size() || slots_[frame.index].image == VK_NULL_HANDLE) {
         return fail("no image was drawn for this frame");
     }
@@ -202,8 +202,14 @@ Result<VkSemaphore> PresentScaler::Scale(const VulkanSwapchain::Frame& frame) {
         static_cast<std::int32_t>(frame.extent.width), static_cast<std::int32_t>(frame.extent.height), 1};
     vkCmdBlitImage(commands, slot.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, frame.image,
                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region, filter_);
-    Barrier(commands, frame.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
-            VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE);
+    if (after.empty()) {
+        Barrier(commands, frame.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+                VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE);
+    } else {
+        Barrier(commands, frame.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
+    }
     if (const VkResult result = vkEndCommandBuffer(commands); result != VK_SUCCESS) {
         return VulkanFail("vkEndCommandBuffer", result);
     }
@@ -216,20 +222,22 @@ Result<VkSemaphore> PresentScaler::Scale(const VulkanSwapchain::Frame& frame) {
     signal.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
     signal.semaphore = slot.done;
     signal.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-    VkCommandBufferSubmitInfo command{};
-    command.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
-    command.commandBuffer = commands;
+    std::vector<VkCommandBufferSubmitInfo> buffers(1 + after.size());
+    for (VkCommandBufferSubmitInfo& buffer : buffers) buffer.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
+    buffers[0].commandBuffer = commands;
+    for (std::size_t i = 0; i < after.size(); ++i) buffers[i + 1].commandBuffer = after[i];
     VkSubmitInfo2 submit{};
     submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
     submit.waitSemaphoreInfoCount = 1;
     submit.pWaitSemaphoreInfos = &wait;
-    submit.commandBufferInfoCount = 1;
-    submit.pCommandBufferInfos = &command;
+    submit.commandBufferInfoCount = static_cast<std::uint32_t>(buffers.size());
+    submit.pCommandBufferInfos = buffers.data();
     submit.signalSemaphoreInfoCount = 1;
     submit.pSignalSemaphoreInfos = &signal;
     vkResetFences(device, 1, &slot.fence);
     if (const VkResult result = vkQueueSubmit2(device_.queue(), 1, &submit, slot.fence); result != VK_SUCCESS) {
         // The fence was reset; signal it again so the next wait does not stall.
+        slot.fence_lives.reset();
         vkDestroyFence(device, slot.fence, nullptr);
         VkFenceCreateInfo signaled{};
         signaled.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
@@ -237,6 +245,8 @@ Result<VkSemaphore> PresentScaler::Scale(const VulkanSwapchain::Frame& frame) {
         if (vkCreateFence(device, &signaled, nullptr, &slot.fence) != VK_SUCCESS) slot.fence = VK_NULL_HANDLE;
         return VulkanFail("vkQueueSubmit2", result);
     }
+    if (slot.fence_lives == nullptr) slot.fence_lives = std::make_shared<char>();
+    slot.use = {VK_NULL_HANDLE, 0, slot.fence, slot.fence_lives};
     return slot.done;
 }
 

@@ -20,6 +20,7 @@ namespace nightcap::session {
 
 bool SameOverlay(const config::OverlaySettings& a, const config::OverlaySettings& b);
 bool AnyOverlay(const config::OverlaySettings& settings);
+const char* OverlayPositionName(config::OverlayPosition position);
 std::string DescribeOverlay(const config::OverlaySettings& settings);
 
 Result<config::OverlaySettings> ReadOverlaySettings(const std::filesystem::path& file);

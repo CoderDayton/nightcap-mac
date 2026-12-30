@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "nightcap/overlay/canvas.h"
 #include "nightcap/session/hud_layout.h"
 #include "nightcap/session/ping.h"
 
@@ -52,6 +53,10 @@ public:
     // With `flag`, the country's flag stands in for its code where Roblox's emoji font has one.
     std::optional<Image> Popup(const std::string& place, float scale, float text_room, bool flag = false);
     std::optional<Image> Hud(const HudReading& reading, float scale);
+    std::optional<overlay::TextMask> Text(const std::string& text, float points);
+    void SetPanelOpacity(float opacity);
+    // The bubble the others are drawn on, with nothing showing through it.
+    static Image SolidBubble(std::uint32_t width, std::uint32_t height);
 
 private:
     struct Mask {
@@ -81,6 +86,7 @@ private:
     Mask ms_unit_;
     float fps_slot_ = 0.0F;
     float ping_slot_ = 0.0F;
+    float panel_opacity_ = kPanel.a;
     std::map<std::pair<std::uint32_t, std::uint32_t>, Image> backgrounds_;
 };
 

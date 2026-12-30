@@ -11,6 +11,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "nightcap/base/result.h"
@@ -62,6 +63,9 @@ public:
     bool IsLive(std::uint64_t generation) override;
     void Waited(VkSemaphore acquired, VkSemaphore timeline, std::uint64_t value,
                 std::weak_ptr<const void> owner) override;
+    // What the submit that signals the drawable's `rendered` ends with, and then its outcome: see OverlayCompositor.
+    std::span<const VkCommandBuffer> PrepareOverlay(const Drawable& drawable);
+    void OverlaySubmitted(const Drawable& drawable, std::optional<graphics::GpuUse> use);
     // After the submit that signals the drawable's `rendered` semaphore.
     Result<void> Present(const Drawable& drawable);
     static Result<void> QueuePresent(std::shared_ptr<Drawable> drawable);
@@ -72,7 +76,7 @@ public:
 
 private:
     Layer() = default;
-    void DrawOverlay(graphics::VulkanSwapchain::Frame& frame, const graphics::OverlayFrame& overlay);
+    std::span<const VkCommandBuffer> OverlayFor(const graphics::VulkanSwapchain::Frame& frame);
     std::shared_ptr<Drawable> Wrap(const graphics::VulkanSwapchain::Frame& frame);
     // Where frame is drawn when the client's drawableSize differs from the window's fixed size.
     std::optional<graphics::PresentScaler::Target> ScaledTarget(const graphics::VulkanSwapchain::Frame& frame);

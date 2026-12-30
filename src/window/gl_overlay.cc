@@ -28,12 +28,15 @@ using graphics::kMaxOverlayLayers;
     X(glGetIntegerv)                                                                                                 \
     X(glGetBooleanv)                                                                                                 \
     X(glIsEnabled)                                                                                                   \
-    X(glEnable) X(glDisable) X(glBlendFuncSeparate) X(glBlendEquationSeparate) X(glViewport) X(glScissor)            \
-        X(glColorMask) X(glUseProgram) X(glBindVertexArray) X(glGenVertexArrays) X(glActiveTexture) X(glBindTexture) \
-            X(glGenTextures) X(glTexImage2D) X(glTexSubImage2D) X(glTexParameteri) X(glPixelStorei)                  \
-                X(glBindFramebuffer) X(glBindBuffer) X(glDrawArrays) X(glUniform1f) X(glUniform1i) X(glUniform2i)    \
-                    X(glGetUniformLocation) X(glCreateShader) X(glShaderSource) X(glCompileShader) X(glDeleteShader) \
-                        X(glCreateProgram) X(glAttachShader) X(glLinkProgram) X(glGetProgramiv)
+    X(glEnable)                                                                                                      \
+    X(glDisable)                                                                                                     \
+    X(glBlendFuncSeparate)                                                                                           \
+    X(glBlendEquationSeparate) X(glViewport) X(glScissor) X(glColorMask) X(glUseProgram) X(glBindVertexArray)        \
+        X(glGenVertexArrays) X(glActiveTexture) X(glBindTexture) X(glGenTextures) X(glTexImage2D) X(glTexSubImage2D) \
+            X(glTexParameteri) X(glPixelStorei) X(glBindFramebuffer) X(glBindBuffer) X(glDrawArrays) X(glUniform1f)  \
+                X(glUniform1i) X(glUniform2i) X(glGetUniformLocation) X(glCreateShader) X(glShaderSource)            \
+                    X(glCompileShader) X(glDeleteShader) X(glCreateProgram) X(glAttachShader) X(glLinkProgram)       \
+                        X(glGetProgramiv)
 
 struct Gl {
 #define NIGHTCAP_DECLARE(name) decltype(&::name) name = nullptr;
@@ -60,11 +63,12 @@ void main() {
 constexpr const char* kFragment = R"(#version 150
 uniform sampler2D overlay;
 uniform ivec2 origin;
+uniform ivec2 last;
 uniform int view_height;
 uniform float opacity;
 out vec4 color;
 void main() {
-  color = texelFetch(overlay, ivec2(int(gl_FragCoord.x), view_height - 1 - int(gl_FragCoord.y)) - origin, 0);
+  color = texelFetch(overlay, min(ivec2(int(gl_FragCoord.x), view_height - 1 - int(gl_FragCoord.y)) - origin, last), 0);
   color.a *= opacity;
 })";
 
@@ -98,7 +102,7 @@ struct Compositor {
     bool failed = false;
     Gl gl;
     GLuint program = 0, vertex_array = 0;
-    GLint origin = -1, view_height = -1, opacity = -1;
+    GLint origin = -1, last = -1, view_height = -1, opacity = -1;
     std::array<GLuint, kMaxOverlayLayers> textures{};
     std::array<graphics::LayerTexture, kMaxOverlayLayers> have{};
 
@@ -125,6 +129,7 @@ struct Compositor {
         gl.glGetProgramiv(program, GL_LINK_STATUS, &linked);
         if (linked != GL_TRUE) return false;
         origin = gl.glGetUniformLocation(program, "origin");
+        last = gl.glGetUniformLocation(program, "last");
         view_height = gl.glGetUniformLocation(program, "view_height");
         opacity = gl.glGetUniformLocation(program, "opacity");
         gl.glGenVertexArrays(1, &vertex_array);
@@ -242,11 +247,16 @@ void DrawGlOverlay(SDL_Window* window) {
         const graphics::OverlayLayer& layer = frame->layers[index];
         compositor.Upload(index, *layer.bitmap);
         gl.glBindTexture(GL_TEXTURE_2D, compositor.textures[index]);
-        gl.glScissor(clip.left, height - clip.top - static_cast<GLint>(clip.height), static_cast<GLsizei>(clip.width),
-                     static_cast<GLsizei>(clip.height));
-        gl.glUniform2i(compositor.origin, layer.x, layer.y);
-        gl.glUniform1f(compositor.opacity, std::clamp(layer.opacity, 0.0F, 1.0F));
-        gl.glDrawArrays(GL_TRIANGLES, 0, 3);
+        for (std::size_t i = 0; i < graphics::DrawCount(layer); ++i) {
+            const std::optional<graphics::LayerDraw> draw = graphics::DrawAt(layer, clip, i);
+            if (!draw) continue;
+            const auto high = static_cast<GLsizei>(draw->clip.height);
+            gl.glScissor(draw->clip.left, height - draw->clip.top - high, static_cast<GLsizei>(draw->clip.width), high);
+            gl.glUniform2i(compositor.origin, draw->origin_x, draw->origin_y);
+            gl.glUniform2i(compositor.last, draw->last_x, draw->last_y);
+            gl.glUniform1f(compositor.opacity, std::clamp(draw->opacity, 0.0F, 1.0F));
+            gl.glDrawArrays(GL_TRIANGLES, 0, 3);
+        }
     }
     compositor.Restore(saved);
 }

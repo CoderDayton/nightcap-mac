@@ -360,8 +360,10 @@ public:
 
     // The centre pixel's bytes in the image's own channel order, or nothing
     // when the swapchain's images cannot be copied from.
+    // `after` runs in the same submission and takes the image as a colour attachment to PRESENT_SRC.
     std::optional<std::array<std::uint8_t, 4>> Clear(const VulkanSwapchain::Frame& frame, bool readable,
-                                                     const std::array<float, 4>& colour) {
+                                                     const std::array<float, 4>& colour,
+                                                     std::span<const VkCommandBuffer> after = {}) {
         EXPECT_EQ(vkResetCommandBuffer(commands_, 0), VK_SUCCESS);
         VkCommandBufferBeginInfo begin{};
         begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
@@ -404,7 +406,10 @@ public:
             region.imageExtent = {1, 1, 1};
             vkCmdCopyImageToBuffer(commands_, frame.image, layout, pixel_, 1, &region);
         }
-        Transition(frame.image, layout, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, stage, access, VK_PIPELINE_STAGE_2_NONE, 0);
+        if (after.empty()) {
+            Transition(frame.image, layout, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, stage, access, VK_PIPELINE_STAGE_2_NONE,
+                       0);
+        }
         EXPECT_EQ(vkEndCommandBuffer(commands_), VK_SUCCESS);
 
         VkSemaphoreSubmitInfo wait{};
@@ -414,15 +419,16 @@ public:
         VkSemaphoreSubmitInfo signal{};
         signal.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
         signal.semaphore = frame.rendered;
-        VkCommandBufferSubmitInfo command{};
-        command.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
-        command.commandBuffer = commands_;
+        std::vector<VkCommandBufferSubmitInfo> buffers(1 + after.size());
+        for (VkCommandBufferSubmitInfo& buffer : buffers) buffer.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
+        buffers[0].commandBuffer = commands_;
+        for (std::size_t i = 0; i < after.size(); ++i) buffers[i + 1].commandBuffer = after[i];
         VkSubmitInfo2 submit{};
         submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
         submit.waitSemaphoreInfoCount = 1;
         submit.pWaitSemaphoreInfos = &wait;
-        submit.commandBufferInfoCount = 1;
-        submit.pCommandBufferInfos = &command;
+        submit.commandBufferInfoCount = static_cast<std::uint32_t>(buffers.size());
+        submit.pCommandBufferInfos = buffers.data();
         submit.signalSemaphoreInfoCount = 1;
         submit.pSignalSemaphoreInfos = &signal;
         EXPECT_EQ(vkQueueSubmit2(device_.queue(), 1, &submit, fence_), VK_SUCCESS);
@@ -655,13 +661,23 @@ std::shared_ptr<const OverlayBitmap> Square(std::uint64_t id, std::uint8_t red, 
 
 class SquareOverlay final : public OverlaySource {
 public:
+    void Move() {
+        pieces_ =
+            std::make_shared<const std::vector<OverlayPiece>>(std::vector<OverlayPiece>{{4, 0, 4, 8, 30, 0, 1.0F}});
+        frame_ = nullptr;
+    }
     void NoteView(std::uint32_t pixel_width, std::uint32_t pixel_height, float) override {
+        if (frame_ != nullptr && seen_ == std::pair(pixel_width, pixel_height)) return;
+        seen_ = {pixel_width, pixel_height};
         auto frame = std::make_shared<OverlayFrame>();
         frame->layers[0] = {
             red_, static_cast<std::int32_t>(pixel_width / 2) - 4, static_cast<std::int32_t>(pixel_height / 2) - 4,
             1.0F};
         frame->layers[1] = {green_, 4, 4, 0.5F};
-        frame->count = 2;
+        frame->layers[2] = {green_, 4, 40, 1.0F, 60, 20};
+        frame->layers[3] = {halves_, 100, 100, 1.0F, 40, 8};
+        frame->layers[3].pieces = pieces_;
+        frame->count = 4;
         frame_ = std::move(frame);
     }
     std::shared_ptr<const OverlayFrame> Frame() const override { return frame_; }
@@ -669,6 +685,16 @@ public:
 private:
     std::shared_ptr<const OverlayBitmap> red_ = Square(1, 255, 0);
     std::shared_ptr<const OverlayBitmap> green_ = Square(2, 0, 255);
+    std::shared_ptr<const OverlayBitmap> halves_ = [] {
+        auto bitmap = std::make_shared<OverlayBitmap>(*Square(3, 255, 0));
+        for (std::size_t i = 0; i < bitmap->rgba.size(); i += 4) {
+            if (i / 4 % 8 >= 4) bitmap->rgba[i + 1] = 255;
+        }
+        return bitmap;
+    }();
+    OverlayPieces pieces_ =
+        std::make_shared<const std::vector<OverlayPiece>>(std::vector<OverlayPiece>{{4, 0, 4, 8, 20, 0, 1.0F}});
+    std::pair<std::uint32_t, std::uint32_t> seen_;
     std::shared_ptr<const OverlayFrame> frame_;
 };
 
@@ -683,10 +709,14 @@ TEST_F(VulkanWindowTest, CompositorDrawsTheOverlayOverTheFrame) {
     ClearRenderer renderer(**device);
     auto compositor = OverlayCompositor::Create(**device);
     ASSERT_TRUE(compositor) << compositor.error().message;
-    SetOverlaySource(std::make_shared<SquareOverlay>());
+    const auto source = std::make_shared<SquareOverlay>();
+    SetOverlaySource(source);
 
-    int checked = 0;
-    for (int i = 0; i < 10 && checked < 3; ++i) {
+    // Enough frames to come back to every image, before and after the move.
+    constexpr int kFrames = 24, kMoved = 12;
+    int checked = 0, reused = 0;
+    std::map<std::uint32_t, VkCommandBuffer> last;
+    for (int i = 0; i < 2 * kFrames && checked < kFrames; ++i) {
         PumpEvents();
         const VkExtent2D pixels = PixelSize();
         chain.SetPixelSize(pixels.width, pixels.height);
@@ -694,24 +724,40 @@ TEST_F(VulkanWindowTest, CompositorDrawsTheOverlayOverTheFrame) {
         ASSERT_TRUE(frame) << frame.error().message;
         if (!*frame) continue;
         const VulkanSwapchain::Frame& image = **frame;
-        renderer.Clear(image, false, {0.0F, 0.0F, 1.0F, 1.0F});
+        if (checked == kMoved) source->Move();
         const std::shared_ptr<const OverlayFrame> shown = OverlayCompositor::Showing(window_, image.extent);
         ASSERT_NE(shown, nullptr);
-        auto drawn = (*compositor)->Draw(image, *shown);
-        ASSERT_TRUE(drawn) << drawn.error().message;
-        ASSERT_NE(*drawn, image.rendered);
-        const auto inside = renderer.ReadAfter(image, *drawn, image.extent.width / 2, image.extent.height / 2);
+        auto commands = (*compositor)->Prepare(image, shown);
+        ASSERT_TRUE(commands) << commands.error().message;
+        ASSERT_FALSE(commands->empty());
+        if (const auto [at, first] = last.try_emplace(image.index, commands->back()); !first) {
+            EXPECT_EQ(commands->size(), 1U) << "uploaded a picture it already had";
+            EXPECT_EQ(at->second, commands->back());
+            ++reused;
+        }
+        renderer.Clear(image, false, {0.0F, 0.0F, 1.0F, 1.0F}, *commands);
+        (*compositor)->Submitted(image.index, GpuUse{});  // Clear waited for it
+        const auto inside = renderer.ReadAfter(image, image.rendered, image.extent.width / 2, image.extent.height / 2);
         EXPECT_EQ(inside, (std::array<std::uint8_t, 4>{0, 0, 255, 255}));
         const auto faded = renderer.ReadAfter(image, image.rendered, 6, 6);
         EXPECT_NEAR(faded[0], 128, 2);
         EXPECT_NEAR(faded[1], 128, 2);
         EXPECT_EQ(faded[2], 0);
+        const auto stretched = renderer.ReadAfter(image, image.rendered, 60, 58);
+        EXPECT_EQ(stretched, (std::array<std::uint8_t, 4>{0, 255, 0, 255}));
+        constexpr std::array<std::uint8_t, 4> kPiece{0, 255, 255, 255}, kBare{255, 0, 0, 255};
+        const bool moved = checked >= kMoved;
+        EXPECT_EQ(renderer.ReadAfter(image, image.rendered, 121, 102), moved ? kBare : kPiece);
+        EXPECT_EQ(renderer.ReadAfter(image, image.rendered, 131, 102), moved ? kPiece : kBare);
+        const auto beside = renderer.ReadAfter(image, image.rendered, 101, 102);
+        EXPECT_EQ(beside, (std::array<std::uint8_t, 4>{255, 0, 0, 255}));
         const auto outside = renderer.ReadAfter(image, image.rendered, 20, 20);
         EXPECT_EQ(outside, (std::array<std::uint8_t, 4>{255, 0, 0, 255}));
         ASSERT_TRUE(chain.Present(image));
         ++checked;
     }
-    EXPECT_GT(checked, 0);
+    EXPECT_EQ(checked, kFrames);
+    EXPECT_GT(reused, 0);
     SetOverlaySource(nullptr);
 }
 

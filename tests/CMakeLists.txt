@@ -896,6 +896,12 @@ if(TARGET Nightcap::WindowSupport)
 
 endif()
 
+add_executable(overlay_test
+  overlay/border_test.cc overlay/editor_test.cc overlay/grid_test.cc overlay/saved_test.cc overlay/snap_test.cc
+  overlay/spot_test.cc overlay/stack_test.cc overlay/input/feed_test.cc overlay/input/keys_overlay_test.cc)
+target_link_libraries(overlay_test PRIVATE Nightcap::Overlay Nightcap::CompileOptions GTest::gtest_main)
+gtest_discover_tests(overlay_test)
+
 if(TARGET Nightcap::Graphics)
   find_package(Threads REQUIRED)
   add_executable(graphics_test graphics/damage_test.cc graphics/overlay_plan_test.cc graphics/present_mode_policy_test.cc
@@ -1047,6 +1053,7 @@ if(TARGET Nightcap::Window)
   target_link_libraries(window_host_test PRIVATE
     Nightcap::Window
     Nightcap::Graphics
+    Nightcap::Overlay
     Nightcap::CompileOptions
     GTest::gtest_main
     Threads::Threads)

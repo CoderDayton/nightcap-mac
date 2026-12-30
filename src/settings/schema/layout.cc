@@ -95,13 +95,22 @@ constexpr Row kLocationRows[] = {
     {.keys = At(kLocationKeys, 0), .hint = "Instead of the country code"}};
 
 constexpr std::string_view kStatsKeys[] = {
-    "overlay.fps", "overlay.ping", "overlay.position", "overlay.update_interval_ms", "performance.mangohud"};
+    "overlay.ping", "overlay.fps", "overlay.position", "overlay.update_interval_ms"};
 constexpr Row kStatsRows[] = {
-    {.keys = At(kStatsKeys, 0), .section = "Nightcap"},
-    {.keys = At(kStatsKeys, 1), .section = "Nightcap"},
-    {.keys = At(kStatsKeys, 2), .section = "Nightcap"},
-    {.keys = At(kStatsKeys, 3), .section = "Nightcap"},
-    {.keys = At(kStatsKeys, 4), .hint = "Overlay on Vulkan; MangoHud must be installed", .section = "MangoHud"}};
+    {.keys = At(kStatsKeys, 0)},
+    {.keys = At(kStatsKeys, 1)},
+    {.keys = At(kStatsKeys, 2), .hint = "Choosing another one puts it back if you dragged it"},
+    {.keys = At(kStatsKeys, 3)}};
+
+constexpr std::string_view kPressKeys[] = {"overlay.keys_style", "overlay.keys_preset", "overlay.keys_mouse"};
+constexpr Row kPressRows[] = {
+    {.keys = At(kPressKeys, 0)},
+    {.keys = At(kPressKeys, 1),
+     .hint = "Movement: WASD, Space. Action: + Q, E, Shift, Ctrl. Full: + 1 to 4, Tab, R, F"},
+    {.keys = At(kPressKeys, 2), .hint = "Movement is a dot that goes the way you move the mouse"}};
+
+constexpr std::string_view kMoveKeys[] = {"overlay.edit_key"};
+constexpr Row kMoveRows[] = {{.keys = kMoveKeys, .hint = "Any key, or a middle or side mouse button"}};
 
 constexpr std::string_view kFilesKeys[] = {
     "assets.overlay", "asset_folder", "assets.texture_overrides", "textures_folder"};
@@ -314,9 +323,6 @@ constexpr Group kGame[] = {
      "Display"},
     {"input", "Input", "Mouse, keyboard and controller", kInputRows, {}, kPlain, "Controls"},
     {"audio", "Audio devices", "What Roblox plays and records through", kAudioRows, {}, GroupKind::kAudio, "Sound"},
-    {"stats", "Stats overlay", "Frame rate and ping while you play", kStatsRows, {}, kPlain, "Overlays"},
-    {"location", "Server location", "A popup at the top centre after joining", kLocationRows, "overlay.location",
-     kPlain, "Overlays"},
     {"launch",
      "Launch options",
      "What the game starts through and with. Applies the next time it starts",
@@ -324,6 +330,12 @@ constexpr Group kGame[] = {
      {},
      GroupKind::kLaunch,
      "Starting"}};
+constexpr Group kOverlays[] = {
+    {"move", "Edit in game", "Move, resize and switch overlays while you play", kMoveRows},
+    {"stats", "Ping/FPS", "On screen while you play", kStatsRows},
+    {"location", "Server location", "A popup after joining", kLocationRows, "overlay.location"},
+    {"keys", "Keys and mouse", "What you press, on screen for your clips", kPressRows, "overlay.keys"},
+    {"mangohud", "MangoHud", "More detailed stats, on Vulkan. MangoHud must be installed", {}, "performance.mangohud"}};
 constexpr Group kAppearance[] = {
     {"launcher_theme",
      "Theme",
@@ -415,8 +427,9 @@ constexpr Group kSystem[] = {
     {"logs", "Logs", "What Nightcap wrote the last time it ran", {}, {}, GroupKind::kLogs, "Files and logs"}};
 
 constexpr Page kPages[] = {
-    {"game", "Game", "The window, your controls, sound and what shows over the game", "game", kGame,
-     PageKind::kSettings, "Roblox"},
+    {"game", "Game", "The window, your controls and sound", "game", kGame, PageKind::kSettings, "Roblox"},
+    {"overlays", "Overlays", "What shows over the game while you play", "layers", kOverlays, PageKind::kSettings,
+     "Roblox"},
     {"graphics", "Graphics", "Frame rate, image quality and performance", "display", kGraphics, PageKind::kSettings,
      "Roblox", "Roblox Studio", "Frame rate, performance and the window"},
     {"mods", "Mods", "Your own font, cursors, sounds and files in place of Roblox's", "mods", kMods,

@@ -127,6 +127,8 @@
 #include "nightcap/session/discord_presence.h"
 #endif
 #ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
+#include "nightcap/overlay/editor.h"
+#include "nightcap/session/overlay_text.h"
 #include "nightcap/session/server_info_overlay.h"
 #endif
 #ifdef NIGHTCAP_HAS_ONLINE_LOOKUPS
@@ -722,6 +724,7 @@ void note_opened_link(std::string_view origin) { g_join_log.NoteLink(origin, std
 
 struct GameWatch {
 #ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
+    std::unique_ptr<nightcap::overlay::KeysOverlay> keys;
     std::unique_ptr<nightcap::session::ServerInfoOverlay> overlay;
 #endif
 #ifdef NIGHTCAP_HAS_DISCORD_RPC
@@ -816,6 +819,8 @@ GameWatch::~GameWatch() {
 #ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
     // Its lookup thread calls OnRegion, so it goes before the members that uses.
     overlay.reset();
+    keys.reset();
+    nightcap::overlay::SetEditor(nullptr);
 #endif
     StopClock();
 }
@@ -915,6 +920,9 @@ void GameWatch::On(const nightcap::session::GameEvent& event) {
     }
 #ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
     if (overlay != nullptr) overlay->OnGameEvent(event);
+    if (keys != nullptr && (event.kind == Kind::kPlaying || event.kind == Kind::kLeft)) {
+        keys->SetInGame(event.kind == Kind::kPlaying);
+    }
 #endif
 #ifdef NIGHTCAP_HAS_DISCORD_RPC
     if (discord == nullptr) return;
@@ -1007,10 +1015,16 @@ void watch_game(const nightcap::config::Settings& settings, const nightcap::runt
 #ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
     if (!headless) {
         nightcap::session::OverlayOptions options;
+        options.stack = nightcap::overlay::Stack::Create(paths.state_root() / "overlay.json");
         options.settings = settings.overlay;
         options.config_file = paths.config_file();
         options.font_folder = bundle / "Contents/Resources/content/fonts";
         options.geo_cache_file = paths.cache_root() / "geo.json";
+        const nightcap::session::ServerList played =
+            nightcap::session::ReadServerHistory(nightcap::session::ServerHistoryFile(paths.state_root()));
+        const auto known = std::ranges::find_if(
+            played, [](const nightcap::session::PastServer& server) { return !server.region.empty(); });
+        if (known != played.end()) options.last_place = known->region;
 #ifdef NIGHTCAP_HAS_ONLINE_LOOKUPS
         nightcap::network::HttpOptions geo_http = http_options(settings, paths);
         geo_http.body_limit = nightcap::session::kLongestServerList;
@@ -1025,8 +1039,19 @@ void watch_game(const nightcap::config::Settings& settings, const nightcap::runt
         options.install_datagram_hook = [](nightcap::session::DatagramHook hook) {
             nightcap::darwin::set_datagram_observer(hook);
         };
+        auto editor = std::make_shared<nightcap::overlay::Editor>(
+            options.stack, nightcap::session::MakeTextDrawer(options.font_folder), &nightcap::session::KeyName);
+        // A font of its own: its thread draws while edit mode does.
+        watch.keys = std::make_unique<nightcap::overlay::KeysOverlay>(
+            options.stack, nightcap::session::MakeTextDrawer(options.font_folder));
+        options.on_settings = [editor, &watch](const nightcap::config::OverlaySettings& now) {
+            editor->SetKey(static_cast<std::uint32_t>(now.edit_key));
+            watch.keys->Apply(nightcap::session::KeysFrom(now));
+        };
         options.on_place = [&watch](const std::string& place) { watch.OnRegion(place); };
         watch.overlay = std::make_unique<nightcap::session::ServerInfoOverlay>(std::move(options));
+        editor->SetControls(watch.overlay->Controls());
+        nightcap::overlay::SetEditor(std::move(editor));
         watch.overlay->Start();
     }
 #else

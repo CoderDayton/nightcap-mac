@@ -23,6 +23,9 @@ enum class GameMode { kAuto, kOff };
 enum class EncodeThread { kAuto, kOn, kOff };
 enum class Renderer { kAuto, kMetal, kOpenGl };
 enum class OverlayPosition { kTopCenter, kTopRight, kBottomLeft, kBottomCenter, kBottomRight };
+enum class KeysStyle { kKeycaps, kOutline, kPill };
+enum class KeysPreset { kMovement, kAction, kFull };
+enum class KeysMouse { kOff, kClicks, kMovement };
 enum class VrMode { kOff, kOn, kAuto };
 enum class VrHandPose { kAim, kGrip };
 enum class VrSrgb { kAuto, kOn, kOff };
@@ -196,6 +199,12 @@ struct OverlaySettings {
     OverlayPosition position = OverlayPosition::kBottomLeft;
     // How often the frame rate and ping readouts change, in milliseconds.
     int update_interval_ms = 500;
+    // The SDL scancode that opens edit mode, F8. 0 is none.
+    int edit_key = 65;
+    bool keys = false;
+    KeysStyle keys_style = KeysStyle::kKeycaps;
+    KeysPreset keys_preset = KeysPreset::kAction;
+    KeysMouse keys_mouse = KeysMouse::kMovement;
 };
 
 struct WindowSettings {

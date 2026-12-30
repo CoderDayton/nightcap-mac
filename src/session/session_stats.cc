@@ -25,6 +25,7 @@ std::optional<Join> SessionStats::OnGameEvent(const GameEvent& event) {
         place_.clear();
         popup_until_ = 0;
         ping_.reset();
+        last_ping_ = -1;
         shown_ping_ = -1;
         ping_shown_at_ = 0;
         logged_at_ = now;
@@ -77,7 +78,14 @@ void SessionStats::OnFrames(std::uint64_t presented, int interval_ms) {
     frames_at_ = now;
 }
 
-void SessionStats::OnPing(std::optional<int> ms) { ping_ = ms; }
+void SessionStats::OnPing(std::optional<int> ms) {
+    ping_ = ms;
+    if (ms && in_game_) last_ping_ = *ms;
+}
+
+void SessionStats::SetLastPlace(const std::string& place) {
+    if (generation_ == 0) place_ = place;
+}
 
 void SessionStats::OnPacket() { last_packet_ = clock_(); }
 
@@ -85,21 +93,21 @@ bool SessionStats::InGame(std::int64_t now) const {
     return in_game_ && (last_packet_ == 0 || now - last_packet_ < kSilentUs);
 }
 
-StatsView SessionStats::View(const config::OverlaySettings& settings) {
+StatsView SessionStats::View(const config::OverlaySettings& settings, bool editing) {
     const std::int64_t now = clock_();
     StatsView view;
     view.in_game = InGame(now);
     if (armed_ && now - joined_at_ > kLatePlaceUs) armed_ = false;
-    view.popup = settings.location && view.in_game && now < popup_until_;
-    if (view.popup) view.place = place_;
-    view.hud = (settings.fps || settings.ping) && view.in_game;
+    view.popup = settings.location && (editing || (view.in_game && now < popup_until_));
+    if (view.popup) view.place = place_.empty() && editing ? "Server location" : place_;
+    view.hud = (settings.fps || settings.ping) && (editing || view.in_game);
     if (ping_shown_at_ == 0 || now - ping_shown_at_ >= std::int64_t{settings.update_interval_ms} * 1000 ||
         !ping_ != (shown_ping_ < 0)) {
         shown_ping_ = ping_.value_or(-1);
         ping_shown_at_ = now;
     }
     view.fps = settings.fps ? fps_ : -1;
-    view.ping = settings.ping ? shown_ping_ : -1;
+    view.ping = !settings.ping ? -1 : editing && !view.in_game ? last_ping_ : shown_ping_;
     if (view.in_game && (settings.location || settings.fps || settings.ping) && now - logged_at_ >= kLogEveryUs) {
         logged_at_ = now;
         view.log_line =

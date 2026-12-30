@@ -94,6 +94,7 @@ bool ShootPopups(Backend& backend, QQuickWindow* window, const QString& out, con
         {"search", "game", "search", {}, nullptr, {}},
         {"about", "game", "about", {}, nullptr, {}},
         {"tip", "game", "tip", {}, nullptr, {}},
+        {"recording", "overlays", "keyRecorder", {}, nullptr, {}},
         {"unsaved", "fflags", "discardGuard", {}, nullptr, {}},
         {"preset-name", "fflags", "nameSheet", QStringLiteral("new"), nullptr, {}},
         {"text-error", "fflags", "textSheet", {}, "problem", QStringLiteral("Line 3: a value must follow the colon")},

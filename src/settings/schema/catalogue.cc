@@ -65,13 +65,16 @@ constexpr Choice kBloomThresholds[] = {
 constexpr Choice kThemes[] = {{"system", "System"}, {"light", "Light"}, {"dark", "Dark"}};
 constexpr Alias kThemeAliases[] = {{"roblox", "system"}};
 constexpr Choice kPositions[] = {
-    {"top_center", "Top centre"},
+    {"top_center", "Top center"},
     {"top_right", "Top right"},
     {"bottom_left", "Bottom left"},
-    {"bottom_center", "Bottom centre"},
+    {"bottom_center", "Bottom center"},
     {"bottom_right", "Bottom right"}};
 constexpr Choice kUpdateIntervals[] = {
     {"250", "0.25 s"}, {"500", "0.5 s"}, {"1000", "1 s"}, {"2000", "2 s"}, {"4000", "4 s"}};
+constexpr Choice kKeysStyles[] = {{"keycaps", "Keycaps"}, {"outline", "Outline"}, {"pill", "Pill"}};
+constexpr Choice kKeysPresets[] = {{"movement", "Movement"}, {"action", "Action"}, {"full", "Full"}};
+constexpr Choice kKeysMice[] = {{"off", "Off"}, {"clicks", "Clicks"}, {"movement", "Clicks and movement"}};
 constexpr Choice kGameMode[] = {{"auto", "Automatic"}, {"off", "Off"}};
 constexpr Choice kEncodeThread[] = {{"auto", "Automatic"}, {"on", "On"}, {"off", "Off"}};
 constexpr Choice kRenderers[] = {{"auto", "Automatic"}, {"metal", "Metal (Vulkan)"}, {"opengl", "OpenGL"}};
@@ -104,6 +107,7 @@ constexpr std::string_view kLoginClears[] = {"network.proxy_username", "network.
 constexpr Check kPresentModeAuto[] = {{"graphics.present_mode", Test::kEqual, ""}};
 constexpr Check kNoVrrLimit[] = {{"graphics.frame_rate_limit", Test::kNotEqual, "vrr"}};
 constexpr Check kNeedsLocation[] = {{"overlay.location", Test::kOn, {}}};
+constexpr Check kNeedsKeys[] = {{"overlay.keys", Test::kOn, {}}};
 constexpr Check kNeedsAStat[] = {{"overlay.fps", Test::kOn, {}}, {"overlay.ping", Test::kOn, {}}};
 constexpr Check kFixedProxyEditable[] = {
     {"network.proxy", Test::kSet, {}}, {"network.use_system_proxy", Test::kOff, {}}};
@@ -279,7 +283,7 @@ std::vector<Setting> Rows() {
         {.key = "overlay.location",
          .control = Control::kToggle,
          .label = "Show after joining",
-         .help = "A popup at the top center.",
+         .help = "A popup with where the server is.",
          .legacy_key = "overlay.server_info"},
         {.key = "overlay.location_flag",
          .control = Control::kToggle,
@@ -294,21 +298,49 @@ std::vector<Setting> Rows() {
          .step = 1,
          .active_when_any = kNeedsLocation,
          .inactive_reason = "Needs the popup on"},
-        Toggle("overlay.fps", "Frame rate"),
+        Toggle("overlay.fps", "FPS", "The game's frame rate."),
         Toggle("overlay.ping", "Ping"),
         {.key = "overlay.position",
          .control = Control::kChoice,
          .label = "Position",
          .choices = kPositions,
          .active_when_any = kNeedsAStat,
-         .inactive_reason = "Needs frame rate or ping shown"},
+         .inactive_reason = "Needs ping or FPS shown"},
         {.key = "overlay.update_interval_ms",
          .control = Control::kChoice,
          .label = "Update every",
          .help = "How often the frame rate and ping change.",
          .choices = kUpdateIntervals,
          .active_when_any = kNeedsAStat,
-         .inactive_reason = "Needs frame rate or ping shown"},
+         .inactive_reason = "Needs ping or FPS shown"},
+        {.key = "overlay.edit_key",
+         .control = Control::kKey,
+         .label = "Edit key",
+         .help = "Press it in game to move and resize the overlays. They stay where you put them."},
+        {.key = "overlay.keys",
+         .control = Control::kToggle,
+         .label = "Show keys and mouse",
+         .help = "Nothing lights up while you type in the chat."},
+        {.key = "overlay.keys_style",
+         .control = Control::kChoice,
+         .label = "Style",
+         .choices = kKeysStyles,
+         .active_when_any = kNeedsKeys,
+         .inactive_reason = "Needs keys and mouse shown"},
+        {.key = "overlay.keys_preset",
+         .control = Control::kChoice,
+         .label = "Keys",
+         .help = "Movement is WASD and Space. Action adds Q, E, Shift and Ctrl. Full adds 1 to 4, Tab, R and F.",
+         .choices = kKeysPresets,
+         .active_when_any = kNeedsKeys,
+         .inactive_reason = "Needs keys and mouse shown"},
+        {.key = "overlay.keys_mouse",
+         .control = Control::kChoice,
+         .label = "Mouse",
+         .help = "Movement is a dot that goes the way you move the mouse.",
+         .choices = kKeysMice,
+         .active_when_any = kNeedsKeys,
+         .inactive_reason = "Needs keys and mouse shown"},
         Number("window.width", "Width", "Starting width, in desktop units."),
         Number("window.height", "Height", "Starting height, in desktop units."),
         Text("window.title", "Title"),

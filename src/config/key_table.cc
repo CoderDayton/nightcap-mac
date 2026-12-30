@@ -6,6 +6,7 @@
 #include <algorithm>
 
 #include "keys.h"
+#include "nightcap/config/bindable_keys.h"
 #include "nightcap/config/bootstrap.h"
 
 namespace nightcap::config {
@@ -37,6 +38,11 @@ void Describe(KeyInfo& info, keys::Rate) {
     info.kind = KeyKind::kFrameRate;
     info.minimum = 1;
     info.maximum = 0x7fffffff;
+}
+void Describe(KeyInfo& info, keys::Bind) {
+    info.kind = KeyKind::kNames;
+    info.names.push_back("off");
+    for (const BindableKey& key : BindableKeys()) info.names.push_back(key.name);
 }
 template <class E>
 void Describe(KeyInfo& info, keys::Names<E> rule) {

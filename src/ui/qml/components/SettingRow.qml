@@ -16,6 +16,8 @@ Item {
     property bool fill: false
     // The card already says why the row is blocked, in its own banner.
     property bool quietConflict: false
+    // The card's own switch is off, which says enough.
+    property bool quietReason: false
     property string rowKey: row.item?.key ?? ""
     // A subsection title shown above this row; `first` drops the divider at the top of a card.
     property string heading: ""
@@ -28,7 +30,7 @@ Item {
     readonly property bool flipsFromLabel: row.item !== null
         && (row.item.switchable || row.item.kind === SettingItem.Toggle)
     readonly property string blocked: row.item?.conflict ?? ""
-    readonly property string message: !row.active ? row.item.inactiveReason
+    readonly property string message: !row.active && !row.quietReason ? row.item.inactiveReason
         : row.blocked !== "" && !row.quietConflict ? row.blocked : row.hint
 
     function flash() {

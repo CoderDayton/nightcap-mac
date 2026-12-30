@@ -9,6 +9,8 @@
 
 #include <algorithm>
 
+#include "nightcap/config/bindable_keys.h"
+
 namespace nightcap::ui {
 namespace {
 
@@ -89,6 +91,7 @@ Value FromVariant(const Setting& setting, const QVariant& value) {
         return ToPath(path);
     }
     case Control::kChoice:
+    case Control::kKey:
     case Control::kDevice: return ToStdString(value.toString());
     case Control::kChoiceOrFile: {
         const QString text =
@@ -121,6 +124,10 @@ QString DisplayText(const Setting& setting, const Value& value) {
     }
     if (const auto* path = std::get_if<std::filesystem::path>(&shown)) return ToQString(*path);
     if (const auto* text = std::get_if<std::string>(&shown)) {
+        if (setting.control == Control::kKey) {
+            const config::BindableKey* key = config::FindKeyByName(*text);
+            return key != nullptr ? ToQString(key->label) : Translate("Off");
+        }
         if (const auto choice = settings::CanonicalChoice(setting, *text)) {
             const auto found = std::ranges::find(setting.choices, *choice, &settings::Choice::value);
             if (found != setting.choices.end()) return ToQString(found->label);

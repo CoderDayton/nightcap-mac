@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "keys.h"
+#include "nightcap/config/bindable_keys.h"
 #include "nightcap/config/config_file.h"
 #include "nightcap/config/cross_keys.h"
 #include "nightcap/config/key_table.h"
@@ -253,6 +254,13 @@ Refusal Parse(std::string_view value, FrameRateLimit& field, keys::Rate, Origin)
     return std::nullopt;
 }
 
+Refusal Parse(std::string_view value, int& field, keys::Bind, Origin) {
+    const BindableKey* key = FindKeyByName(value);
+    if (key == nullptr && value != "off") return "is not a key or mouse button: " + std::string(value);
+    field = key != nullptr ? key->code : 0;
+    return std::nullopt;
+}
+
 template <class E>
 Refusal Parse(std::string_view value, E& field, keys::Names<E> rule, Origin) {
     for (const auto& [candidate, name] : rule.names) {
@@ -372,6 +380,10 @@ std::string Format(Integer value, const keys::Whole&) {
     return std::to_string(value);
 }
 std::string Format(const FrameRateLimit& value, keys::Rate) { return FrameRateLimitName(value); }
+std::string Format(int value, keys::Bind) {
+    const BindableKey* key = FindKeyByCode(value);
+    return key != nullptr ? std::string(key->name) : "off";
+}
 template <class E>
 std::string Format(E value, keys::Names<E> rule) {
     for (const auto& [candidate, name] : rule.names) {

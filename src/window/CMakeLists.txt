@@ -41,4 +41,4 @@ add_library(nightcap_window STATIC
 add_library(Nightcap::Window ALIAS nightcap_window)
 target_link_libraries(nightcap_window
   PUBLIC Nightcap::WindowSupport
-  PRIVATE Nightcap::Graphics Nightcap::X11 Nightcap::RuntimeSupport Nightcap::Perf nlohmann_json::nlohmann_json Nightcap::CompileOptions)
+  PRIVATE Nightcap::Graphics Nightcap::Overlay Nightcap::X11 Nightcap::RuntimeSupport Nightcap::Perf nlohmann_json::nlohmann_json Nightcap::CompileOptions)

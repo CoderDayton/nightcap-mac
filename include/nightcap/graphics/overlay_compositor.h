@@ -9,9 +9,12 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <span>
 #include <vector>
 
 #include "nightcap/base/result.h"
+#include "nightcap/graphics/gpu_use.h"
 #include "nightcap/graphics/overlay_source.h"
 #include "nightcap/graphics/vulkan_device.h"
 #include "nightcap/graphics/vulkan_swapchain.h"
@@ -21,6 +24,8 @@ struct VmaAllocation_T;
 
 namespace nightcap::graphics {
 
+// Draws the overlay from inside the submission that finishes the frame: one of its own cost a frame about 5 us of CPU
+// time and 9 us of GPU time. What it records is used again until a picture or its place changes.
 class OverlayCompositor final {
 public:
     static Result<std::unique_ptr<OverlayCompositor>> Create(const VulkanDevice& device);
@@ -30,7 +35,12 @@ public:
     OverlayCompositor(const OverlayCompositor&) = delete;
     OverlayCompositor& operator=(const OverlayCompositor&) = delete;
 
-    Result<VkSemaphore> Draw(const VulkanSwapchain::Frame& frame, const OverlayFrame& overlay);
+    // Submit these last, in this order, and then call Submitted. They take the frame's image in
+    // COLOR_ATTACHMENT_OPTIMAL and leave it in PRESENT_SRC. None when there is nothing to draw.
+    Result<std::span<const VkCommandBuffer>> Prepare(const VulkanSwapchain::Frame& frame,
+                                                     std::shared_ptr<const OverlayFrame> overlay);
+    // Without a use, the submission failed.
+    void Submitted(std::uint32_t index, std::optional<GpuUse> use);
 
 private:
     struct Texture {
@@ -39,12 +49,28 @@ private:
         VkImageView view = VK_NULL_HANDLE;
         VkDescriptorSet set = VK_NULL_HANDLE;
         LayerTexture state;
+        std::uint64_t uploading = 0;
+    };
+
+    struct Recorded {
+        VkImage image = VK_NULL_HANDLE;
+        std::uint64_t generation = 0;
+        VkFormat format = VK_FORMAT_UNDEFINED;
+        LayerExtent view;
+        LayerClip area;
+        std::uint32_t layers = 0;
+        friend bool operator==(const Recorded&, const Recorded&) = default;
     };
 
     struct Slot {
-        VkCommandBuffer commands = VK_NULL_HANDLE;
-        VkFence fence = VK_NULL_HANDLE;
-        VkSemaphore done = VK_NULL_HANDLE;
+        std::array<VkCommandBuffer, 2> commands{};
+        GpuUse use;
+        std::shared_ptr<const OverlayFrame> shown;  // what `commands` draw, null when they must be made again
+        std::optional<Recorded> recorded;
+        VkBuffer placed = VK_NULL_HANDLE;
+        VmaAllocation_T* placed_memory = nullptr;
+        void* placed_at = nullptr;
+        std::size_t pieces_per_layer = 0;
         VkBuffer staging = VK_NULL_HANDLE;
         VmaAllocation_T* staging_memory = nullptr;
         void* mapped = nullptr;
@@ -75,10 +101,13 @@ private:
     Result<VkPipeline> PipelineFor(VkFormat format);
     Result<Slot*> EnsureSlot(std::uint32_t index);
     Result<void> EnsureStaging(Slot& slot, VkDeviceSize size);
+    Result<void> EnsurePlaced(Slot& slot, std::size_t pieces);
     Result<void> RecreateTexture(Texture& texture, LayerExtent extent, VkFormat format);
     void DestroyTexture(Texture& texture);
-    Result<VkSemaphore> Record(const VulkanSwapchain::Frame& frame, const OverlayFrame& overlay);
-    void NoteCost(std::uint64_t started_ns, std::uint64_t uploads, std::uint64_t bytes, bool drew);
+    Result<std::span<const VkCommandBuffer>> Update(const VulkanSwapchain::Frame& frame,
+                                                    std::shared_ptr<const OverlayFrame> overlay);
+    Result<void> RecordDraws(Slot& slot, const VulkanSwapchain::Frame& frame);
+    void NoteCost(std::uint64_t started_ns, bool drew);
 
     const VulkanDevice& device_;
     VkShaderModule vertex_ = VK_NULL_HANDLE;

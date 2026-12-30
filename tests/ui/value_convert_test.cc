@@ -38,6 +38,7 @@ std::vector<Value> Samples(const Setting& setting) {
     case Control::kPicture: return {std::filesystem::path("/tmp/a folder/sky.png"), std::monostate{}};
     case Control::kChoiceOrFile:
         return {std::string("monado"), std::string("/tmp/a folder/runtime.json"), std::monostate{}};
+    case Control::kKey: return {std::string("off"), std::string("mouse_4")};
     case Control::kAction: return {};
     }
     return {};
@@ -57,7 +58,7 @@ TEST(ValueConvertTest, EveryControlKeepsItsValueThroughQmlAndBack) {
     for (const Control control :
          {Control::kToggle, Control::kChoice, Control::kFrameRate, Control::kNumber, Control::kSlider, Control::kText,
           Control::kSecret, Control::kFile, Control::kPicture, Control::kChoiceOrFile, Control::kDevice,
-          Control::kHostPort, Control::kAction}) {
+          Control::kHostPort, Control::kAction, Control::kKey}) {
         EXPECT_TRUE(seen.contains(control)) << "no setting uses control " << static_cast<int>(control);
     }
 }

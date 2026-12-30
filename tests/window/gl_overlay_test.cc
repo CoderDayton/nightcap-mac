@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <memory>
 #include <utility>
+#include <vector>
 
 #include "nightcap/graphics/overlay_source.h"
 #include "window/window.h"
@@ -99,7 +100,19 @@ TEST(GlOverlay, DrawsLayersAndRestoresTheGamesState) {
     graphics::OverlayFrame frame;
     frame.layers[0] = Solid(1, 4, {255, 0, 0, 255}, 10, 20, 1.0F);
     frame.layers[1] = Solid(2, 2, {255, 255, 255, 255}, 30, 5, 0.5F);
-    frame.count = 2;
+    frame.layers[2] = Solid(3, 1, {0, 255, 0, 255}, 40, 30, 1.0F);
+    frame.layers[2].width = 20;
+    frame.layers[2].height = 10;
+    frame.layers[3] = Solid(4, 4, {255, 0, 0, 255}, 2, 30, 1.0F);
+    auto halves = std::make_shared<graphics::OverlayBitmap>(*frame.layers[3].bitmap);
+    for (std::size_t i = 0; i < halves->rgba.size(); i += 4) {
+        if (i / 4 % 4 >= 2) halves->rgba[i + 1] = 255;
+    }
+    frame.layers[3].bitmap = halves;
+    frame.layers[3].width = 10;
+    frame.layers[3].pieces = std::make_shared<const std::vector<graphics::OverlayPiece>>(
+        std::vector<graphics::OverlayPiece>{{2, 0, 2, 2, 5, 1, 1.0F}});
+    frame.count = 4;
     const auto source = std::make_shared<FixedSource>(frame);
     graphics::SetOverlaySource(source);
     DrawGlOverlay(window);
@@ -114,6 +127,12 @@ TEST(GlOverlay, DrawsLayersAndRestoresTheGamesState) {
     EXPECT_EQ(pixel(13, 23), (Rgba{255, 0, 0, 255}));
     EXPECT_EQ(pixel(14, 20), (Rgba{0, 0, 255, 255}));
     EXPECT_EQ(pixel(10, 19), (Rgba{0, 0, 255, 255}));
+    EXPECT_EQ(pixel(59, 39), (Rgba{0, 255, 0, 255}));
+    EXPECT_EQ(pixel(60, 39), (Rgba{0, 0, 255, 255}));
+    EXPECT_EQ(pixel(2, 30), (Rgba{0, 0, 255, 255}));
+    EXPECT_EQ(pixel(7, 31), (Rgba{255, 255, 0, 255}));
+    EXPECT_EQ(pixel(8, 32), (Rgba{255, 255, 0, 255}));
+    EXPECT_EQ(pixel(9, 32), (Rgba{0, 0, 255, 255}));
     const Rgba half = pixel(31, 6);
     EXPECT_NEAR(half[0], 128, 2);
     EXPECT_NEAR(half[1], 128, 2);

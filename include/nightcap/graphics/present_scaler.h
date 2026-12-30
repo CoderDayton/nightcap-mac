@@ -7,9 +7,11 @@
 #include <vulkan/vulkan.h>
 
 #include <memory>
+#include <span>
 #include <vector>
 
 #include "nightcap/base/result.h"
+#include "nightcap/graphics/gpu_use.h"
 #include "nightcap/graphics/vulkan_device.h"
 #include "nightcap/graphics/vulkan_swapchain.h"
 
@@ -36,13 +38,18 @@ public:
 
     // The image frame's client draws into, size by size. It ends in PRESENT_SRC layout, as a drawable does.
     Result<Target> TargetFor(const VulkanSwapchain::Frame& frame, VkExtent2D size);
-    // Scales that image into frame's after frame.rendered; the present waits on the semaphore returned.
-    Result<VkSemaphore> Scale(const VulkanSwapchain::Frame& frame);
+    // Scales that image into frame's after frame.rendered; the present waits on the semaphore returned. `after` runs
+    // in the same submission: it takes frame's image in COLOR_ATTACHMENT_OPTIMAL and leaves it in PRESENT_SRC.
+    Result<VkSemaphore> Scale(const VulkanSwapchain::Frame& frame, std::span<const VkCommandBuffer> after = {});
+    // The last Scale that worked for the frame's index.
+    GpuUse LastUse(std::uint32_t index) const { return slots_[index].use; }
 
 private:
     struct Slot {
         VkCommandBuffer commands = VK_NULL_HANDLE;
         VkFence fence = VK_NULL_HANDLE;
+        std::shared_ptr<const void> fence_lives;
+        GpuUse use;
         VkSemaphore done = VK_NULL_HANDLE;
         VkImage image = VK_NULL_HANDLE;
         VmaAllocation_T* memory = nullptr;

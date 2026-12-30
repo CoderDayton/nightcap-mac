@@ -4,6 +4,22 @@ This file lists Nightcap Mac's releases.
 
 ## 0.3.4 - unreleased
 
+### Added
+
+- **Move overlays:** press F8 in game to drag the frame rate, ping and server location anywhere on the screen. They stay
+  where you put them, and Reset puts them back. They line up with each other, or with a grid while you hold Shift.
+- **Overlays page:** everything that shows over the game has its own page in the launcher, out of Game. The F8 key is
+  set there by pressing the one you want: any key, a modifier by itself, or the middle or a side mouse button.
+- **Turn overlays on in game:** F8 also shows the ones that are off, as empty outlines. Click one to turn it on, and use
+  the switch on its card to turn it off. Ping and FPS share a card, with a switch each, and the server location's card
+  has one for the country flag.
+- **Overlay size and opacity:** in the same mode, point at an overlay to resize it or change how see-through its
+  background is. Scrolling or pulling a corner resizes it too, and holding Shift while you pull resizes it from the
+  center.
+- **Keys and mouse overlay:** shows the keys you press, your clicks and which way you move the mouse, for clips. Pick
+  Keycaps, Outline or Pill, which keys it has and what it shows of the mouse, on its card or in Settings > Overlays.
+  Nothing lights up while you type in chat.
+
 ### Fixed
 
 - **Cursor disappearing in gamescope 3.17.3 and newer:** it stays visible when you go into first person with right click

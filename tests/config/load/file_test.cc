@@ -4,10 +4,12 @@
 #include <gtest/gtest.h>
 
 #include <filesystem>
+#include <set>
 #include <string>
 #include <vector>
 
 #include "config/load/checks.h"
+#include "nightcap/config/bindable_keys.h"
 #include "support/scratch.h"
 
 namespace nightcap::config {
@@ -263,6 +265,17 @@ TEST(ConfigLoadTest, CpuCoresAreAllByDefaultAndCapped) {
     }
 }
 
+TEST(ConfigLoadTest, EveryBindableKeyHasItsOwnNameAndNumbers) {
+    std::set<int> codes, linux_keys;
+    std::set<std::string_view> names{"off"}, labels;
+    for (const BindableKey& key : BindableKeys()) {
+        EXPECT_TRUE(codes.insert(key.code).second) << key.name;
+        EXPECT_TRUE(names.insert(key.name).second) << key.name;
+        EXPECT_TRUE(labels.insert(key.label).second) << key.name;
+        EXPECT_TRUE(key.code > kMouseKeys || linux_keys.insert(key.linux_key).second) << key.name;
+    }
+}
+
 TEST(ConfigLoadTest, TheOverlayIsOffByDefaultAtTheBottomLeft) {
     const OverlaySettings defaults = Text("version: 1\n").settings.overlay;
     EXPECT_FALSE(defaults.location);
@@ -270,6 +283,26 @@ TEST(ConfigLoadTest, TheOverlayIsOffByDefaultAtTheBottomLeft) {
     EXPECT_EQ(defaults.position, OverlayPosition::kBottomLeft);
     EXPECT_EQ(defaults.location_offset, 12);
     EXPECT_FALSE(defaults.location_flag);
+    EXPECT_EQ(defaults.edit_key, 65);
+    EXPECT_EQ(Text("overlay:\n  edit_key: page_up\n").settings.overlay.edit_key, 75);
+    EXPECT_EQ(Text("overlay:\n  edit_key: off\n").settings.overlay.edit_key, 0);
+    EXPECT_EQ(Text("overlay:\n  edit_key: 5\n").settings.overlay.edit_key, 34);
+    EXPECT_EQ(Text("overlay:\n  edit_key: left_alt\n").settings.overlay.edit_key, 226);
+    EXPECT_EQ(Text("overlay:\n  edit_key: mouse_4\n").settings.overlay.edit_key, kMouseKeys + 4);
+    EXPECT_TRUE(
+        Says(Why(Text("overlay:\n  edit_key: escape\n")), "overlay.edit_key is not a key or mouse button: escape"));
+
+    EXPECT_FALSE(defaults.keys);
+    EXPECT_EQ(defaults.keys_style, KeysStyle::kKeycaps);
+    EXPECT_EQ(defaults.keys_preset, KeysPreset::kAction);
+    EXPECT_EQ(defaults.keys_mouse, KeysMouse::kMovement);
+    const LoadResult keys =
+        Text("overlay:\n  keys: true\n  keys_style: pill\n  keys_preset: full\n  keys_mouse: clicks\n");
+    ASSERT_TRUE(Clean(keys)) << Why(keys);
+    EXPECT_TRUE(keys.settings.overlay.keys);
+    EXPECT_EQ(keys.settings.overlay.keys_style, KeysStyle::kPill);
+    EXPECT_EQ(keys.settings.overlay.keys_preset, KeysPreset::kFull);
+    EXPECT_EQ(keys.settings.overlay.keys_mouse, KeysMouse::kClicks);
 
     const LoadResult set = Text(
         "overlay:\n  location: true\n  fps: true\n  position: top_right\n  location_offset: 40\n"

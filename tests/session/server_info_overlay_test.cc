@@ -15,6 +15,7 @@
 #include <thread>
 #include <vector>
 
+#include "nightcap/config/yaml_document.h"
 #include "nightcap/graphics/overlay_source.h"
 #include "session/hud_raster.h"
 #include "support/fake_stun.h"
@@ -22,6 +23,9 @@
 
 namespace nightcap::session {
 namespace {
+
+constexpr std::size_t kPopup = overlay::LayerOf(overlay::Item::kLocation);
+constexpr std::size_t kStats = overlay::LayerOf(overlay::Item::kStats);
 
 std::atomic<int> g_datagram_installs{0};
 std::atomic<DatagramHook> g_datagram{nullptr};
@@ -57,6 +61,7 @@ protected:
 
     std::unique_ptr<ServerInfoOverlay> Make(config::OverlaySettings settings, GeoFetch fetch = {}) {
         OverlayOptions options;
+        options.stack = stack_;
         options.settings = settings;
         options.config_file = File();
         options.geo_cache_file = scratch_.path() / "cache/geo.json";
@@ -72,6 +77,7 @@ protected:
     }
 
     test_support::ScratchDir scratch_;
+    std::shared_ptr<overlay::Stack> stack_ = overlay::Stack::Create();
 };
 
 TEST_F(ServerInfoOverlayTest, NothingRunsWhileEveryOptionIsOff) {
@@ -153,7 +159,7 @@ TEST_F(ServerInfoOverlayTest, PingShowsWhileAnotherOverlayOwnsThePacketHooks) {
     // The HUD is drawn again only when what it shows changes: here, from no ping to one.
     const auto hud = [&]() -> std::uint64_t {
         const auto frame = source->Frame();
-        return frame != nullptr && frame->layers[1].bitmap != nullptr ? frame->layers[1].bitmap->id : 0;
+        return frame != nullptr && frame->layers[kStats].bitmap != nullptr ? frame->layers[kStats].bitmap->id : 0;
     };
     ASSERT_TRUE(Eventually([&] { return hud() != 0; }));
     const std::uint64_t without_ping = hud();
@@ -183,7 +189,7 @@ TEST_F(ServerInfoOverlayTest, PingTimesASameCityBlockWhenTheServersOwnHasNoStunS
     overlay->OnGameEvent(server);
     const auto hud = [&]() -> std::uint64_t {
         const auto frame = source->Frame();
-        return frame != nullptr && frame->layers[1].bitmap != nullptr ? frame->layers[1].bitmap->id : 0;
+        return frame != nullptr && frame->layers[kStats].bitmap != nullptr ? frame->layers[kStats].bitmap->id : 0;
     };
     ASSERT_TRUE(Eventually([&] { return hud() != 0; }));
     const std::uint64_t without_ping = hud();
@@ -203,9 +209,9 @@ TEST_F(ServerInfoOverlayTest, LeavingTheGameHidesTheHud) {
     overlay->OnGameEvent(Server());
     ASSERT_TRUE(Eventually([&] {
         const auto frame = source->Frame();
-        return frame != nullptr && frame->layers[1].bitmap != nullptr && frame->layers[1].opacity >= 1.0F;
+        return frame != nullptr && frame->layers[kStats].bitmap != nullptr && frame->layers[kStats].opacity >= 1.0F;
     }));
-    EXPECT_EQ(source->Frame()->layers[0].bitmap, nullptr);
+    EXPECT_EQ(source->Frame()->layers[kPopup].bitmap, nullptr);
     GameEvent left;
     left.kind = GameEvent::Kind::kLeft;
     const auto started = std::chrono::steady_clock::now();
@@ -241,8 +247,8 @@ TEST_F(ServerInfoOverlayTest, ANewUpdateIntervalInTheConfigAppliesWhilePlaying) 
         std::set<std::uint64_t> seen;
         const auto until = std::chrono::steady_clock::now() + span;
         while (seen.size() < wanted && std::chrono::steady_clock::now() < until) {
-            if (const auto frame = source->Frame(); frame != nullptr && frame->layers[1].bitmap != nullptr) {
-                seen.insert(frame->layers[1].bitmap->id);
+            if (const auto frame = source->Frame(); frame != nullptr && frame->layers[kStats].bitmap != nullptr) {
+                seen.insert(frame->layers[kStats].bitmap->id);
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
@@ -271,12 +277,12 @@ TEST_F(ServerInfoOverlayTest, ShowsTheLocationAsItsOwnLayer) {
     overlay->OnGameEvent(Server());
     ASSERT_TRUE(Eventually([&] {
         const auto frame = source->Frame();
-        return frame != nullptr && frame->layers[0].bitmap != nullptr && frame->layers[1].bitmap != nullptr &&
-               frame->layers[0].opacity >= 1.0F && frame->layers[1].opacity >= 1.0F;
+        return frame != nullptr && frame->layers[kPopup].bitmap != nullptr && frame->layers[kStats].bitmap != nullptr &&
+               frame->layers[kPopup].opacity >= 1.0F && frame->layers[kStats].opacity >= 1.0F;
     }));
     const auto frame = source->Frame();
-    const graphics::OverlayLayer& popup = frame->layers[0];
-    const graphics::OverlayLayer& stats = frame->layers[1];
+    const graphics::OverlayLayer& popup = frame->layers[kPopup];
+    const graphics::OverlayLayer& stats = frame->layers[kStats];
     EXPECT_EQ(popup.bitmap->height, 44U);
     EXPECT_EQ(popup.y, 12);
     EXPECT_EQ(stats.x, 24);
@@ -287,6 +293,178 @@ TEST_F(ServerInfoOverlayTest, ShowsTheLocationAsItsOwnLayer) {
     std::printf("layer bytes at 1080p: popup %zu (%ux%u), hud %zu (%ux%u)\n", popup.bitmap->rgba.size(),
                 popup.bitmap->width, popup.bitmap->height, stats.bitmap->rgba.size(), stats.bitmap->width,
                 stats.bitmap->height);
+}
+
+TEST_F(ServerInfoOverlayTest, EditModeShowsWhatIsSwitchedOnOutsideAGame) {
+    config::OverlaySettings settings;
+    settings.location = settings.fps = true;
+    const auto overlay = Make(settings);
+    overlay->Start();
+    stack_->NoteView(1280, 720, 1.0F);
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    EXPECT_EQ(stack_->Frame(), nullptr);
+    stack_->Edit(overlay::EditLook{});
+    EXPECT_TRUE(
+        Eventually([&] { return stack_->Where(overlay::Item::kLocation) && stack_->Where(overlay::Item::kStats); }));
+    stack_->Edit(std::nullopt);
+    EXPECT_TRUE(Eventually([&] { return stack_->Frame() == nullptr; }));
+}
+
+TEST_F(ServerInfoOverlayTest, TakesItsSizeAndOpacityFromTheStack) {
+    constexpr auto kItem = overlay::Item::kStats;
+    config::OverlaySettings settings;
+    settings.fps = true;
+    const auto overlay = Make(settings);
+    overlay->Start();
+    stack_->NoteView(1920, 1080, 1.0F);
+    overlay->OnGameEvent(Server());
+    // The background, above the text.
+    const auto drawn = [&](std::uint32_t height, int alpha) {
+        const auto frame = stack_->Frame();
+        if (frame == nullptr || frame->layers[kStats].bitmap == nullptr) return false;
+        const graphics::OverlayBitmap& bitmap = *frame->layers[kStats].bitmap;
+        const std::size_t pixel = std::size_t{bitmap.width} * 3 + bitmap.width / 2;
+        return bitmap.height == height && std::abs(bitmap.rgba[pixel * 4 + 3] - alpha) <= 1;
+    };
+    ASSERT_TRUE(Eventually([&] { return drawn(44, 191); }));
+    stack_->SetStyle(kItem, {.size = 1.5F, .opacity = 0.2F});
+    EXPECT_TRUE(Eventually([&] { return drawn(66, 51); }));
+
+    const auto shown = [&] {
+        stack_->NoteView(1920, 1080, 1.0F);
+        return stack_->Frame() != nullptr;
+    };
+    settings.fps = false;
+    overlay->Apply(settings);
+    EXPECT_FALSE(stack_->on(kItem));
+    EXPECT_TRUE(Eventually([&] { return !shown(); }));
+    settings.fps = true;
+    overlay->Apply(settings);
+    EXPECT_TRUE(stack_->on(kItem));
+    overlay->OnGameEvent(Server());
+    EXPECT_TRUE(Eventually([&] { return shown() && drawn(66, 51); }));
+}
+
+TEST_F(ServerInfoOverlayTest, EditModeShowsWhatIsOffAndSwitchingItOnSavesIt) {
+    constexpr auto kItem = overlay::Item::kStats;
+    const auto overlay = Make({});
+    overlay->Start();
+    const overlay::Controls controls = overlay->Controls();
+    const auto edit = [&](bool open) {
+        stack_->Edit(open ? std::optional(overlay::EditLook{}) : std::nullopt);
+        controls.toggled();
+    };
+    const auto saved = [&](std::string_view key) {
+        return config::GetConfigValue(test_support::ReadFile(File()), key);
+    };
+    stack_->NoteView(1280, 720, 1.0F);
+    EXPECT_FALSE(stack_->on(kItem));
+    edit(true);
+    ASSERT_TRUE(Eventually([&] {
+        stack_->NoteView(1280, 720, 1.0F);
+        return stack_->Where(kItem) && stack_->Where(overlay::Item::kLocation);
+    }));
+    EXPECT_EQ(stack_->NameOf(kItem), "Ping/FPS");
+    EXPECT_FALSE(overlay->hooks_installed());
+
+    controls.turn(kItem, true);
+    ASSERT_TRUE(Eventually([&] { return overlay->hooks_installed() && saved("overlay.ping").value == "true"; }));
+    EXPECT_EQ(saved("overlay.fps").value, "true");
+    EXPECT_TRUE(stack_->on(kItem));
+    Write("version: 1\noverlay:\n  fps: false\n  ping: true\n");
+    ASSERT_TRUE(Eventually([&] { return controls.choices(kItem)[1].chosen == 0U; }));
+    controls.turn(kItem, false);
+    ASSERT_TRUE(Eventually([&] { return !overlay->hooks_installed() && saved("overlay.ping").value == "false"; }));
+    controls.turn(kItem, true);
+    ASSERT_TRUE(Eventually([&] { return saved("overlay.ping").value == "true"; }));
+    EXPECT_EQ(saved("overlay.fps").value, "false") << "only what was on last";
+    controls.turn(kItem, false);
+    edit(false);
+    EXPECT_TRUE(Eventually([&] { return !overlay->worker_running(); }));
+}
+
+TEST_F(ServerInfoOverlayTest, TheCountryFlagIsASwitchOnTheLocationsCard) {
+    constexpr auto kItem = overlay::Item::kLocation;
+    config::OverlaySettings settings;
+    settings.location = true;
+    const auto overlay = Make(settings);
+    overlay->Start();
+    const overlay::Controls controls = overlay->Controls();
+    const auto saved = [&] {
+        return config::GetConfigValue(test_support::ReadFile(File()), "overlay.location_flag").value;
+    };
+    ASSERT_EQ(controls.choices(kItem).size(), 1U);
+    EXPECT_EQ(controls.choices(kItem)[0].label, "Country flag");
+    EXPECT_EQ(controls.choices(kItem)[0].chosen, 0U);
+    controls.choose(kItem, 0, 1);
+    EXPECT_EQ(controls.choices(kItem)[0].chosen, 1U);
+    ASSERT_TRUE(Eventually([&] { return saved() == "true"; }));
+    controls.choose(kItem, 0, 0);
+    ASSERT_TRUE(Eventually([&] { return saved() == "false"; }));
+    EXPECT_TRUE(stack_->on(kItem)) << "only the flag goes";
+}
+
+TEST_F(ServerInfoOverlayTest, PingAndFpsAreSwitchesOnOneCardAndTheLastOneOffTurnsItOff) {
+    constexpr auto kItem = overlay::Item::kStats;
+    config::OverlaySettings settings;
+    settings.fps = settings.ping = true;
+    const auto overlay = Make(settings);
+    overlay->Start();
+    const overlay::Controls controls = overlay->Controls();
+    const auto saved = [&](std::string_view key) {
+        return config::GetConfigValue(test_support::ReadFile(File()), key).value;
+    };
+    const auto on = [&] {
+        const std::vector<overlay::Choice> choices = controls.choices(kItem);
+        return std::pair(choices[0].chosen, choices[1].chosen);
+    };
+    EXPECT_EQ(controls.choices(kItem)[0].label, "Ping");
+    EXPECT_EQ(controls.choices(kItem)[1].label, "FPS");
+    EXPECT_EQ(on(), std::pair(std::size_t{1}, std::size_t{1}));
+    controls.choose(kItem, 1, 0);
+    EXPECT_EQ(on(), std::pair(std::size_t{1}, std::size_t{0}));
+    EXPECT_TRUE(stack_->on(kItem));
+    ASSERT_TRUE(Eventually([&] { return saved("overlay.fps") == "false"; }));
+    controls.choose(kItem, 0, 0);
+    EXPECT_FALSE(stack_->on(kItem));
+    ASSERT_TRUE(Eventually([&] { return saved("overlay.ping") == "false"; }));
+    controls.turn(kItem, true);
+    ASSERT_TRUE(Eventually([&] { return saved("overlay.ping") == "true"; }));
+    EXPECT_EQ(on(), std::pair(std::size_t{1}, std::size_t{0})) << "only what was on last";
+}
+
+TEST_F(ServerInfoOverlayTest, AClickJustBeforeTheGameClosesIsStillSaved) {
+    auto overlay = Make({});
+    overlay->Start();
+    const overlay::Controls controls = overlay->Controls();
+    controls.turn(overlay::Item::kKeys, true);
+    controls.choose(overlay::Item::kKeys, 0, 1);
+    controls.choose(overlay::Item::kKeys, 1, 2);
+    controls.choose(overlay::Item::kKeys, 2, 0);
+    EXPECT_EQ(controls.choices(overlay::Item::kKeys)[1].chosen, 2U);
+    ASSERT_TRUE(Eventually([&] { return stack_->on(overlay::Item::kKeys); }));
+    overlay.reset();
+    controls.turn(overlay::Item::kKeys, false);
+    const std::string text = test_support::ReadFile(File());
+    EXPECT_EQ(config::GetConfigValue(text, "overlay.keys").value, "true");
+    EXPECT_EQ(config::GetConfigValue(text, "overlay.keys_style").value, "outline");
+    EXPECT_EQ(config::GetConfigValue(text, "overlay.keys_preset").value, "full");
+    EXPECT_EQ(config::GetConfigValue(text, "overlay.keys_mouse").value, "off");
+}
+
+TEST_F(ServerInfoOverlayTest, ANewPositionTakesADraggedOverlayBackButStoppingDoesNot) {
+    config::OverlaySettings settings;
+    settings.fps = true;
+    const auto overlay = Make(settings);
+    overlay->Start();
+    stack_->NoteView(1280, 720, 1.0F);
+    stack_->Move(overlay::Item::kStats, {500, 300, 80, 44});
+    settings.position = config::OverlayPosition::kTopRight;
+    overlay->Apply(settings);
+    EXPECT_FALSE(stack_->moved(overlay::Item::kStats));
+    stack_->Move(overlay::Item::kStats, {500, 300, 80, 44});
+    overlay->Stop();
+    EXPECT_TRUE(stack_->moved(overlay::Item::kStats));
 }
 
 }

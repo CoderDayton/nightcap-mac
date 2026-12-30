@@ -3,9 +3,10 @@
 
 #version 450
 layout(set = 0, binding = 0) uniform sampler2D overlay;
-layout(push_constant) uniform Layer { ivec2 origin; float opacity; } push;
+layout(location = 0) flat in ivec4 texels;
+layout(location = 1) flat in float strength;
 layout(location = 0) out vec4 color;
 void main() {
-  color = texelFetch(overlay, ivec2(gl_FragCoord.xy) - push.origin, 0);
-  color.a *= push.opacity;
+  color = texelFetch(overlay, min(ivec2(gl_FragCoord.xy) - texels.xy, texels.zw), 0);
+  color.a *= strength;
 }

@@ -33,6 +33,8 @@ struct Snowflake {};
 struct Color {};
 struct Verbatim {};
 struct Rate {};
+// "off", or a name from BindableKeys.
+struct Bind {};
 template <class E>
 struct Named {
     E value;
@@ -69,6 +71,12 @@ inline constexpr Named<OverlayPosition> kOverlayPositions[] = {
 // The overlay wakes every 250 ms, so only whole steps of it are offered.
 inline constexpr Named<int> kOverlayIntervals[] = {
     {250, "250"}, {500, "500"}, {1000, "1000"}, {2000, "2000"}, {4000, "4000"}};
+inline constexpr Named<KeysStyle> kKeysStyles[] = {
+    {KeysStyle::kKeycaps, "keycaps"}, {KeysStyle::kOutline, "outline"}, {KeysStyle::kPill, "pill"}};
+inline constexpr Named<KeysPreset> kKeysPresets[] = {
+    {KeysPreset::kMovement, "movement"}, {KeysPreset::kAction, "action"}, {KeysPreset::kFull, "full"}};
+inline constexpr Named<KeysMouse> kKeysMice[] = {
+    {KeysMouse::kOff, "off"}, {KeysMouse::kClicks, "clicks"}, {KeysMouse::kMovement, "movement"}};
 
 inline constexpr Named<LauncherBackground> kLauncherBackgrounds[] = {
     {LauncherBackground::kNone, "none"},
@@ -189,6 +197,11 @@ void Visit(S& s, F&& key) {
     key("overlay.position", "NIGHTCAP_OVERLAY_POSITION", s.overlay.position, Names<OverlayPosition>{kOverlayPositions});
     key("overlay.update_interval_ms", "NIGHTCAP_OVERLAY_UPDATE_INTERVAL_MS", s.overlay.update_interval_ms,
         Names<int>{kOverlayIntervals});
+    key("overlay.edit_key", "NIGHTCAP_OVERLAY_EDIT_KEY", s.overlay.edit_key, Bind{});
+    key("overlay.keys", "NIGHTCAP_OVERLAY_KEYS", s.overlay.keys, Flag{});
+    key("overlay.keys_style", "NIGHTCAP_OVERLAY_KEYS_STYLE", s.overlay.keys_style, Names<KeysStyle>{kKeysStyles});
+    key("overlay.keys_preset", "NIGHTCAP_OVERLAY_KEYS_PRESET", s.overlay.keys_preset, Names<KeysPreset>{kKeysPresets});
+    key("overlay.keys_mouse", "NIGHTCAP_OVERLAY_KEYS_MOUSE", s.overlay.keys_mouse, Names<KeysMouse>{kKeysMice});
     key("window.width", "NIGHTCAP_WIN_WIDTH", s.window.width, kPositive);
     key("window.height", "NIGHTCAP_WIN_HEIGHT", s.window.height, kPositive);
     key("window.title", "NIGHTCAP_WIN_TITLE", s.window.title, NonEmpty{});
@@ -400,6 +413,16 @@ inline constexpr KeyDoc kKeyDocs[] = {
      "(default: bottom_left)."},
     {"overlay.update_interval_ms", "500", false,
      "How often the frame rate and ping change, in milliseconds: 250, 500, 1000,\n2000 or 4000 (default: 500)."},
+    {"overlay.edit_key", "f8", false,
+     "Key or mouse button that lets you move and resize the overlays, such as f8,\nleft_alt or mouse_4, or off "
+     "(default: f8)."},
+    {"overlay.keys", "false", false, "Show the keys and mouse buttons you press (default: false)."},
+    {"overlay.keys_style", "keycaps", false, "How they look: keycaps, outline or pill (default: keycaps)."},
+    {"overlay.keys_preset", "action", false,
+     "Which keys: movement (WASD, Space), action (also Q, E, Shift, Ctrl) or full\n(also 1 to 4, Tab, R, F) "
+     "(default: action)."},
+    {"overlay.keys_mouse", "movement", false,
+     "What the mouse shows beside them: off, clicks, or movement for clicks and\nmovement (default: movement)."},
     {"window.width", "1280", false, "Window width in pixels (default: 1280)."},
     {"window.height", "720", false, "Window height in pixels (default: 720)."},
     {"window.title", "Roblox", false, "Window title (default: Roblox)."},
