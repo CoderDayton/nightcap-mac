@@ -235,6 +235,7 @@ set(NIGHTCAP_UI_ICONS
   qml/icons/help.svg
   qml/icons/home.svg
   qml/icons/info.svg
+  qml/icons/launcher.svg
   qml/icons/mods.svg
   qml/icons/look.svg
   qml/icons/more.svg
@@ -247,6 +248,5 @@ set(NIGHTCAP_UI_ICONS
   qml/icons/servers.svg
   qml/icons/plug.svg
   qml/icons/edit.svg
-  qml/icons/sound.svg
   qml/icons/system.svg
   qml/icons/warn.svg)

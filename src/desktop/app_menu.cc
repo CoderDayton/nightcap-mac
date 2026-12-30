@@ -74,6 +74,7 @@ Result<void> remove_entry(const AppMenuPlaces& places) {
     }
     if (places.studio_entry.empty()) return {};
     NIGHTCAP_TRY_VOID(remove_file(places.studio_entry));
+    NIGHTCAP_TRY_VOID(release_roblox_links(places.user_link_defaults, kStudioMenuEntryName));
     if (!places.studio_types.empty()) NIGHTCAP_TRY_VOID(remove_file(places.studio_types));
     if (!present(places.studio_icon_choice)) {
         NIGHTCAP_TRY_VOID(remove_file(places.studio_icon));
@@ -207,7 +208,7 @@ Result<std::string> app_menu_entry(const fs::path& appimage, bool studio) {
                                      : "Exec=" + exec +
                                            " %u\nTerminal=false\nCategories=Game;\n"
                                            "MimeType=x-scheme-handler/roblox-player;x-scheme-handler/roblox;"
-                                           "x-scheme-handler/roblox-studio-auth;\n";
+                                           "x-scheme-handler/roblox-studio-auth;x-scheme-handler/roblox-studio;\n";
     return "[Desktop Entry]\n"
            "Type=Application\n" +
            head + "Icon=" + id + "\nTryExec=" + tryexec + "\n" + start + "StartupWMClass=" + id +

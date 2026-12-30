@@ -141,6 +141,17 @@ TestCase {
         compare(list.contentY, before)
     }
 
+    function test_the_list_scrolls_to_the_page_that_opens() {
+        const bar = createTemporaryObject(sideBarComponent, testCase, {width: 260, height: 320, view: ""})
+        waitForRendering(bar)
+        const list = findChild(bar, "pageList")
+        compare(list.contentY, 0)
+        bar.current = pageIndex("system")
+        tryVerify(() => list.contentY > 0)
+        bar.current = 0
+        tryVerify(() => list.contentY < list.contentHeight - list.height)
+    }
+
     // A click straight after a wheel scroll opens the entry under it.
     function test_an_entry_takes_a_click_right_after_a_wheel_scroll() {
         const bar = createTemporaryObject(sideBarComponent, testCase, {width: 260, height: 320})
@@ -740,17 +751,18 @@ TestCase {
     }
     // A search hit on a page never opened before lands on its card in a wide window.
     function test_revealing_a_card_on_an_unopened_page_shows_it() {
-        const fresh = createTemporaryObject(mainComponent, testCase, {width: 1600, height: 900})
+        // Short enough that the page scrolls whatever the fonts.
+        const fresh = createTemporaryObject(mainComponent, testCase, {width: 1600, height: 560})
         verify(fresh !== null)
         harness.settle()
-        const index = pageIndex("system")
+        const index = pageIndex("discord")
         const cards = harness.backend.pages.value(index, "cards")
         const cardId = cards.value(cards.count - 1, "cardId")
         fresh.reveal(index, cardId, "")
         let slot = null
         let flick = null
         tryVerify(() => {
-            const board = findChild(fresh.contentItem, "cardBoard_system")
+            const board = findChild(fresh.contentItem, "cardBoard_discord")
             if (board === null || board.width <= 0)
                 return false
             for (const child of board.children) {
@@ -844,10 +856,54 @@ TestCase {
         harness.settle()
     }
 
+    // Place files need Studio's app menu entry, so their switch brings a hidden one back.
+    function test_links_and_files_have_their_own_switches() {
+        window.revealCard("links")
+        harness.settle()
+        harness.backend.links.refresh()
+        harness.backend.studioLinks.refresh()
+        const roblox = findChild(window.contentItem, "openRobloxLinks")
+        const studio = findChild(window.contentItem, "openStudioLinks")
+        const files = findChild(window.contentItem, "openPlaceFiles")
+        for (const toggle of [roblox, studio, files])
+            verify(toggle !== null && toggle.visible && !toggle.on)
+        studio.flipped(true)
+        compare([roblox.on, studio.on, files.on].join(), "false,true,false")
+        files.flipped(true)
+        verify(harness.backend.studioMenu.shown)
+        compare([roblox.on, studio.on, files.on].join(), "false,true,true")
+        harness.backend.studioMenu.set(false)
+        verify(!files.on)
+        files.flipped(false)
+        studio.flipped(false)
+        compare([roblox.on, studio.on, files.on].join(), "false,false,false")
+    }
+    function test_the_sidebar_fits_at_the_first_size() {
+        const side = window.side
+        for (const shown of ["player", "studio"]) {
+            window.switchSide(shown)
+            harness.settle()
+            const list = findChild(window.contentItem, "pageList")
+            verify(list.contentHeight <= list.height, shown + ": " + list.contentHeight + " in " + list.height)
+        }
+        window.switchSide(side)
+        harness.settle()
+    }
+    function test_studios_sidebar_names_each_section_once() {
+        const side = window.side
+        window.switchSide("studio")
+        harness.settle()
+        const bar = findChild(window.contentItem, "sideBar")
+        const shown = window.studioPages.map(id => bar.studioHeading(pageIndex(id))).filter(name => name !== "")
+        compare(shown.join(), "Roblox Studio,Online,Nightcap")
+        window.switchSide(side)
+        harness.settle()
+    }
+
     function test_studio_has_an_app_menu_switch() {
         const side = window.side
         window.switchSide("studio")
-        window.revealCard("app_icon")
+        window.revealCard("links")
         harness.settle()
         const toggle = findChild(window.contentItem, "studioInAppMenu")
         verify(toggle !== null && toggle.visible)

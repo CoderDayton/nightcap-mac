@@ -11,6 +11,7 @@
 #include <string>
 #include <system_error>
 
+#include "nightcap/identity.h"
 #include "text_lines.h"
 
 namespace nightcap::desktop {
@@ -19,13 +20,19 @@ namespace {
 namespace fs = std::filesystem;
 
 constexpr std::string_view kSchemes[] = {
-    "x-scheme-handler/roblox-player", "x-scheme-handler/roblox", "x-scheme-handler/roblox-studio-auth"};
+    "x-scheme-handler/roblox-player", "x-scheme-handler/roblox", "x-scheme-handler/roblox-studio-auth",
+    "x-scheme-handler/roblox-studio", kPlaceType};
 constexpr std::string_view kDefaults = "[Default Applications]";
 constexpr std::size_t kListLimit = 1024 * 1024;
 
 std::span<const std::string_view> schemes_of(LinkKind kind) {
     const std::span all(kSchemes);
-    return kind == LinkKind::kJoin ? all.first(2) : all.subspan(2);
+    switch (kind) {
+    case LinkKind::kJoin: return all.first(2);
+    case LinkKind::kStudio: return all.subspan(2, 2);
+    case LinkKind::kPlaceFiles: return all.subspan(4);
+    }
+    return {};
 }
 
 std::string join(const std::vector<std::string>& lines) {
@@ -138,7 +145,8 @@ RobloxLinkDefaults roblox_link_defaults(const std::vector<fs::path>& lookup,
                                         const std::vector<fs::path>& application_dirs) {
     return {
         default_app(lookup, kSchemes[0], application_dirs), default_app(lookup, kSchemes[1], application_dirs),
-        default_app(lookup, kSchemes[2], application_dirs)};
+        default_app(lookup, kSchemes[2], application_dirs), default_app(lookup, kSchemes[3], application_dirs),
+        default_app(lookup, kSchemes[4], application_dirs)};
 }
 
 Result<void> set_roblox_link_default(const fs::path& user_file, std::string_view entry, LinkKind kind) {

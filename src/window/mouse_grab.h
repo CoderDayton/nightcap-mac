@@ -65,6 +65,8 @@ struct MouseOrder {
     std::optional<WindowPoint> restore;
     bool announce_restore = false;
     bool recentre = false;
+    // The cursor is hidden only until the pointer settles at the centre.
+    bool settling = false;
 };
 
 struct MouseState {

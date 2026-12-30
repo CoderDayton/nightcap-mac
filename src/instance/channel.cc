@@ -452,7 +452,8 @@ void remove_old_sign_ins(const InstanceDir& dir) {
 }
 
 Result<void> send_link(const InstanceDir& dir, std::string_view link, std::chrono::milliseconds timeout) {
-    if (!is_roblox_launch_link(link) && !is_studio_sign_in_link(link)) return fail("not a Roblox link");
+    if (!is_roblox_launch_link(link) && !is_studio_sign_in_link(link) && !studio_edit_place(link))
+        return fail("not a Roblox link");
     if (const std::string key = is_studio_sign_in_link(link) ? studio_sign_in_key(link) : ""; !key.empty()) {
         const fs::path path = dir.sign_in_path(key);
         const auto deadline = Clock::now() + std::min<std::chrono::milliseconds>(timeout, kPeerTimeout);

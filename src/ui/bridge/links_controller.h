@@ -27,6 +27,9 @@ struct LinkPlaces {
     std::string install = "package";
 };
 
+// The same places with Studio's entries, which place files open.
+LinkPlaces PlaceFilePlaces(LinkPlaces places);
+
 class LinksController : public QObject {
     Q_OBJECT
     QML_ELEMENT

@@ -6,7 +6,7 @@ name: Roblox client check
 # passes gets a pull request to merge after a test play, any other an issue.
 on:
   schedule:
-    - cron: '17 */6 * * *'
+    - cron: '17 */3 * * *'
   workflow_dispatch:
 
 permissions:
@@ -29,6 +29,7 @@ jobs:
       client: ${{ steps.latest.outputs.client }}
       baseline: ${{ steps.latest.outputs.baseline }}
       new: ${{ steps.latest.outputs.new }}
+      withdrawn: ${{ steps.latest.outputs.withdrawn }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,11 +56,46 @@ jobs:
           elif [ "$(gh issue list -R "$GITHUB_REPOSITORY" --state all --search "$client in:title" --json number --jq length)" != 0 ]; then
             echo "Roblox $version ($client) already has an issue"
             new=false
-          elif [ "$(gh pr list -R "$GITHUB_REPOSITORY" --state all --head "roblox/$client" --json number --jq length)" != 0 ]; then
+          # One that was merged or closed as not-served is offered again: Roblox went back to it.
+          elif [ "$(gh pr list -R "$GITHUB_REPOSITORY" --state all --head "roblox/$client" --json state,labels --jq '
+              map(select(.state == "OPEN" or
+                (.state == "CLOSED" and all(.labels[]; .name != "not-served")))) | length')" != 0 ]; then
             echo "Roblox $version ($client) already has a pull request"
             new=false
           fi
-          { echo "version=$version"; echo "client=$client"; echo "baseline=$baseline"; echo "new=$new"; } >> "$GITHUB_OUTPUT"
+          withdrawn=$(gh pr list -R "$GITHUB_REPOSITORY" --state open --limit 100 --app github-actions \
+            --json number,headRefName,isCrossRepository | jq -r --arg head "roblox/$client" '
+              map(select((.isCrossRepository | not) and .headRefName != $head and
+                (.headRefName | test("^roblox/version-[0-9a-f]{16}$"))) | .number) | join(" ")')
+          {
+            echo "version=$version"; echo "client=$client"; echo "baseline=$baseline"; echo "new=$new"
+            echo "withdrawn=$withdrawn"
+          } >> "$GITHUB_OUTPUT"
+
+  withdraw:
+    needs: detect
+    if: needs.detect.outputs.withdrawn != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.detect.outputs.version }}
+      WITHDRAWN: ${{ needs.detect.outputs.withdrawn }}
+    steps:
+      - name: Close pull requests for builds Roblox no longer serves
+        run: |
+          set -euo pipefail
+          gh label create not-served -R "$GITHUB_REPOSITORY" --force --color ededed \
+            --description "Roblox stopped serving this build"
+          for number in $WITHDRAWN; do
+            gh pr edit "$number" -R "$GITHUB_REPOSITORY" --add-label not-served
+            gh pr close "$number" -R "$GITHUB_REPOSITORY" --delete-branch \
+              --comment "Roblox now serves $VERSION, not this build."
+          done
 
   check:
     needs: detect

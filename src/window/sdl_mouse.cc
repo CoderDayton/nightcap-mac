@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <memory>
 #include <utility>
 
 #include "nightcap/graphics/surface_commits.h"
@@ -54,6 +55,18 @@ std::uint64_t Digest(const CursorImage& image) {
     mix(image.hot_y);
     for (const std::uint8_t byte : image.rgba) mix(byte);
     return digest;
+}
+
+// gamescope calls a cursor hidden when every pixel's alpha is 0, so this has the least alpha above it.
+const CursorImagePtr& Veil() {
+    static const CursorImagePtr veil = [] {
+        auto image = std::make_shared<CursorImage>();
+        image->width = image->height = 16;
+        image->rgba.assign(std::size_t{16} * 16 * 4, 0);
+        for (std::size_t i = 3; i < image->rgba.size(); i += 4) image->rgba[i] = 1;
+        return image;
+    }();
+    return veil;
 }
 
 bool SamePicture(const CursorImage& a, const CursorImage& b) {
@@ -242,7 +255,7 @@ bool SdlMouse::Apply(const MouseOrder& order) {
     // Otherwise repeated centre warps under a hidden cursor make SDL take relative mode over.
     SDL_SetHint(SDL_HINT_MOUSE_EMULATE_WARP_WITH_RELATIVE, "0");
     SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_CURSOR_VISIBLE,
-                order.relative && order.cursor != CursorShape::kHidden ? "1" : "0");
+                order.relative && (order.cursor != CursorShape::kHidden || Veils(order)) ? "1" : "0");
     if (!ApplyMode(order)) return false;
     ApplyCursor(order);
     return true;
@@ -317,11 +330,13 @@ bool SdlMouse::ApplyMode(const MouseOrder& order) {
 }
 
 void SdlMouse::ApplyCursor(const MouseOrder& order) {
-    if (order.cursor == CursorShape::kHidden) {
+    const bool veils = Veils(order);
+    if (order.cursor == CursorShape::kHidden && !veils) {
         SDL_HideCursor();
         return;
     }
-    SDL_Cursor* cursor = cursors_.Resolve(order.cursor, order.image);
+    SDL_Cursor* cursor =
+        veils ? cursors_.Resolve(CursorShape::kCustom, Veil()) : cursors_.Resolve(order.cursor, order.image);
     if (cursor != nullptr && cursor != shown_ && SDL_SetCursor(cursor)) shown_ = cursor;
     SDL_ShowCursor();
 }

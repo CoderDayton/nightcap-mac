@@ -199,7 +199,7 @@ start Nightcap reads `gamescope --version`:
 
 | gamescope | What Nightcap does | Shift lock and right-click drag |
 | --- | --- | --- |
-| 3.17.3 or newer | adds `--expose-wayland --force-grab-cursor` if missing | The cursor stays visible and holds still |
+| 3.17.3 or newer | adds `--expose-wayland --force-grab-cursor --hide-cursor-delay 86400000` if missing | The cursor stays visible and holds still |
 | 3.17.1 and older | runs the command as written | The camera turns freely; the cursor is hidden while held |
 
 On 3.17.1 and older, leave out `--expose-wayland`: it leaves gamescope's cursor
@@ -269,7 +269,7 @@ be moved with `NIGHTCAP_LAUNCHER_HELPER`, `NIGHTCAP_FAILURE_DIALOG_HELPER`,
 ## nightcap
 
 ```text
-nightcap [options] [<roblox-player:, roblox: or roblox-studio-auth: link>]
+nightcap [options] [<roblox-player:, roblox:, roblox-studio: or roblox-studio-auth: link>]
 nightcap [options] <executable> [args...]
 nightcap --launcher | --settings
 nightcap [--add-to-app-menu] [--open-roblox-links]
@@ -298,7 +298,7 @@ exits with "already running"). Only one link per run.
 | `--play` | start the game without opening the launcher |
 | `--launcher` / `--settings` | open the launcher on Home / on its Settings pages; must be the only argument |
 | `--add-to-app-menu` | AppImage: turn on `runtime.app_menu_entry` and add the entry now; a package's own entry already does this. Then exits |
-| `--open-roblox-links` | make Nightcap the default app for `roblox-player:` and `roblox:` links in `~/.config/mimeapps.list`, the same as Settings > System > Desktop > Roblox links. From an AppImage it adds the app menu entry first, since links need one. Fails in the Flatpak, which can't change the desktop's defaults, and when a `<desktop>-mimeapps.list` still picks another app. Then exits |
+| `--open-roblox-links` | make Nightcap the default app for `roblox-player:` and `roblox:` links in `~/.config/mimeapps.list`, the same as Settings > Launcher > Open Roblox links with Nightcap. From an AppImage it adds the app menu entry first, since links need one. Fails in the Flatpak, which can't change the desktop's defaults, and when a `<desktop>-mimeapps.list` still picks another app. Then exits |
 | `--version`, `--help` / `-h` | print and exit |
 
 Exit codes: 2 for a command-line error, 1 for a failed launch. The link is
@@ -310,7 +310,7 @@ erased from the process's arguments after parsing.
 |---|---|
 | `update [--startup-preflight] [--no-latest-check] [--skip-canary] [--automatic]` | install or update the client; prints the active payload ID. `--startup-preflight` never asks Roblox for the latest build; `--automatic` (the launcher's own installs) does nothing while `updates.automatic` is off |
 | `update --product studio [--automatic]` | the same for Roblox Studio |
-| `assess [--product studio] [--offline]` | print `<state> <installed> <newest> [stale] [size=<bytes>]` without downloading. The state is `missing`, `current`, `available` (newer build out, this one still joins) or `required` (more than `required_after` minor versions behind, or an older major version). `stale`: Roblox didn't answer, so `<newest>` is the newest build seen last. `size`: the download size of `<newest>`, given only while Roblox is missing and Roblox answered. `--offline` uses that build instead of asking Roblox. Studio is never `required` |
+| `assess [--product studio] [--offline]` | print `<state> <installed> <newest> [stale] [size=<bytes>]` without downloading. The state is `missing`, `current`, `available` (newer build out, this one still joins) or `required` (more than `required_after` minor versions behind, an older major version, or a release Roblox took back). `stale`: Roblox didn't answer, so `<newest>` is the build it served last. `size`: the download size of `<newest>`, given only while Roblox is missing and Roblox answered. `--offline` uses that build instead of asking Roblox. Studio is never `required` |
 | `check-latest [--product studio]` | print the published version name and client version |
 | `verify-current` | fully verify the installed client; prints its payload ID |
 | `status` | print `update.json` and `current.json` as JSON |
@@ -325,7 +325,8 @@ window showing, for about 8 s. A build that fails them is installed
 anyway, with a warning and the test launch's log in the updater's message, since
 an older build can't join games either. `required_after`
 in `roblox_compatibility.json` (0 to 100, default 1) sets how many minor versions
-an installed build may fall behind before it counts as too old to join games. Old builds
+an installed build may fall behind before it counts as too old to join games. When Roblox takes
+a release back, the updater installs the build it serves instead. Old builds
 are deleted except the current one and a newer one already downloaded;
 `NIGHTCAP_KEEP_OLD_PAYLOADS=1` keeps them all. Downloads
 come from `setup.rbxcdn.com`, capped at 1 GiB. The updater takes a lock and

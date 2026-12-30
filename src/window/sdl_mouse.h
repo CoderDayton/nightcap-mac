@@ -80,8 +80,10 @@ private:
 
 class SdlMouse final : public MouseDevice {
 public:
-    SdlMouse(SDL_Window* window, bool wayland, bool xwayland = false)
-        : window_(window), wayland_(wayland), xwayland_(xwayland) {}
+    // `veil_settling`: gamescope takes motion under a hidden cursor as the cursor being gone, and motion under a lock
+    // never brings it back, so a settling cursor is shown nearly transparent instead.
+    SdlMouse(SDL_Window* window, bool wayland, bool xwayland = false, bool veil_settling = false)
+        : window_(window), wayland_(wayland), xwayland_(xwayland), veil_settling_(veil_settling) {}
 
     bool Apply(const MouseOrder& order) override;
     MouseSense Sense() override;
@@ -99,12 +101,14 @@ private:
     WindowSize Size();
     bool ApplyMode(const MouseOrder& order);
     void ApplyCursor(const MouseOrder& order);
+    bool Veils(const MouseOrder& order) const { return veil_settling_ && order.settling; }
     bool Unlocking() const;
     bool Land(WindowPoint at);
 
     SDL_Window* window_;
     bool wayland_;
     bool xwayland_;
+    bool veil_settling_;
     bool relative_ = false;
     bool centered_ = false;
     // Relative mode wanted but held off until Land() takes it, at the next Hold() once the last unlock has landed.

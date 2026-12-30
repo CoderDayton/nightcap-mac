@@ -2,22 +2,41 @@
 
 This file lists Nightcap Mac's releases.
 
-## 0.3.3 - unreleased
+## 0.3.4 - unreleased
+
+### Fixed
+
+- **Cursor disappearing in gamescope 3.17.3 and newer:** it stays visible when you go into first person with right click
+  held, and after 10 seconds of holding the camera.
+- **Text size:** changing it no longer resizes the launcher's window, or leaves its contents in one corner of a tiled
+  window.
+
+## 0.3.3 - 2026-12-29
 
 ### Added
 
+- **Edit on roblox.com:** the button now opens the place in Studio.
+- **Links and files:** Settings > Launcher has a switch each for Roblox links, Roblox Studio links and place files, on
+  both the Player's and Studio's side.
 - **Game shortcuts:** the ⋯ button next to a game on the Servers page puts it on your desktop or in the app menu, with
   its icon. The shortcut opens straight into the game. Not in the Flatpak.
 
 ### Changed
 
+- **Settings are sorted by what they change:** Roblox (Game, Graphics, Mods, FFlags), Online (Network, Discord) and
+  Nightcap (Appearance, Launcher, System).
+  - Game now has audio devices, launch options, Do not disturb and No window.
+  - Mods now has character sounds, and Appearance has the app icon.
+  - The new Launcher page has starting, the server list, links, files and the app menu.
+  - System keeps updates, sign-in, storage and logs.
+  - Studio's side has the same headings and order, and no longer shows After Play settings, which only the Player uses.
 - **Servers page:** copying a server's link and removing it from the list moved into the ⋯ menu.
 - **Test launches after a Roblox update:** they run without a window. One only opens if the hidden run fails.
 
 ### Fixed
 
-- **Text size:** changing it no longer resizes the launcher's window, or leaves its contents in one corner of a tiled
-  window.
+- **Joining games after Roblox takes an update back:** Nightcap now goes back to the version Roblox serves. Before, it
+  stayed on the newer one, and every game closed with "Error while sending data, please reconnect".
 - **Opening the launcher on Studio's side:** it no longer updates and test-launches the Player. That waits until you
   switch to the Player's side.
 

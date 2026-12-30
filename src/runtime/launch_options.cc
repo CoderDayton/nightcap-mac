@@ -415,6 +415,14 @@ std::vector<std::string> WithGamescopeWaylandCursor(std::span<const std::string>
     if (!found) return words;
     const auto options = wrapper.subspan(found->first + 1, found->second - found->first - 1);
     auto at = words.begin() + static_cast<std::ptrdiff_t>(found->first + 1);
+    // gamescope hides a cursor that hasn't moved for 10 seconds, and doesn't count motion under a lock.
+    const bool has_delay = std::ranges::any_of(options, [](const std::string& word) {
+        return word.starts_with("--hide-cursor-delay") || word.starts_with("-C");
+    });
+    if (!has_delay) {
+        at = words.insert(at, "86400000");
+        at = words.insert(at, "--hide-cursor-delay");
+    }
     for (const char* flag : {"--force-grab-cursor", "--expose-wayland"}) {
         if (std::ranges::find(options, flag) == options.end()) at = words.insert(at, flag);
     }

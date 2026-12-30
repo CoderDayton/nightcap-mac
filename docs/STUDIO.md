@@ -30,14 +30,16 @@ nightcap --studio              # Studio, without the launcher
 nightcap --studio place.rbxl   # open a place file
 ```
 
-The app menu entry has a switch on the launcher's Studio side, under Settings > System > App icon. The Flatpak has no
-switch.
+Settings > Launcher has a switch for the app menu entry. The Flatpak has no switch.
+
+**Edit** on roblox.com opens that place in Studio. If it opens another app, turn on Open Roblox Studio links
+with Nightcap in Settings > Launcher.
 
 Studio has its own sign-in, and it runs beside the Player.
 
 **Login via Browser** signs you in through your browser, which then hands the sign-in back to the running Studio. Keep
 Studio open until it is done: if it was closed, Nightcap opens it again and asks you to start the sign-in over. If the
-browser opens another app, turn on Settings > System > Browser sign-in on the launcher's Studio side.
+browser opens another app, turn on the same switch.
 
 ## Experiences and place files
 
@@ -45,7 +47,7 @@ The **Experiences** page lists your experiences, your groups' and your recent pl
 signed in to Studio, and published experiences open from the launcher only while Studio is closed. Place files open in
 a Studio that is already running too.
 
-`.rbxl` and `.rbxlx` files also open from your file manager.
+`.rbxl` and `.rbxlx` files also open from your file manager. Settings > Launcher makes Nightcap their default app.
 
 ## AI tools (MCP)
 

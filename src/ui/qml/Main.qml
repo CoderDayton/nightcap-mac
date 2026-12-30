@@ -19,7 +19,7 @@ QQC2.ApplicationWindow {
     // "player" or "studio": which app the dock, Home and the sidebar are for.
     readonly property string side: window.backend.side
     // The pages whose settings Studio reads, or that are the launcher's own.
-    readonly property var studioPages: ["graphics", "appearance", "network", "system"]
+    readonly property var studioPages: ["graphics", "network", "appearance", "launcher", "system"]
     readonly property bool ready: window.backend.config.ready
     readonly property bool typing: (window.activeFocusItem as TextInput) !== null
         || (window.activeFocusItem as TextEdit) !== null

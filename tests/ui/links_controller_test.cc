@@ -60,14 +60,14 @@ TEST_F(LinksTest, TheSwitchTakesLinksFromAnotherAppAndGivesThemBack) {
     EXPECT_EQ(links.other(), "Sober") << "the system default applies again";
 }
 
-TEST_F(LinksTest, StudiosSwitchTakesOnlyItsSignInLinks) {
+TEST_F(LinksTest, StudiosSwitchTakesOnlyItsOwnLinks) {
     Put(Root() / "usr/share/applications/io.github.CoderDayton.nightcap-mac.desktop",
         "[Desktop Entry]\nName=Nightcap\n");
     Put(Root() / "usr/share/applications/vinegar.desktop", "[Desktop Entry]\nName=Vinegar\n");
     Put(Root() / "usr/share/applications/mimeapps.list",
         "[Default Applications]\nx-scheme-handler/roblox-studio-auth=vinegar.desktop\n");
     LinksController player(Places());
-    LinksController studio(Places(), nullptr, desktop::LinkKind::kStudioSignIn);
+    LinksController studio(Places(), nullptr, desktop::LinkKind::kStudio);
     studio.refresh();
     EXPECT_FALSE(studio.handled());
     EXPECT_EQ(studio.other(), "Vinegar");
@@ -79,6 +79,33 @@ TEST_F(LinksTest, StudiosSwitchTakesOnlyItsSignInLinks) {
     EXPECT_EQ(player.other(), "");
     studio.set(false);
     EXPECT_EQ(studio.other(), "Vinegar");
+}
+
+TEST_F(LinksTest, PlaceFilesOpenStudiosEntry) {
+    const fs::path apps = Root() / "usr/share/applications";
+    Put(apps / "io.github.CoderDayton.nightcap-mac.desktop", "[Desktop Entry]\nName=Nightcap\n");
+    Put(apps / "vinegar.desktop", "[Desktop Entry]\nName=Vinegar\n");
+    Put(apps / "mimeapps.list", "[Default Applications]\napplication/x-roblox-place=vinegar.desktop\n");
+    LinksController files(PlaceFilePlaces(Places()), nullptr, desktop::LinkKind::kPlaceFiles);
+    files.refresh();
+    EXPECT_FALSE(files.available()) << "the Player's entry doesn't open place files";
+
+    Put(apps / "io.github.CoderDayton.nightcap-mac-studio.desktop", "[Desktop Entry]\nName=Nightcap Studio\n");
+    files.refresh();
+    ASSERT_TRUE(files.available());
+    EXPECT_EQ(files.other(), "Vinegar");
+    files.set(true);
+    EXPECT_TRUE(files.handled());
+    LinksController studio(Places(), nullptr, desktop::LinkKind::kStudio);
+    studio.refresh();
+    EXPECT_FALSE(studio.handled());
+    files.set(false);
+    EXPECT_EQ(files.other(), "Vinegar");
+
+    LinkPlaces appimage = Places();
+    appimage.entries = {Root() / "data/applications/io.github.CoderDayton.nightcap-mac.appimage.desktop"};
+    EXPECT_EQ(PlaceFilePlaces(appimage).entries.front().filename(),
+              "io.github.CoderDayton.nightcap-mac-studio.appimage.desktop");
 }
 
 TEST_F(LinksTest, AFlatpakSwitchesTheSharedListAndNamesTheGrantUntilThen) {
