@@ -229,6 +229,10 @@ and without it. For mitmproxy on its default port:
 2. Set **CA bundle (PEM)** to the full path of that file.
 3. Under **Fixed proxy**, set **Address** to `127.0.0.1:8080`.
 
+With a fixed HTTP proxy on `127.0.0.1` or `localhost` that has no username, the
+program listening on that port may also read the game's memory, even if it
+didn't start the game. Studio isn't included.
+
 Nightcap's own lookups (Discord place names, server locations) trust the same
 set. The launch stops with a message
 if the file can't be read or holds no certificates.
