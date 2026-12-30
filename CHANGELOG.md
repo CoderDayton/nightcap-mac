@@ -8,6 +8,8 @@ This file lists Nightcap Mac's releases.
 
 - **Cursor disappearing in gamescope 3.17.3 and newer:** it stays visible when you go into first person with right click
   held, and after 10 seconds of holding the camera.
+- **Text size:** changing it no longer resizes the launcher's window, or leaves its contents in one corner of a tiled
+  window.
 
 ## 0.3.3 - 2026-12-29
 

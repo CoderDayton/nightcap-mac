@@ -588,6 +588,23 @@ TestCase {
         target: harness.backend
         signalName: "reopenRequested"
     }
+    // Text size scales what's in the window, not the window, which a tiling desktop may have sized itself.
+    function test_text_size_leaves_the_window_size_alone() {
+        const setting = harness.item("launcher.text_size")
+        const fresh = createTemporaryObject(mainComponent, testCase)
+        verify(fresh !== null)
+        const width = fresh.width
+        const height = fresh.height
+        try {
+            verify(setting.set(130))
+            tryCompare(Style, "textSize", 1.3)
+            compare(fresh.width, width)
+            compare(fresh.height, height)
+        } finally {
+            setting.set(100)
+            harness.backend.config.clearStatus()
+        }
+    }
     // Qt fixes the renderer per process, so a scene chosen on the CPU reopens the launcher on the GPU.
     function test_a_scene_on_the_cpu_reopens_the_launcher() {
         if (!harness.backend.scenes || testCase.GraphicsInfo.api !== GraphicsInfo.Software)

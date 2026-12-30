@@ -141,9 +141,8 @@ CommandLineParseResult ParseCommandLine(int argc, const char* const argv[]) {
         }
     }
 
-    if (index < argc &&
-        (instance::is_roblox_launch_link(argv[index]) || instance::is_studio_sign_in_link(argv[index]) ||
-         instance::is_studio_edit_link(argv[index]))) {
+    if (index < argc && (instance::is_roblox_launch_link(argv[index]) ||
+                         instance::is_studio_sign_in_link(argv[index]) || instance::is_studio_edit_link(argv[index]))) {
         if (!take_link(argv[index], index)) return result;
         ++index;
     }
