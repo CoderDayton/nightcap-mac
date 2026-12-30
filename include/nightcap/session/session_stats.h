@@ -46,7 +46,10 @@ public:
     void OnPing(std::optional<int> ms);
     void OnPacket();
 
-    // While `editing`, whatever is switched on shows, in a game or not.
+    // From an earlier run, until this one joins a server.
+    void SetLastPlace(const std::string& place);
+
+    // While `editing`, whatever is switched on shows. Outside a game that is the last server's place and ping.
     StatsView View(const config::OverlaySettings& settings, bool editing = false);
 
     std::uint64_t generation() const { return generation_; }
@@ -71,6 +74,7 @@ private:
     bool frames_started_ = false;
     int fps_ = -1;
     std::optional<int> ping_;
+    int last_ping_ = -1;
     int shown_ping_ = -1;
     std::int64_t ping_shown_at_ = 0;
     std::int64_t logged_at_ = 0;

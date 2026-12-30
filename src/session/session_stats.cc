@@ -25,6 +25,7 @@ std::optional<Join> SessionStats::OnGameEvent(const GameEvent& event) {
         place_.clear();
         popup_until_ = 0;
         ping_.reset();
+        last_ping_ = -1;
         shown_ping_ = -1;
         ping_shown_at_ = 0;
         logged_at_ = now;
@@ -77,7 +78,14 @@ void SessionStats::OnFrames(std::uint64_t presented, int interval_ms) {
     frames_at_ = now;
 }
 
-void SessionStats::OnPing(std::optional<int> ms) { ping_ = ms; }
+void SessionStats::OnPing(std::optional<int> ms) {
+    ping_ = ms;
+    if (ms && in_game_) last_ping_ = *ms;
+}
+
+void SessionStats::SetLastPlace(const std::string& place) {
+    if (generation_ == 0) place_ = place;
+}
 
 void SessionStats::OnPacket() { last_packet_ = clock_(); }
 
@@ -99,7 +107,7 @@ StatsView SessionStats::View(const config::OverlaySettings& settings, bool editi
         ping_shown_at_ = now;
     }
     view.fps = settings.fps ? fps_ : -1;
-    view.ping = settings.ping ? shown_ping_ : -1;
+    view.ping = !settings.ping ? -1 : editing && !view.in_game ? last_ping_ : shown_ping_;
     if (view.in_game && (settings.location || settings.fps || settings.ping) && now - logged_at_ >= kLogEveryUs) {
         logged_at_ = now;
         view.log_line =

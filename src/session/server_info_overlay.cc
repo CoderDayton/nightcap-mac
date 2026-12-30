@@ -227,6 +227,7 @@ void ServerInfoOverlay::State::Run() {
     hud::RenderRetry retry;
     overlay::Stack& stack = *options.stack;
     std::unique_lock guard(lock);
+    stats.SetLastPlace(SanitizePlace(options.last_place));
     while (!stopping) {
         const std::int64_t now = NowUs();
         const config::OverlaySettings current = settings;

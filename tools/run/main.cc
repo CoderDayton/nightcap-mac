@@ -1015,6 +1015,11 @@ void watch_game(const nightcap::config::Settings& settings, const nightcap::runt
         options.config_file = paths.config_file();
         options.font_folder = bundle / "Contents/Resources/content/fonts";
         options.geo_cache_file = paths.cache_root() / "geo.json";
+        const nightcap::session::ServerList played =
+            nightcap::session::ReadServerHistory(nightcap::session::ServerHistoryFile(paths.state_root()));
+        const auto known = std::ranges::find_if(
+            played, [](const nightcap::session::PastServer& server) { return !server.region.empty(); });
+        if (known != played.end()) options.last_place = known->region;
 #ifdef NIGHTCAP_HAS_ONLINE_LOOKUPS
         nightcap::network::HttpOptions geo_http = http_options(settings, paths);
         geo_http.body_limit = nightcap::session::kLongestServerList;

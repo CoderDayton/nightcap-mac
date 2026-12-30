@@ -43,6 +43,32 @@ TEST_F(SessionStatsTest, ShowsNothingBeforeAGame) {
     EXPECT_FALSE(view.hud);
 }
 
+TEST_F(SessionStatsTest, EditModeShowsTheLastServerOutsideAGame) {
+    EXPECT_EQ(stats_.View(All(), true).place, "Server location");
+    stats_.SetLastPlace("Dallas, US");
+    StatsView view = stats_.View(All(), true);
+    EXPECT_EQ(view.place, "Dallas, US");
+    EXPECT_EQ(view.ping, -1);
+    EXPECT_FALSE(stats_.View(All()).popup);
+
+    const std::optional<Join> join = stats_.OnGameEvent(Server());
+    ASSERT_TRUE(join);
+    EXPECT_EQ(stats_.View(All(), true).place, "Server location") << "not the last server's";
+    stats_.OnPlace(join->generation, "Ashburn, US");
+    stats_.OnPing(38);
+    At(101);
+    EXPECT_EQ(stats_.View(All(), true).ping, 38);
+    stats_.OnGameEvent(Event(GameEvent::Kind::kLeft));
+    stats_.SetLastPlace("Dallas, US");
+    view = stats_.View(All(), true);
+    EXPECT_EQ(view.place, "Ashburn, US");
+    EXPECT_EQ(view.ping, 38);
+    EXPECT_FALSE(stats_.View(All()).hud);
+
+    stats_.OnGameEvent(Server("128.116.2.34"));
+    EXPECT_EQ(stats_.View(All(), true).ping, -1);
+}
+
 TEST_F(SessionStatsTest, ShowsThePlaceForSixSecondsOnceItIsKnown) {
     At(100);
     const std::optional<Join> join = stats_.OnGameEvent(Server());

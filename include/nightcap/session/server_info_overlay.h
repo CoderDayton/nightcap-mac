@@ -28,6 +28,7 @@ struct OverlayOptions {
     std::filesystem::path config_file;
     std::filesystem::path font_folder;
     std::filesystem::path geo_cache_file;
+    std::string last_place{};  // of the last server played on, for edit mode outside a game
     GeoFetch fetch;
     // The settings now in use, at the start and after each change.
     std::function<void(const config::OverlaySettings&)> on_settings;
