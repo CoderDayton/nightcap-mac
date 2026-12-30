@@ -68,8 +68,9 @@ std::uint64_t NowMs();
 // Wayland and X11 show the cursor while grabbed; XWayland can't hold a
 // visible cursor still, so it hides it.
 struct GameMouse {
-    GameMouse(SDL_Window* window, bool wayland, bool xwayland)
-        : mouse(window, wayland, xwayland), grab(mouse, GrabClock{&PresentedFrames, &NowMs}, GrabOptions{!xwayland}) {
+    GameMouse(SDL_Window* window, bool wayland, bool xwayland, bool gamescope)
+        : mouse(window, wayland, xwayland, wayland && gamescope),
+          grab(mouse, GrabClock{&PresentedFrames, &NowMs}, GrabOptions{!xwayland}) {
         if (!wayland && !xwayland) x11.emplace(window);
     }
     SdlMouse mouse;
@@ -813,7 +814,7 @@ std::uint32_t OpenWindow(const WindowOptions& options) {
     host.ime_sink = std::make_unique<SdlImeSink>(window);
     host.ime = std::make_shared<ImeBridge>(*host.ime_sink);
     {
-        auto mouse = std::make_shared<GameMouse>(window, host.wayland, host.xwayland);
+        auto mouse = std::make_shared<GameMouse>(window, host.wayland, host.xwayland, host.gamescope);
         const std::lock_guard lock(g_input_mutex);
         g_mouse = std::move(mouse);
         g_ime = host.ime;

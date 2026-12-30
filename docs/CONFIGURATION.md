@@ -199,7 +199,7 @@ start Nightcap reads `gamescope --version`:
 
 | gamescope | What Nightcap does | Shift lock and right-click drag |
 | --- | --- | --- |
-| 3.17.3 or newer | adds `--expose-wayland --force-grab-cursor` if missing | The cursor stays visible and holds still |
+| 3.17.3 or newer | adds `--expose-wayland --force-grab-cursor --hide-cursor-delay 86400000` if missing | The cursor stays visible and holds still |
 | 3.17.1 and older | runs the command as written | The camera turns freely; the cursor is hidden while held |
 
 On 3.17.1 and older, leave out `--expose-wayland`: it leaves gamescope's cursor

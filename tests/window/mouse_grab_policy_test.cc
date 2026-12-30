@@ -268,6 +268,32 @@ TEST(GrabHoldTest, AVisibleCursorIsHeldWhereTheDragStartedOrAtTheCentre) {
     EXPECT_FALSE(hidden.grab.HeldAt().has_value()) << "a hidden cursor needs no holding";
 }
 
+TEST(GrabCentreTest, WaylandMarksOnlyTheHideWhileTheLockSettles) {
+    MouseRig rig(true);
+    rig.grab.ReportCursor(CursorShape::kArrow, nullptr);
+    rig.grab.FocusGained();
+    rig.client.lock.center = true;
+    rig.grab.Tick();
+    ASSERT_EQ(rig.mouse.last().cursor, CursorShape::kHidden);
+    EXPECT_TRUE(rig.mouse.last().settling);
+    rig.clock.frames = 1;
+    rig.grab.Recentre();
+    ASSERT_TRUE(rig.mouse.last().recentre);
+    EXPECT_TRUE(rig.mouse.last().settling);
+    rig.clock.frames = GrabPolicy::kCentreSettleFrames;
+    rig.grab.Tick();
+    ASSERT_EQ(rig.mouse.last().cursor, CursorShape::kArrow);
+    EXPECT_FALSE(rig.mouse.last().settling);
+
+    MouseRig hidden(true);
+    hidden.grab.ReportCursor(CursorShape::kHidden, nullptr);
+    hidden.grab.FocusGained();
+    hidden.client.lock.center = true;
+    hidden.grab.Tick();
+    ASSERT_TRUE(hidden.centered());
+    EXPECT_FALSE(hidden.mouse.last().settling) << "Roblox hides this one";
+}
+
 TEST(GrabCentreTest, WaylandOrdersTheCentreAgainOnEachFrameUntilTheLockHasSettled) {
     MouseRig rig(true);
     rig.grab.ReportCursor(CursorShape::kCustom, Picture(9));
