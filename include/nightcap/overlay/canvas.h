@@ -36,11 +36,12 @@ public:
 
     void Round(Point from, Point to, float radius, Color color);
     void Outline(Point from, Point to, float radius, float thickness, Color color);
+    // The same, broken into dashes of about these lengths. They meet evenly all the way round.
+    void Dashes(Point from, Point to, float radius, float thickness, float dash, float gap, Color color);
     // Takes away what is drawn inside.
     void Carve(Point from, Point to, float radius);
     void Disc(Point center, float radius, Color color);
     void Line(Point from, Point to, float thickness, Color color);
-    void Eye(Point center, float half_width, float half_height, float thickness, Color color);
     void Text(const TextMask& text, float left, float middle, Color color);
 
     std::shared_ptr<const graphics::OverlayBitmap> Take(std::uint64_t id);

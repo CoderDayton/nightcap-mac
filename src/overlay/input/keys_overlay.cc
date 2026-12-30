@@ -9,10 +9,8 @@
 namespace nightcap::overlay {
 namespace {
 
-// As the frame rate's pill has them.
+// As the frame rate's pill has it.
 constexpr float kMargin = 24.0F;
-constexpr float kStatsHeight = 44.0F;
-constexpr float kStatsGap = 8.0F;
 
 }
 
@@ -50,7 +48,8 @@ void KeysOverlay::Apply(const KeysSettings& settings) {
         const std::lock_guard guard(lock_);
         settings_ = settings;
     }
-    if (!settings.on) {
+    // Edit mode shows where it would be while it is off, so it needs the picture then too.
+    if (!settings.on && !stack_->editing()) {
         Stop();
         return;
     }
@@ -96,7 +95,7 @@ void KeysOverlay::Run() {
 }
 
 void KeysOverlay::Refresh(const KeysSettings& settings, bool in_game) {
-    const bool wanted = stack_->editing() || (in_game && !stack_->hidden(Item::kKeys));
+    const bool editing = stack_->editing(), wanted = editing || (in_game && settings.on);
     const std::uint32_t height = stack_->height();
     if (wanted && height > 0) {
         const Style style = stack_->StyleOf(Item::kKeys);
@@ -113,11 +112,19 @@ void KeysOverlay::Refresh(const KeysSettings& settings, bool in_game) {
             }
             drawn_ = look;
         }
-        const bool above = settings.above_stats && !stack_->moved(Item::kStats) && !stack_->hidden(Item::kStats);
-        const float lift = above ? kStatsHeight * stack_->StyleOf(Item::kStats).size + kStatsGap : 0.0F;
         layer_.layer.x = static_cast<std::int32_t>(std::lround(kMargin * scale));
         layer_.layer.y = static_cast<std::int32_t>(height) - static_cast<std::int32_t>(layer_.layer.height) -
-                         static_cast<std::int32_t>(std::lround((kMargin + lift) * scale));
+                         static_cast<std::int32_t>(std::lround(kMargin * scale));
+        layer_.corner = true;
+        layer_.slot = nullptr;
+        if (editing && live_ != nullptr) {
+            const SlotLook slot{
+                {layer_.layer.width, layer_.layer.height},
+                layer_.radius,
+                stack_->panel_scale(),
+                std::string(layer_.name)};
+            layer_.slot = slot_.Paint(slot, text_, ++last_id_);
+        }
         if (live_ != nullptr) stack_->Show({&layer_, 1});
     }
     feed_->Watch(wanted, settings.mouse == MouseParts::kMovement);

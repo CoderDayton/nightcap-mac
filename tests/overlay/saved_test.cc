@@ -19,7 +19,8 @@ TEST(Saved, KeepsPlacesAndLooksAndSkipsWhatItCannotUse) {
 
     Saved saved;
     saved.spots[1] = Spot{Edge::kFar, 24.5F, Edge::kMiddle, -3.0F, "bottom_left"};
-    saved.styles[0] = {.size = 1.5F, .opacity = 0.25F, .hidden = true};
+    saved.styles[0] = {.size = 1.5F, .opacity = 0.25F};
+    saved.parts[1] = 2;
     std::filesystem::create_directories(file.parent_path());
     ASSERT_TRUE(Save(file, saved));
     const Result<Saved> read = Load(file);
@@ -27,11 +28,12 @@ TEST(Saved, KeepsPlacesAndLooksAndSkipsWhatItCannotUse) {
     EXPECT_EQ(*read, saved);
 
     test_support::WriteFile(file, R"({"stats":{"x_edge":"sideways","x":1,"y_edge":"far","y":2,"base":"","size":90,
-                                      "opacity":"clear","hidden":3},"location":4,"later":7})");
+                                      "opacity":"clear","parts":-3},"location":4,"later":7})");
     const Result<Saved> odd = Load(file);
     ASSERT_TRUE(odd);
     EXPECT_EQ(odd->spots, Spots{});
     EXPECT_EQ(odd->styles[0], Style{});
+    EXPECT_EQ(odd->parts[1], 0U);
     EXPECT_EQ(odd->styles[1], (Style{.size = kLargestSize}));
     test_support::WriteFile(file, "[1,");
     EXPECT_FALSE(Load(file));

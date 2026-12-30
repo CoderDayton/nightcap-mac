@@ -172,16 +172,38 @@ TEST_F(KeysOverlayTest, ShowsInAGameAndLightsWhatIsPressed) {
     EXPECT_FALSE(CurrentFeed()->watching());
 }
 
-TEST_F(KeysOverlayTest, StartsAboveTheStatsAndStaysAwayWhenSwitchedOff) {
+TEST_F(KeysOverlayTest, GoesAwayWhenSwitchedOff) {
     keys_.SetInGame(true);
-    keys_.Apply({.on = true, .above_stats = true});
+    keys_.Apply({.on = true});
     ASSERT_TRUE(Until([&] { return Draws() == 2; }));
     const Rect at = *stack_->Where(Item::kKeys);
-    EXPECT_EQ(at.y + static_cast<std::int32_t>(at.height), 1080 - 24 - 44 - 8);
+    EXPECT_EQ(at.y + static_cast<std::int32_t>(at.height), 1080 - 24);
     keys_.Apply({});
     EXPECT_EQ(CurrentFeed(), nullptr);
     EXPECT_EQ(graphics::CurrentOverlaySource(), nullptr);
     EXPECT_FALSE(stack_->Where(Item::kKeys));
+}
+
+TEST_F(KeysOverlayTest, WhileOffItIsAnOutlineInEditModeAndNothingInTheGame) {
+    const auto slot = [&] {
+        const auto frame = stack_->Frame();
+        const auto at = kFirstSlotLayer + static_cast<std::size_t>(Item::kKeys);
+        return frame == nullptr ? graphics::OverlayLayer{} : frame->layers[at];
+    };
+    stack_->SetOn(Item::kKeys, false);
+    keys_.SetInGame(true);
+    const auto editor = stack_->Attach([] {});
+    stack_->Edit(EditLook{});
+    keys_.Apply({});
+    ASSERT_TRUE(Until([&] { return slot().bitmap != nullptr && slot().opacity > 0.59F; }));
+    EXPECT_EQ(stack_->Frame()->layers[LayerOf(Item::kKeys)].bitmap, nullptr);
+    const Rect at = *stack_->Where(Item::kKeys);
+    EXPECT_EQ(slot().bitmap->width, at.width);
+    EXPECT_EQ(slot().y, at.y);
+    stack_->Edit(std::nullopt);
+    keys_.Apply({});
+    EXPECT_EQ(CurrentFeed(), nullptr);
+    EXPECT_TRUE(Until([&] { return stack_->Frame() == nullptr; }));
 }
 
 TEST_F(KeysOverlayTest, ANewKeyboardLayoutRedrawsIt) {

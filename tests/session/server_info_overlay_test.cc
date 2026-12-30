@@ -15,6 +15,7 @@
 #include <thread>
 #include <vector>
 
+#include "nightcap/config/yaml_document.h"
 #include "nightcap/graphics/overlay_source.h"
 #include "session/hud_raster.h"
 #include "support/fake_stun.h"
@@ -309,7 +310,7 @@ TEST_F(ServerInfoOverlayTest, EditModeShowsWhatIsSwitchedOnOutsideAGame) {
     EXPECT_TRUE(Eventually([&] { return stack_->Frame() == nullptr; }));
 }
 
-TEST_F(ServerInfoOverlayTest, TakesItsSizeOpacityAndHidingFromTheStack) {
+TEST_F(ServerInfoOverlayTest, TakesItsSizeAndOpacityFromTheStack) {
     constexpr auto kItem = overlay::Item::kStats;
     config::OverlaySettings settings;
     settings.fps = true;
@@ -333,16 +334,72 @@ TEST_F(ServerInfoOverlayTest, TakesItsSizeOpacityAndHidingFromTheStack) {
         stack_->NoteView(1920, 1080, 1.0F);
         return stack_->Frame() != nullptr;
     };
-    stack_->SetStyle(kItem, {.size = 1.5F, .opacity = 0.2F, .hidden = true});
-    EXPECT_TRUE(Eventually([&] { return !shown(); }));
     settings.fps = false;
     overlay->Apply(settings);
-    EXPECT_TRUE(stack_->hidden(kItem));
+    EXPECT_FALSE(stack_->on(kItem));
+    EXPECT_TRUE(Eventually([&] { return !shown(); }));
     settings.fps = true;
     overlay->Apply(settings);
-    EXPECT_FALSE(stack_->hidden(kItem));
+    EXPECT_TRUE(stack_->on(kItem));
     overlay->OnGameEvent(Server());
     EXPECT_TRUE(Eventually([&] { return shown() && drawn(66, 51); }));
+}
+
+TEST_F(ServerInfoOverlayTest, EditModeShowsWhatIsOffAndSwitchingItOnSavesIt) {
+    constexpr auto kItem = overlay::Item::kStats;
+    const auto overlay = Make({});
+    overlay->Start();
+    const overlay::Controls controls = overlay->Controls();
+    const auto edit = [&](bool open) {
+        stack_->Edit(open ? std::optional(overlay::EditLook{}) : std::nullopt);
+        controls.toggled();
+    };
+    const auto saved = [&](std::string_view key) {
+        return config::GetConfigValue(test_support::ReadFile(File()), key);
+    };
+    stack_->NoteView(1280, 720, 1.0F);
+    EXPECT_FALSE(stack_->on(kItem));
+    edit(true);
+    ASSERT_TRUE(Eventually([&] {
+        stack_->NoteView(1280, 720, 1.0F);
+        return stack_->Where(kItem) && stack_->Where(overlay::Item::kLocation);
+    }));
+    EXPECT_EQ(stack_->NameOf(kItem), "FPS and ping") << "both, never having been on";
+    EXPECT_FALSE(overlay->hooks_installed());
+
+    controls.turn(kItem, true);
+    ASSERT_TRUE(Eventually([&] { return overlay->hooks_installed() && saved("overlay.ping").value == "true"; }));
+    EXPECT_EQ(saved("overlay.fps").value, "true");
+    EXPECT_TRUE(stack_->on(kItem));
+    Write("version: 1\noverlay:\n  fps: false\n  ping: true\n");
+    ASSERT_TRUE(Eventually([&] { return stack_->NameOf(kItem) == "Ping"; }));
+    controls.turn(kItem, false);
+    ASSERT_TRUE(Eventually([&] { return !overlay->hooks_installed() && saved("overlay.ping").value == "false"; }));
+    controls.turn(kItem, true);
+    ASSERT_TRUE(Eventually([&] { return saved("overlay.ping").value == "true"; }));
+    EXPECT_EQ(saved("overlay.fps").value, "false") << "only what was on last";
+    controls.turn(kItem, false);
+    edit(false);
+    EXPECT_TRUE(Eventually([&] { return !overlay->worker_running(); }));
+}
+
+TEST_F(ServerInfoOverlayTest, AClickJustBeforeTheGameClosesIsStillSaved) {
+    auto overlay = Make({});
+    overlay->Start();
+    const overlay::Controls controls = overlay->Controls();
+    controls.turn(overlay::Item::kKeys, true);
+    controls.choose(overlay::Item::kKeys, 0, 1);
+    controls.choose(overlay::Item::kKeys, 1, 2);
+    controls.choose(overlay::Item::kKeys, 2, 0);
+    EXPECT_EQ(controls.choices(overlay::Item::kKeys)[1].chosen, 2U);
+    ASSERT_TRUE(Eventually([&] { return stack_->on(overlay::Item::kKeys); }));
+    overlay.reset();
+    controls.turn(overlay::Item::kKeys, false);
+    const std::string text = test_support::ReadFile(File());
+    EXPECT_EQ(config::GetConfigValue(text, "overlay.keys").value, "true");
+    EXPECT_EQ(config::GetConfigValue(text, "overlay.keys_style").value, "outline");
+    EXPECT_EQ(config::GetConfigValue(text, "overlay.keys_preset").value, "full");
+    EXPECT_EQ(config::GetConfigValue(text, "overlay.keys_mouse").value, "off");
 }
 
 TEST_F(ServerInfoOverlayTest, ANewPositionTakesADraggedOverlayBackButStoppingDoesNot) {

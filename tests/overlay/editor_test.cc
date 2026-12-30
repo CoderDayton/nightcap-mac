@@ -5,9 +5,12 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <chrono>
+#include <cmath>
 #include <memory>
 #include <thread>
+#include <vector>
 
 #include "support/scratch.h"
 
@@ -54,7 +57,8 @@ protected:
             .layer = {Bitmap(static_cast<std::uint32_t>(100 * size), static_cast<std::uint32_t>(40 * size)), 24, 536},
             .radius = 20.0F * size,
             .solid = solid_,
-            .name = "FPS"};
+            .name = "FPS",
+            .slot = slot_};
         stack_->Show({&stats, 1});
     }
     void ShowLocation(std::int32_t x, std::int32_t y) {
@@ -110,6 +114,7 @@ protected:
     std::shared_ptr<Stack> stack_ = Stack::Create(file_);
     std::unique_ptr<Stack::Attachment> overlay_ = stack_->Attach([] {});
     std::shared_ptr<const graphics::OverlayBitmap> solid_ = Bitmap(100, 40);
+    std::shared_ptr<const graphics::OverlayBitmap> slot_ = Bitmap(100, 40);
     Editor editor_{stack_, &Letters, [](std::uint32_t code) { return code == kF8 ? "F8" : ""; }};
 };
 
@@ -180,7 +185,7 @@ TEST_F(EditorTest, SnapsToTheMiddleAndTheMarginsAndStaysInside) {
     EXPECT_EQ(Stats(), (Rect{900, 0, 100, 40}));
 }
 
-TEST_F(EditorTest, LinesUpWithTheOtherItemButNotAHiddenOne) {
+TEST_F(EditorTest, LinesUpWithTheOtherItemButNotOneThatIsOff) {
     ShowLocation(600, 200);
     Open();
     Mouse(Kind::kPress, 74, 556);
@@ -189,7 +194,7 @@ TEST_F(EditorTest, LinesUpWithTheOtherItemButNotAHiddenOne) {
     EXPECT_EQ(Layer(kFirstGuideLayer).x, 600);
     Mouse(Kind::kMove, 815, 224);
     EXPECT_EQ(Stats(), (Rect{768, 200, 100, 40})) << "beside it, with a gap";
-    stack_->SetStyle(Item::kLocation, {.hidden = true});
+    stack_->SetOn(Item::kLocation, false);
     Mouse(Kind::kMove, 655, 370);
     EXPECT_EQ(Stats().x, 605);
 }
@@ -361,23 +366,156 @@ TEST_F(EditorTest, TheCardOpensTowardsTheMiddleOfTheScreen) {
     EXPECT_TRUE(opens_up(560));
 }
 
-TEST_F(EditorTest, TheEyeHidesAnItemWhichStaysAGhostUntilItCloses) {
+TEST_F(EditorTest, TheSwitchTurnsAnItemOffIntoItsOutlineAndAClickTurnsItOnAgain) {
+    std::vector<bool> turned;
+    int toggled = 0;
+    editor_.SetControls({.toggled = [&] { ++toggled; }, .turn = [&](Item, bool on) { turned.push_back(on); }});
+    const auto item = [&] { return Layer(LayerOf(Item::kStats)); };
+    const auto slot = [&] { return Layer(Of(kFirstSlotLayer, Item::kStats)); };
+    Open();
+    EXPECT_EQ(toggled, 1);
+    Point(74, 550);
+    EXPECT_TRUE(Settle([&] { return Layer(0).opacity >= 0.6F; }));
+    EXPECT_EQ(slot().bitmap, nullptr) << "no outline on one that is on";
+    const Rect card = *stack_->CardRect();
+    Click(static_cast<float>(card.x) + 207, static_cast<float>(card.y) + 21);
+    EXPECT_FALSE(stack_->on(Item::kStats));
+    EXPECT_EQ(stack_->CardRect(), std::nullopt);
+    Point(700, 200);
+    EXPECT_TRUE(Settle([&] { return item().bitmap == nullptr && std::abs(slot().opacity - 0.6F) < 0.01F; }));
+    EXPECT_EQ(slot().bitmap, slot_);
+    EXPECT_EQ(slot().x, 24);
+    Point(74, 550);
+    EXPECT_TRUE(Settle([&] { return slot().opacity > 0.89F; })) << "brighter under the pointer";
+    EXPECT_EQ(stack_->CardRect(), std::nullopt);
+    Scroll(74, 550, 2.0F);
+    EXPECT_FLOAT_EQ(StatsStyle().size, 1.0F);
+    Click(74, 550);
+    EXPECT_TRUE(stack_->on(Item::kStats));
+    EXPECT_NE(stack_->CardRect(), std::nullopt);
+    EXPECT_TRUE(Settle([&] { return item().opacity == 1.0F && slot().bitmap == nullptr; }));
+    EXPECT_EQ(turned, (std::vector{false, true}));
+    stack_->SetOn(Item::kStats, false);
+    editor_.Close();
+    EXPECT_EQ(toggled, 2);
+    EXPECT_TRUE(Settle([&] { return stack_->Frame() == nullptr; }));
+}
+
+TEST_F(EditorTest, AnOutlineCanBeDraggedAsItIsTurnedOn) {
+    stack_->SetOn(Item::kStats, false);
+    Open();
+    Mouse(Kind::kPress, 74, 556);
+    Mouse(Kind::kMove, 257, 170);
+    Mouse(Kind::kRelease, 257, 170);
+    EXPECT_TRUE(stack_->on(Item::kStats));
+    EXPECT_EQ(Stats().x, 207);
+}
+
+TEST_F(EditorTest, TheOutlineFadesOutEvenOnceTheItemIsGone) {
+    stack_->SetOn(Item::kStats, false);
+    Open();
+    const auto slot = [&] { return Layer(Of(kFirstSlotLayer, Item::kStats)); };
+    EXPECT_TRUE(Settle([&] { return slot().opacity > 0.59F; }));
+    editor_.Close();
+    const ItemLayer gone{.item = Item::kStats, .layer = {}};
+    stack_->Show({&gone, 1});
+    Frame();
+    EXPECT_EQ(slot().bitmap, slot_);
+    EXPECT_EQ(slot().y, 536);
+    EXPECT_TRUE(Settle([&] { return stack_->Frame() == nullptr; }));
+}
+
+// The keys, 300 by 100 or wider, and the 100 by 40 stats, both starting in the bottom left.
+class CornerTest : public EditorTest {
+protected:
+    static constexpr std::int32_t kStatsRight = 1000 - 24 - 100, kKeysRight = 1000 - 24 - 300;
+
+    void SetUp() override {
+        EditorTest::SetUp();
+        stack_->SetOn(Item::kStats, false);
+        stack_->SetOn(Item::kKeys, false);
+        ShowBoth(300);
+    }
+    void ShowBoth(std::uint32_t keys_wide) {
+        const std::array<ItemLayer, 2> layers{
+            {{.item = Item::kStats, .layer = {Bitmap(100, 40), 24, 536}, .corner = true},
+             {.item = Item::kKeys, .layer = {Bitmap(keys_wide, 100), 24, 476}, .corner = true}}};
+        stack_->Show(layers);
+    }
+    Rect Keys() const { return stack_->Where(Item::kKeys).value_or(Rect{}); }
+};
+
+TEST_F(CornerTest, WithBothOffTheStatsAreOnTheRightAndStayThereWhenTurnedOn) {
+    Open();
+    EXPECT_EQ(Keys(), (Rect{24, 476, 300, 100}));
+    EXPECT_EQ(Stats(), (Rect{kStatsRight, 536, 100, 40}));
+    Click(kStatsRight + 50, 556);
+    EXPECT_TRUE(stack_->on(Item::kStats));
+    EXPECT_EQ(Stats().x, kStatsRight);
+    EXPECT_EQ(Keys().x, 24);
+    editor_.Close();
+    EXPECT_TRUE(Settle([&] { return stack_->Frame()->count == kFirstBorderLayer; }));
+    EXPECT_EQ(Stats().x, kStatsRight);
+    Open();
+    Click(100, 500);
+    EXPECT_EQ(Keys().x, 24);
+    ShowBoth(360);
+    EXPECT_EQ(Stats().x, kStatsRight) << "however wide the keys are";
+}
+
+TEST_F(CornerTest, StatsThatAreOnKeepTheCorner) {
+    stack_->SetOn(Item::kStats, true);
+    EXPECT_EQ(Stats().x, 24);
+    Open();
+    EXPECT_EQ(Stats().x, 24);
+    EXPECT_EQ(Keys().x, kKeysRight);
+    Click(kKeysRight + 100, 500);
+    EXPECT_TRUE(stack_->on(Item::kKeys));
+    EXPECT_EQ(Stats().x, 24);
+    EXPECT_EQ(Keys().x, kKeysRight);
+}
+
+TEST_F(CornerTest, TurningOneOffMovesNeither) {
+    stack_->SetOn(Item::kStats, true);
+    stack_->SetOn(Item::kKeys, true);
+    Open();
+    EXPECT_EQ(Stats().x, kStatsRight);
+    stack_->Switch(Item::kKeys, false);
+    EXPECT_EQ(Stats().x, kStatsRight);
+    EXPECT_EQ(Keys().x, 24);
+}
+
+TEST_F(CornerTest, OnesThatAreTooWideGoOnTopOfEachOther) {
+    ShowBoth(900);
+    Open();
+    EXPECT_EQ(Stats(), (Rect{24, 476 - 8 - 40, 100, 40}));
+}
+
+TEST_F(EditorTest, TheCardChangesAnItemsSettingsAndStaysPut) {
+    std::size_t chosen = 0;
+    editor_.SetControls(
+        {.choices = [&](Item) { return std::vector<Choice>{{"Style", {"A", "B", "C"}, chosen}}; },
+         .choose =
+             [&](Item item, std::size_t choice, std::size_t option) {
+                 EXPECT_EQ(item, Item::kStats);
+                 EXPECT_EQ(choice, 0U);
+                 chosen = option;
+             }});
     Open();
     Point(74, 550);
     const Rect card = *stack_->CardRect();
-    const float x = static_cast<float>(card.x) + 212, y = static_cast<float>(card.y) + 21;
-    Click(x, y);
-    EXPECT_TRUE(stack_->hidden(Item::kStats));
-    const auto opacity = [&] { return Layer(LayerOf(Item::kStats)).opacity; };
-    EXPECT_TRUE(Settle([&] { return opacity() < 0.31F; }));
-    EXPECT_GT(opacity(), 0.29F);
-    EXPECT_NE(stack_->CardRect(), std::nullopt) << "so it can be brought back";
-    editor_.Close();
-    EXPECT_TRUE(Settle([&] { return stack_->Frame() == nullptr; }));
-    stack_->FinishSaving();
-    EXPECT_TRUE(Stack::Create(file_)->hidden(Item::kStats));
-    stack_->Unhide(Item::kStats);
-    EXPECT_TRUE(Settle([&] { return Layer(LayerOf(Item::kStats)).opacity == 1.0F; }));
+    EXPECT_EQ(card.height, 128U);
+    EXPECT_TRUE(Settle([&] { return Layer(kCardLayer).opacity == 1.0F && Layer(kCardLayer).bitmap != nullptr; }));
+    const auto before = Layer(kCardLayer).bitmap;
+    Click(static_cast<float>(card.x) + 74 + 2.5F * 76, static_cast<float>(card.y) + 106);
+    EXPECT_EQ(chosen, 2U);
+    EXPECT_NE(Layer(kCardLayer).bitmap, before);
+    const ItemLayer larger{.item = Item::kStats, .layer = {Bitmap(300, 90), 24, 486}, .radius = 20.0F};
+    stack_->Show({&larger, 1});
+    EXPECT_EQ(stack_->CardRect(), card);
+    Point(74, 570);
+    EXPECT_NE(stack_->CardRect(), std::nullopt);
+    EXPECT_NE(stack_->CardRect(), card) << "out of the item's way once the pointer has left it";
 }
 
 TEST_F(EditorTest, TheOpacitySliderShowsTheRealThingWhileItIsHeld) {
@@ -478,7 +616,8 @@ TEST_F(EditorTest, SavesCloseTogetherLeaveTheNewestOnDisk) {
 TEST_F(EditorTest, ResetPutsBackEverythingAndTheXCloses) {
     Open();
     Scroll(74, 550, 4.0F);
-    stack_->SetStyle(Item::kStats, {.size = 1.2F, .opacity = 0.2F, .hidden = true});
+    stack_->SetStyle(Item::kStats, {.size = 1.2F, .opacity = 0.2F});
+    stack_->SetParts(Item::kStats, 2);
     Mouse(Kind::kPress, 90, 556);
     Mouse(Kind::kMove, 300, 170);
     Mouse(Kind::kRelease, 300, 170);
@@ -490,6 +629,7 @@ TEST_F(EditorTest, ResetPutsBackEverythingAndTheXCloses) {
     ShowStats();
     EXPECT_EQ(Stats(), (Rect{24, 536, 100, 40}));
     EXPECT_EQ(StatsStyle(), Style{});
+    EXPECT_EQ(stack_->PartsOf(Item::kStats), 2U);
     Mouse(Kind::kPress, close, y);
     Mouse(Kind::kRelease, 500, 300);
     EXPECT_TRUE(editor_.open());

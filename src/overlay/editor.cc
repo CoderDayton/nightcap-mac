@@ -44,7 +44,7 @@ std::shared_ptr<Editor> CurrentEditor() { return Slot().load(); }
 
 void Editor::Open(float scale) {
     const std::uint32_t key = key_.load(std::memory_order_relaxed);
-    toolbar_look_ = {scale, !stack_->HasAttachments(), name_key_ ? name_key_(key) : std::string()};
+    toolbar_look_ = {scale, false, name_key_ ? name_key_(key) : std::string()};
     card_look_ = {};
     attachment_ = stack_->Attach([] {});
     look_ = {};
@@ -52,6 +52,7 @@ void Editor::Open(float scale) {
     shift_ = unsaved_ = pulls_ = false;
     scroll_ = 0.0F;
     Resize(scale);
+    if (controls_.toggled) controls_.toggled();
 }
 
 void Editor::Resize(float scale) {
@@ -61,10 +62,18 @@ void Editor::Resize(float scale) {
     for (std::size_t i = 1; i < kButtonCount; ++i) glows_[i] = panels_.PaintGlow(static_cast<Button>(i), scale);
     look_.grip = nullptr;
     pulls_ = false;
-    toolbar_ = panels_.PaintToolbar(toolbar_look_);
-    look_.toolbar = toolbar_.bitmap;
+    PaintToolbar();
     PaintCard();
     Publish();
+}
+
+void Editor::PaintToolbar() {
+    toolbar_look_.nothing_on = true;
+    for (std::size_t i = 0; i < kItemCount; ++i) {
+        if (stack_->on(static_cast<Item>(i))) toolbar_look_.nothing_on = false;
+    }
+    toolbar_ = panels_.PaintToolbar(toolbar_look_);
+    look_.toolbar = toolbar_.bitmap;
 }
 
 void Editor::Close() {
@@ -73,6 +82,7 @@ void Editor::Close() {
     if (unsaved_) stack_->SaveChanges();
     stack_->Edit(std::nullopt);
     attachment_.reset();
+    if (controls_.toggled) controls_.toggled();
 }
 
 void Editor::Publish() {
@@ -82,8 +92,9 @@ void Editor::Publish() {
 
 Glow Editor::GlowNow() const {
     const Button hot = slide_ ? slide_->slider : pulls_ ? Button::kGrip : drag_ ? Button::kNone : hot_;
-    Glow glow{glows_[static_cast<std::size_t>(hot)]};
-    if (glow.bitmap == nullptr) return {};
+    const bool option = hot >= Button::kFirstOption;
+    Glow glow{glows_[static_cast<std::size_t>(option ? Button::kFirstOption : hot)]};
+    if (glow.bitmap == nullptr || (option && OptionOf(hot) >= card_.options.size())) return {};
     const auto middle = [](const Rect& at) {
         return Point{
             static_cast<float>(at.x) + static_cast<float>(at.width) / 2.0F,
@@ -93,10 +104,12 @@ Glow Editor::GlowNow() const {
     switch (hot) {
     case Button::kReset: over = middle(toolbar_.reset); break;
     case Button::kClose: over = toolbar_.cross; break;
-    case Button::kEye: over = middle(card_.eye); break;
+    case Button::kSwitch: over = middle(card_.toggle); break;
     case Button::kSize: over = card_.size_knob; break;
     case Button::kOpacity: over = card_.opacity_knob; break;
-    default: break;
+    default:
+        if (option) over = middle(card_.options[OptionOf(hot)].at);
+        break;
     }
     const bool bar = hot == Button::kReset || hot == Button::kClose;
     glow.on = hot == Button::kGrip ? Glow::On::kCorner : bar ? Glow::On::kToolbar : Glow::On::kCard;
@@ -106,11 +119,12 @@ Glow Editor::GlowNow() const {
 }
 
 void Editor::PaintCard() {
-    if (!look_.hover || drag_) {
+    if (!look_.hover || drag_ || !stack_->on(*look_.hover)) {
         look_.card = nullptr;
         return;
     }
-    CardLook next{card_look_.scale, stack_->NameOf(*look_.hover), stack_->StyleOf(*look_.hover)};
+    CardLook next{card_look_.scale, stack_->NameOf(*look_.hover), stack_->StyleOf(*look_.hover), {}};
+    if (controls_.choices) next.choices = controls_.choices(*look_.hover);
     if (card_.bitmap == nullptr || next != card_look_) {
         card_look_ = std::move(next);
         card_ = panels_.PaintCard(card_look_);
@@ -181,9 +195,14 @@ Button Editor::ButtonAt(Pixel at) const {
     }
     if (const std::optional<Rect> card = stack_->CardRect()) {
         const std::int32_t x = at.x - card->x, y = at.y - card->y;
-        if (card_.eye.Contains(x, y)) return Button::kEye;
+        if (card_.toggle.Contains(x, y)) return Button::kSwitch;
         if (card_.size.Contains(x, y)) return Button::kSize;
         if (card_.opacity.Contains(x, y)) return Button::kOpacity;
+        for (std::size_t i = 0; i < card_.options.size(); ++i) {
+            if (card_.options[i].at.Contains(x, y)) {
+                return static_cast<Button>(static_cast<std::size_t>(Button::kFirstOption) + i);
+            }
+        }
     }
     return Button::kNone;
 }
@@ -230,8 +249,11 @@ void Editor::Hover(Pixel at) {
     EditLook next = look_;
     next.hover = focus;
     next.grip = nullptr;
+    if (!Within(stack_->CardRect(), at.x, at.y)) next.card_at.reset();
+    // The launcher can switch it on or off under the pointer.
+    const bool carded = focus && stack_->on(*focus);
     bool pulls = false;
-    if (focus && hot == Button::kNone) {
+    if (carded && hot == Button::kNone) {
         pulls = GripAt(*focus, at).has_value();
         if (pulls || Within(stack_->Where(*focus), at.x, at.y)) {
             next.corner = ClosestCorner(*focus, at);
@@ -239,7 +261,7 @@ void Editor::Hover(Pixel at) {
         }
     }
     if (hot == hot_ && pulls == pulls_ && next.hover == look_.hover && next.grip == look_.grip &&
-        next.corner == look_.corner)
+        next.corner == look_.corner && next.card_at == look_.card_at && carded == (look_.card != nullptr))
         return;
     if (next.hover != look_.hover && unsaved_) {
         stack_->SaveChanges();
@@ -267,7 +289,10 @@ void Editor::Press(Pixel at) {
     if (!item || pressed_ != Button::kNone) return;
     const std::optional<Rect> rect = stack_->Where(*item);
     if (!rect) return;
-    if (const std::optional<Corner> corner = GripAt(*item, at)) {
+    const bool was_on = stack_->on(*item);
+    if (!was_on) Turn(*item, true);
+    look_.card_at.reset();
+    if (const std::optional<Corner> corner = was_on ? GripAt(*item, at) : std::nullopt) {
         const Corner fixed = Opposite(*corner);
         const bool right = fixed == Corner::kTopRight || fixed == Corner::kBottomRight;
         const bool bottom = fixed == Corner::kBottomLeft || fixed == Corner::kBottomRight;
@@ -301,11 +326,8 @@ void Editor::Release(Pixel at) {
             stack_->Reset();
             unsaved_ = false;
         }
-        if (pressed == Button::kEye && look_.hover) {
-            Style style = stack_->StyleOf(*look_.hover);
-            style.hidden = !style.hidden;
-            ChangeStyle(*look_.hover, style);
-        }
+        if (pressed == Button::kSwitch && look_.hover) Turn(*look_.hover, false);
+        if (pressed >= Button::kFirstOption && look_.hover) Choose(*look_.hover, card_.options[OptionOf(pressed)]);
     }
     Hover(at);
 }
@@ -313,7 +335,7 @@ void Editor::Release(Pixel at) {
 void Editor::Scroll(Pixel at, float notches) {
     if (Busy()) return;
     Hover(at);
-    if (!look_.hover) return;
+    if (!look_.hover || !stack_->on(*look_.hover)) return;
     // Touchpads send parts of a notch.
     scroll_ += notches;
     const float whole = std::trunc(scroll_);
@@ -331,6 +353,23 @@ void Editor::ChangeStyle(Item item, const Style& style) {
     Publish();
 }
 
+void Editor::Turn(Item item, bool on) {
+    stack_->Switch(item, on);
+    if (controls_.turn) controls_.turn(item, on);
+    PaintToolbar();
+    PaintCard();
+    Publish();
+}
+
+void Editor::Choose(Item item, const Card::Option& option) {
+    if (!controls_.choose) return;
+    // The item changes size, and the card would move out from under the pointer with it.
+    look_.card_at = stack_->CardRect();
+    controls_.choose(item, option.choice, option.option);
+    PaintCard();
+    Publish();
+}
+
 void Editor::DragTo(Pixel at) {
     const std::optional<Rect> rect = stack_->Where(drag_->item);
     if (!rect) {
@@ -342,7 +381,7 @@ void Editor::DragTo(Pixel at) {
     std::vector<Neighbour> across, down;
     for (std::size_t i = 0; i < kItemCount; ++i) {
         const auto item = static_cast<Item>(i);
-        if (item == drag_->item || stack_->hidden(item)) continue;
+        if (item == drag_->item || !stack_->on(item)) continue;
         const std::optional<Rect> other = stack_->Where(item);
         if (!other) continue;
         across.push_back({other->x, other->width, Overlap(y, rect->height, other->y, other->height)});

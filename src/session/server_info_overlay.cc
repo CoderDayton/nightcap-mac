@@ -25,9 +25,12 @@
 
 #include "hud_raster.h"
 #include "nightcap/graphics/overlay_source.h"
+#include "nightcap/overlay/slot.h"
 #include "nightcap/overlay/stack.h"
 #include "nightcap/session/hud_layout.h"
 #include "nightcap/session/overlay_config.h"
+#include "nightcap/session/overlay_switches.h"
+#include "nightcap/session/overlay_text.h"
 #include "nightcap/session/ping.h"
 #include "nightcap/session/server_ping.h"
 #include "nightcap/session/session_stats.h"
@@ -39,6 +42,8 @@ constexpr auto kIdleTick = std::chrono::milliseconds(250);
 constexpr auto kFadeTick = std::chrono::milliseconds(16);
 constexpr std::int64_t kFadeTickUs = 16'000;
 constexpr int kDebounceMs = 50;
+// Clicks this close together are saved as one.
+constexpr int kSaveAfterMs = 200;
 
 std::int64_t NowUs() {
     timespec now{};
@@ -112,9 +117,10 @@ struct Shown {
 
 // Each has its own font size, which would otherwise be set again for every one drawn.
 struct Rasters {
-    explicit Rasters(const std::filesystem::path& fonts) : popup(fonts), hud(fonts) {}
+    explicit Rasters(const std::filesystem::path& fonts) : popup(fonts), hud(fonts), slot(MakeTextDrawer(fonts)) {}
     hud::Raster popup;
     hud::Raster hud;
+    overlay::TextDrawer slot;
 };
 
 std::string_view StatsName(const config::OverlaySettings& settings) {
@@ -125,18 +131,29 @@ std::string_view StatsName(const config::OverlaySettings& settings) {
 }
 
 struct ServerInfoOverlay::State {
-    explicit State(OverlayOptions given) : options(std::move(given)), settings(options.settings) {}
+    explicit State(OverlayOptions given)
+        : options(std::move(given)),
+          switches(std::make_shared<OverlaySwitches>(options.stack)),
+          settings(options.settings) {}
 
     void Wake() { signal->Wake(); }
+    config::OverlaySettings Current() {
+        const std::lock_guard guard(lock);
+        return settings;
+    }
 
     void Run();
-    void Watch();
+    void Follow();
+    void Changed(std::vector<config::Edit>& unsaved);
+    void Reload();
+    void Save(std::vector<config::Edit>& unsaved);
     void Apply(const config::OverlaySettings& next, bool log);
     void OnPlace(const GeoResult& result);
     bool Render(Rasters& rasters, const StatsView& view, Shown& shown, const Look& popup, const Look& hud, float room,
                 bool flag, bool want_popup, bool want_hud);
 
     OverlayOptions options;
+    std::shared_ptr<OverlaySwitches> switches;
     std::mutex control;
     std::shared_ptr<Signal> signal = std::make_shared<Signal>();
     std::mutex& lock = signal->lock;
@@ -152,8 +169,9 @@ struct ServerInfoOverlay::State {
     std::unique_ptr<GeoLookup> geo;
     std::optional<Endpoint> stun_block;
     std::uint64_t stun_block_generation = 0;
-    std::thread watcher;
-    UniqueFd watcher_stop;
+    bool closing = false;
+    std::thread follower;
+    UniqueFd follower_stop;
     std::unique_ptr<OverlayConfigReloader> reloader;
     std::unique_ptr<FileWatch> watch;
     std::uint64_t bitmap_ids = 0;
@@ -163,6 +181,8 @@ struct ServerInfoOverlay::State {
     hud::Size hud_size;
     std::shared_ptr<const graphics::OverlayBitmap> popup_solid;
     std::shared_ptr<const graphics::OverlayBitmap> hud_solid;
+    overlay::Slot popup_slot;
+    overlay::Slot hud_slot;
 };
 
 namespace {
@@ -254,16 +274,18 @@ void ServerInfoOverlay::State::Run() {
         }
         stats.OnFrames(stack.presented(), current.update_interval_ms);
         const bool editing = stack.editing();
-        const StatsView view = stats.View(current, editing);
+        // Edit mode needs the picture of what is off too, for where and how large it would be.
+        const config::OverlaySettings drawn_as = editing ? switches->Previewed(current) : current;
+        const StatsView view = stats.View(drawn_as, editing);
         if (view.log_line) std::fprintf(stderr, "%s\n", view.log_line->c_str());
         const std::uint32_t width = stack.width();
         const std::uint32_t height = stack.height();
         const float scale = hud::QuantizeScale(stack.scale());
         const bool can_show = width > 0 && height > 0 && retry.Allowed(now, scale);
-        const bool want_popup = can_show && view.popup && (editing || !stack.hidden(overlay::Item::kLocation));
-        const bool want_hud = can_show && view.hud && (editing || !stack.hidden(overlay::Item::kStats));
+        const bool want_popup = can_show && view.popup;
+        const bool want_hud = can_show && view.hud;
         if (view.ping >= 0) rating = RatePing(view.ping, rating);
-        if (current.fps || current.ping) drawn = {current.fps, view.fps, current.ping, view.ping, rating};
+        if (drawn_as.fps || drawn_as.ping) drawn = {drawn_as.fps, view.fps, drawn_as.ping, view.ping, rating};
         const std::int64_t elapsed = fading ? now - last_tick : kFadeTickUs;
         last_tick = now;
         popup_opacity = hud::StepFade(popup_opacity, want_popup, elapsed);
@@ -315,8 +337,19 @@ void ServerInfoOverlay::State::Run() {
                     hud_bitmap, placed.hud.x, placed.hud.y, static_cast<float>(hud::Smoothstep(hud_opacity))};
                 layers[1].radius = static_cast<float>(hud_size.height) / 2.0F;
                 layers[1].solid = hud_solid;
-                layers[1].name = StatsName(current);
+                layers[1].name = StatsName(drawn_as);
+                layers[1].corner = current.position == config::OverlayPosition::kBottomLeft;
             }
+        }
+        if (editing) {
+            const auto slot = [&](overlay::Slot& picture, overlay::ItemLayer& layer, hud::Size size) {
+                if (layer.layer.bitmap == nullptr) return;
+                const overlay::SlotLook slot_look{
+                    {size.width, size.height}, layer.radius, stack.panel_scale(), std::string(layer.name)};
+                layer.slot = picture.Paint(slot_look, rasters.slot, ++bitmap_ids);
+            };
+            slot(popup_slot, layers[0], popup_size);
+            slot(hud_slot, layers[1], hud_size);
         }
         stack.Show(layers);
 
@@ -353,17 +386,14 @@ void ServerInfoOverlay::State::OnPlace(const GeoResult& result) {
 void ServerInfoOverlay::State::Apply(const config::OverlaySettings& next, bool log) {
     const std::lock_guard control_guard(control);
     std::unique_ptr<GeoLookup> retired_geo;
-    config::OverlaySettings before;
     {
         const std::lock_guard guard(lock);
-        before = std::exchange(settings, next);
+        settings = next;
         if (log) std::fprintf(stderr, "%s\n", DescribeOverlay(next).c_str());
     }
     options.stack->SetBase(overlay::Item::kLocation, std::to_string(next.location_offset));
     options.stack->SetBase(overlay::Item::kStats, OverlayPositionName(next.position));
-    if (next.location && !before.location) options.stack->Unhide(overlay::Item::kLocation);
-    if ((next.fps && !before.fps) || (next.ping && !before.ping)) options.stack->Unhide(overlay::Item::kStats);
-    if (next.keys && !before.keys) options.stack->Unhide(overlay::Item::kKeys);
+    switches->Note(next);
     if (options.on_settings) options.on_settings(next);
     if (next.location && geo == nullptr && options.fetch) {
         auto made = std::make_unique<GeoLookup>(options.fetch, options.geo_cache_file,
@@ -399,7 +429,8 @@ void ServerInfoOverlay::State::Apply(const config::OverlaySettings& next, bool l
         sink.reset();
         hooked = false;
     }
-    if (AnyOverlay(next) && !worker.joinable()) {
+    const bool wanted = AnyOverlay(next) || (options.stack->editing() && !closing);
+    if (wanted && !worker.joinable()) {
         {
             const std::lock_guard guard(lock);
             stopping = false;
@@ -407,7 +438,7 @@ void ServerInfoOverlay::State::Apply(const config::OverlaySettings& next, bool l
         attachment = options.stack->Attach([signal = signal] { signal->Wake(); });
         worker = std::thread([this] { Run(); });
         running = true;
-    } else if (!AnyOverlay(next) && worker.joinable()) {
+    } else if (!wanted && worker.joinable()) {
         {
             const std::lock_guard guard(lock);
             stopping = true;
@@ -423,29 +454,62 @@ void ServerInfoOverlay::State::Apply(const config::OverlaySettings& next, bool l
     }
 }
 
-void ServerInfoOverlay::State::Watch() {
-    pollfd ends[2] = {{watch->fd(), POLLIN, 0}, {watcher_stop.get(), POLLIN, 0}};
+void ServerInfoOverlay::State::Reload() {
+    if (reloader == nullptr) return;
+    std::string error;
+    if (const std::optional<config::OverlaySettings> next = reloader->Reload(Current(), &error)) {
+        Apply(*next, true);
+    } else if (!error.empty()) {
+        std::fprintf(stderr, "  [server-info] config not applied: %s\n", error.c_str());
+    }
+}
+
+// What edit mode changed goes into `unsaved`, over an older change to the same setting.
+void ServerInfoOverlay::State::Changed(std::vector<config::Edit>& unsaved) {
+    const std::vector<OverlaySwitches::Change> changes = switches->Take();
+    const config::OverlaySettings before = Current();
+    config::OverlaySettings next = before;
+    for (const OverlaySwitches::Change& change : changes) change(next);
+    for (config::Edit& edit : EditsBetween(before, next)) {
+        const auto same = std::ranges::find(unsaved, edit.key, &config::Edit::key);
+        same == unsaved.end() ? unsaved.push_back(std::move(edit)) : void(*same = std::move(edit));
+    }
+    Apply(next, !changes.empty());
+}
+
+void ServerInfoOverlay::State::Save(std::vector<config::Edit>& unsaved) {
+    const std::vector<config::Edit> edits = std::exchange(unsaved, {});
+    if (edits.empty() || options.config_file.empty()) return;
+    if (const std::string error = SaveOverlayEdits(options.config_file, edits); !error.empty()) {
+        std::fprintf(stderr, "  [server-info] overlay settings not saved: %s\n", error.c_str());
+    }
+    // Before the next click, which this write would undo if it were only noticed after it.
+    Reload();
+}
+
+void ServerInfoOverlay::State::Follow() {
+    // poll skips an fd of -1.
+    std::array<pollfd, 3> ends = {
+        {{follower_stop.get(), POLLIN, 0},
+         {switches->fd(), POLLIN, 0},
+         {watch != nullptr ? watch->fd() : -1, POLLIN, 0}}};
+    std::vector<config::Edit> unsaved;
     for (;;) {
-        if (::poll(ends, 2, -1) < 0) {
-            if (errno == EINTR) continue;
-            return;
+        const int ready = ::poll(ends.data(), ends.size(), unsaved.empty() ? -1 : kSaveAfterMs);
+        if (ready < 0 && errno == EINTR) continue;
+        if (ready < 0 || ends[0].revents != 0) break;
+        if (ready == 0) {
+            Save(unsaved);
+            continue;
         }
-        if (ends[1].revents != 0) return;
-        if (!watch->Drain()) continue;
-        if (::poll(&ends[1], 1, kDebounceMs) > 0) return;
-        watch->Drain();
-        config::OverlaySettings current;
-        {
-            const std::lock_guard guard(lock);
-            current = settings;
-        }
-        std::string error;
-        if (const std::optional<config::OverlaySettings> next = reloader->Reload(current, &error)) {
-            Apply(*next, true);
-        } else if (!error.empty()) {
-            std::fprintf(stderr, "  [server-info] config not applied: %s\n", error.c_str());
+        if (ends[1].revents != 0) Changed(unsaved);
+        if (ends[2].revents != 0 && watch->Drain()) {
+            if (::poll(ends.data(), 1, kDebounceMs) > 0) break;
+            watch->Drain();
+            Reload();
         }
     }
+    Save(unsaved);
 }
 
 ServerInfoOverlay::ServerInfoOverlay(OverlayOptions options) : state_(std::make_unique<State>(std::move(options))) {}
@@ -457,36 +521,38 @@ void ServerInfoOverlay::Start() {
     state_->started = true;
     if (!state_->options.config_file.empty()) {
         Result<std::unique_ptr<FileWatch>> watch = FileWatch::Create(state_->options.config_file);
-        state_->watcher_stop = UniqueFd(::eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK));
-        if (watch && state_->watcher_stop.get() >= 0) {
+        if (watch) {
             state_->watch = std::move(*watch);
             state_->reloader =
                 std::make_unique<OverlayConfigReloader>(state_->options.config_file, state_->options.settings);
         } else {
-            std::fprintf(stderr, "  [server-info] config changes not followed: %s\n",
-                         watch ? "no eventfd" : watch.error().message.c_str());
+            std::fprintf(stderr, "  [server-info] config changes not followed: %s\n", watch.error().message.c_str());
         }
     }
     state_->Apply(state_->options.settings, true);
-    if (state_->watch != nullptr) state_->watcher = std::thread([state = state_.get()] { state->Watch(); });
+    state_->follower_stop = UniqueFd(::eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK));
+    if (state_->follower_stop.get() < 0) {
+        std::perror("  [server-info] changes not followed");
+        return;
+    }
+    state_->follower = std::thread([state = state_.get()] { state->Follow(); });
 }
 
 void ServerInfoOverlay::Stop() {
-    if (state_->watcher.joinable()) {
+    if (state_->follower.joinable()) {
         const std::uint64_t one = 1;
-        if (::write(state_->watcher_stop.get(), &one, sizeof one) < 0) std::perror("  [server-info] stop");
-        state_->watcher.join();
+        if (::write(state_->follower_stop.get(), &one, sizeof one) < 0) std::perror("  [server-info] stop");
+        state_->follower.join();
     }
-    config::OverlaySettings off;
-    {
-        const std::lock_guard guard(state_->lock);
-        off = state_->settings;
-    }
+    state_->closing = true;
+    config::OverlaySettings off = state_->Current();
     off.location = off.fps = off.ping = false;
     state_->Apply(off, false);
 }
 
 void ServerInfoOverlay::Apply(const config::OverlaySettings& settings) { state_->Apply(settings, true); }
+
+overlay::Controls ServerInfoOverlay::Controls() { return state_->switches->Controls(); }
 
 void ServerInfoOverlay::OnGameEvent(const GameEvent& event) {
     {

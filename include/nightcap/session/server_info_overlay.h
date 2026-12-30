@@ -14,6 +14,7 @@
 #include <string>
 
 #include "nightcap/config/settings.h"
+#include "nightcap/overlay/controls.h"
 #include "nightcap/overlay/stack.h"
 #include "nightcap/session/client_log.h"
 #include "nightcap/session/geo.h"
@@ -47,6 +48,8 @@ public:
     void Start();
     void Stop();
     void Apply(const config::OverlaySettings& settings);
+    // For edit mode: what is switched there is applied here and saved to the config file.
+    overlay::Controls Controls();
     void OnGameEvent(const GameEvent& event);
 
     bool worker_running() const;

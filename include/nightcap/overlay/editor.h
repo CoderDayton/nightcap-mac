@@ -12,6 +12,7 @@
 #include <string>
 #include <utility>
 
+#include "nightcap/overlay/controls.h"
 #include "nightcap/overlay/panels.h"
 #include "nightcap/overlay/stack.h"
 
@@ -49,6 +50,8 @@ public:
     Editor(const Editor&) = delete;
     Editor& operator=(const Editor&) = delete;
 
+    // Before any input reaches it.
+    void SetControls(Controls controls) { controls_ = std::move(controls); }
     void SetKey(std::uint32_t scancode) { key_.store(scancode, std::memory_order_relaxed); }
 
     bool open() const { return attachment_ != nullptr; }
@@ -86,8 +89,13 @@ private:
     void Open(float scale);
     void Resize(float scale);
     void Publish();
+    void PaintToolbar();
     void PaintCard();
     Glow GlowNow() const;
+    // Of the card's options.
+    static std::size_t OptionOf(Button button) {
+        return static_cast<std::size_t>(button) - static_cast<std::size_t>(Button::kFirstOption);
+    }
 
     bool Busy() const { return drag_ || resize_ || slide_; }
     void Press(Pixel at);
@@ -107,10 +115,13 @@ private:
     std::optional<Corner> GripAt(Item item, Pixel at) const;
     Corner ClosestCorner(Item item, Pixel at) const;
     void ChangeStyle(Item item, const Style& style);
+    void Turn(Item item, bool on);
+    void Choose(Item item, const Card::Option& option);
 
     std::shared_ptr<Stack> stack_;
     Panels panels_;
     KeyNamer name_key_;
+    Controls controls_;
     std::atomic<std::uint32_t> key_{0};
     std::unique_ptr<Stack::Attachment> attachment_;
     std::uint32_t swallow_ = 0;

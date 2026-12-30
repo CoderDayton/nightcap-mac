@@ -16,10 +16,12 @@ namespace {
 
 constexpr float kDim = 0.6F;
 constexpr float kGuide = 0.6F;
-constexpr float kGhost = 0.3F;
+constexpr float kSlot = 0.6F;
+constexpr float kSlotBright = 0.9F;
 constexpr float kToolbarMargin = 16.0F;
 constexpr float kCardGap = 10.0F;
 constexpr float kCardMargin = 8.0F;
+constexpr float kCornerGap = 8.0F;
 constexpr float kFadeSeconds = 0.2F;
 constexpr float kCardSeconds = 0.12F;
 // What the first frame after a rest counts as, so a mouse that starts moving shows in it.
@@ -65,9 +67,6 @@ std::shared_ptr<Stack> Stack::Create(std::filesystem::path file) {
         stack->saved_ = std::move(*loaded);
     } else {
         std::fprintf(stderr, "  [overlay] saved places ignored: %s\n", loaded.error().message.c_str());
-    }
-    for (std::size_t i = 0; i < kItemCount; ++i) {
-        stack->items_[i].presence = stack->saved_.styles[i].hidden ? 0.0F : 1.0F;
     }
     stack->NoteSaved();
     return stack;
@@ -120,6 +119,12 @@ void Stack::Show(std::span<const ItemLayer> layers) {
         Shown& item = items_[static_cast<std::size_t>(next.item)];
         item.radius = next.radius;
         if (!next.name.empty()) item.name = next.name;
+        changed |= std::exchange(item.corner, next.corner) != next.corner;
+        if (next.slot != nullptr && next.slot != item.slot) {
+            item.slot = next.slot;
+            if (edit_) StartAnimating();
+            changed = true;
+        }
         if (SameLayer(item.layer, next.layer) && item.solid == next.solid && item.live == next.live) continue;
         const Size before = item.layer.bitmap != nullptr ? SizeOf(item.layer) : Size{};
         item.layer = next.layer;
@@ -146,8 +151,31 @@ Rect Stack::Placed(std::size_t item) const {
     const graphics::OverlayLayer& layer = items_[item].layer;
     const Size size = SizeOf(layer);
     const std::optional<Spot>& spot = saved_.spots[item];
-    if (!spot || width() == 0 || height() == 0) return {layer.x, layer.y, size.width, size.height};
+    if (!spot || width() == 0 || height() == 0) return Started(item);
     return PlaceAt(*spot, size, {width(), height()}, scale());
+}
+
+// Where it is until it is dragged.
+Rect Stack::Started(std::size_t item) const {
+    const graphics::OverlayLayer& layer = items_[item].layer;
+    const Size size = SizeOf(layer);
+    Rect at{layer.x, layer.y, size.width, size.height};
+    constexpr auto kStats = static_cast<std::size_t>(Item::kStats), kKeys = static_cast<std::size_t>(Item::kKeys);
+    if (!items_[item].corner || (item != kStats && item != kKeys)) return at;
+    const std::size_t other = item == kStats ? kKeys : kStats;
+    const bool shown = on(static_cast<Item>(other)) || edit_ || open_ > 0.0F;
+    if (!shown || !items_[other].corner || items_[other].layer.bitmap == nullptr || saved_.spots[other]) return at;
+    const bool stats_first = on(Item::kStats) && !on(Item::kKeys);
+    if (stats_first == (item == kStats)) return at;
+    const graphics::OverlayLayer& first = items_[other].layer;
+    const std::int32_t gap = Pixels(kCornerGap, scale());
+    const std::int32_t right = static_cast<std::int32_t>(width()) - layer.x - static_cast<std::int32_t>(size.width);
+    if (right >= first.x + static_cast<std::int32_t>(SizeOf(first).width) + gap) {
+        at.x = right;
+    } else {
+        at.y = first.y - gap - static_cast<std::int32_t>(size.height);
+    }
+    return at;
 }
 
 std::optional<Rect> Stack::Where(Item item) const {
@@ -178,7 +206,7 @@ std::optional<Rect> Stack::PlacedCard() const {
     if (!edit_ || edit_->card == nullptr || !edit_->hover) return std::nullopt;
     if (edit_->card_at) return edit_->card_at;
     const auto index = static_cast<std::size_t>(*edit_->hover);
-    if (items_[index].layer.bitmap == nullptr) return std::nullopt;
+    if (items_[index].layer.bitmap == nullptr || !on(*edit_->hover)) return std::nullopt;
     const Rect item = Placed(index);
     const std::uint32_t wide = edit_->card->width, high = edit_->card->height;
     const std::int32_t gap = Pixels(kCardGap, panel_scale()), margin = Pixels(kCardMargin, panel_scale());
@@ -238,16 +266,24 @@ void Stack::Animate() {
     moving |= Toward(glows_[1].shown, 0.0F, quick);
     for (std::size_t i = 0; i < kItemCount; ++i) {
         Shown& item = items_[i];
-        const bool gone = saved_.styles[i].hidden;
-        const bool solid = edits && !gone && edit_->preview != static_cast<Item>(i);
+        const auto which = static_cast<Item>(i);
+        const bool shown = on(which), slot = edits && !shown && item.slot != nullptr;
+        const bool solid = edits && shown && edit_->preview != which;
         moving |= item.border.Step(seconds);
         moving |= Toward(item.solidity, solid ? 1.0F : 0.0F, step);
-        moving |= Toward(item.presence, !gone ? 1.0F : edits ? kGhost : 0.0F, step);
+        moving |= Toward(item.presence, shown ? 1.0F : 0.0F, step);
+        moving |= Toward(item.slot_shown, slot ? 1.0F : 0.0F, step);
+        moving |= Toward(item.slot_bright, slot && edit_->hover == which ? 1.0F : 0.0F, quick);
         if (item.live != nullptr) moving |= item.live->Step(seconds, item.layer.pieces);
     }
     if (open_ == 0.0F && !edits) {
         toolbar_ = card_ = grip_ = {};
         glows_ = {};
+        for (Shown& item : items_) {
+            item.slot.reset();
+            item.slot_layer = {};
+            item.slot_shown = item.slot_bright = 0.0F;
+        }
         if (attached_.empty() && graphics::CurrentOverlaySource().get() == this) graphics::SetOverlaySource(nullptr);
     }
     animating_.store(moving, std::memory_order_relaxed);
@@ -316,6 +352,14 @@ void Stack::Rebuild() {
     frame->count = kFirstBorderLayer;
     for (std::size_t i = 0; i < kItemCount; ++i) {
         Shown& item = items_[i];
+        if (edits && item.slot_shown > 0.0F) {
+            if (item.layer.bitmap != nullptr) {
+                const Rect at = Placed(i);
+                item.slot_layer = {item.slot, at.x, at.y, 1.0F, at.width, at.height};
+            }
+            graphics::OverlayLayer& slot = frame->layers[kFirstSlotLayer + i] = item.slot_layer;
+            slot.opacity = std::lerp(kSlot, kSlotBright, item.slot_bright) * Eased(item.slot_shown) * Eased(open_);
+        }
         if (item.layer.bitmap == nullptr || item.presence <= 0.0F) continue;
         const Rect at = Placed(i);
         graphics::OverlayLayer& layer = frame->layers[kFirstItemLayer + i] = item.layer;
@@ -335,13 +379,9 @@ void Stack::Rebuild() {
 }
 
 void Stack::NoteSaved() {
-    std::uint32_t moved = 0, hidden = 0;
-    for (std::size_t i = 0; i < kItemCount; ++i) {
-        moved |= (saved_.spots[i] ? 1U : 0U) << i;
-        hidden |= (saved_.styles[i].hidden ? 1U : 0U) << i;
-    }
-    const bool changed = moved_.exchange(moved, std::memory_order_relaxed) != moved;
-    if (hidden_.exchange(hidden, std::memory_order_relaxed) != hidden || changed) Tell();
+    std::uint32_t moved = 0;
+    for (std::size_t i = 0; i < kItemCount; ++i) moved |= (saved_.spots[i] ? 1U : 0U) << i;
+    if (moved_.exchange(moved, std::memory_order_relaxed) != moved) Tell();
 }
 
 Style Stack::StyleOf(Item item) const {
@@ -363,12 +403,64 @@ void Stack::SetStyle(Item item, const Style& style) {
     Tell();
 }
 
-void Stack::Unhide(Item item) {
-    if (!hidden(item)) return;
-    Style style = StyleOf(item);
-    style.hidden = false;
-    SetStyle(item, style);
-    SaveChanges();
+void Stack::SetOn(Item item, bool on) {
+    const std::lock_guard guard(lock_);
+    if (!TurnOn(item, on)) return;
+    Rebuild();
+    Tell();
+}
+
+void Stack::Switch(Item item, bool on) {
+    const std::lock_guard guard(lock_);
+    std::array<std::optional<Rect>, kItemCount> before;
+    for (std::size_t i = 0; i < kItemCount; ++i) {
+        if (items_[i].corner && items_[i].layer.bitmap != nullptr) before[i] = Placed(i);
+    }
+    if (!TurnOn(item, on)) return;
+    const Spots had = saved_.spots;
+    if (width() > 0 && height() > 0) {
+        for (std::size_t i = 0; i < kItemCount; ++i) {
+            if (before[i]) saved_.spots[i].reset();
+        }
+        // Only what would move gets a spot: without one it still follows the other's size. Giving one item a spot can
+        // move another, hence once per item.
+        for (std::size_t pass = 0; pass < kItemCount; ++pass) {
+            for (std::size_t i = 0; i < kItemCount; ++i) {
+                if (!before[i] || saved_.spots[i] || Placed(i) == *before[i]) continue;
+                saved_.spots[i] = had[i] ? *had[i] : SpotOf(*before[i], {width(), height()}, scale());
+                saved_.spots[i]->base = bases_[i];
+            }
+        }
+    }
+    if (saved_.spots != had) Write();
+    NoteSaved();
+    Rebuild();
+    Tell();
+}
+
+// False when it already was.
+bool Stack::TurnOn(Item item, bool on) {
+    const std::uint32_t bit = 1U << static_cast<unsigned>(item), had = on_.load(std::memory_order_relaxed);
+    const std::uint32_t now = on ? had | bit : had & ~bit;
+    if (now == had) return false;
+    on_.store(now, std::memory_order_relaxed);
+    if (attached_.empty()) {
+        // No frames go by to fade it over.
+        items_[static_cast<std::size_t>(item)].presence = on ? 1.0F : 0.0F;
+    } else {
+        StartAnimating();
+    }
+    return true;
+}
+
+std::uint32_t Stack::PartsOf(Item item) const {
+    const std::lock_guard guard(lock_);
+    return saved_.parts[static_cast<std::size_t>(item)];
+}
+
+void Stack::SetParts(Item item, std::uint32_t parts) {
+    const std::lock_guard guard(lock_);
+    if (std::exchange(saved_.parts[static_cast<std::size_t>(item)], parts) != parts) Write();
 }
 
 void Stack::SetBase(Item item, const std::string& base) {
@@ -434,7 +526,8 @@ void Stack::Rest(std::size_t item) {
 
 void Stack::Reset() {
     const std::lock_guard guard(lock_);
-    saved_ = {};
+    saved_.spots = {};
+    saved_.styles = {};
     held_ = {};
     StartAnimating();
     NoteSaved();
@@ -493,7 +586,7 @@ void Stack::Edit(std::optional<EditLook> look) {
     }
     for (std::size_t i = 0; i < kItemCount; ++i) {
         const auto item = static_cast<Item>(i);
-        items_[i].border.Set(edit_ && edit_->hover == item, edit_ && edit_->held == item);
+        items_[i].border.Set(edit_ && edit_->hover == item && on(item), edit_ && edit_->held == item);
     }
     if (!edit_) {
         held_ = {};

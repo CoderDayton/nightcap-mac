@@ -49,9 +49,6 @@ Style ReadStyle(const json& entry) {
     Style style;
     style.size = ReadNumber(entry, "size").value_or(style.size);
     style.opacity = ReadNumber(entry, "opacity").value_or(style.opacity);
-    if (const auto hidden = entry.find("hidden"); hidden != entry.end() && hidden->is_boolean()) {
-        style.hidden = hidden->get<bool>();
-    }
     return Stepped(style);
 }
 
@@ -76,6 +73,9 @@ Result<Saved> Load(const std::filesystem::path& file) {
         if (entry == root.end() || !entry->is_object()) continue;
         saved.spots[i] = ReadSpot(*entry);
         saved.styles[i] = ReadStyle(*entry);
+        if (const auto parts = entry->find("parts"); parts != entry->end() && parts->is_number_unsigned()) {
+            saved.parts[i] = parts->get<std::uint32_t>();
+        }
     }
     return saved;
 }
@@ -94,8 +94,8 @@ Result<void> Save(const std::filesystem::path& file, const Saved& saved) {
         if (const Style& style = saved.styles[i]; style != Style{}) {
             entry["size"] = style.size;
             entry["opacity"] = style.opacity;
-            entry["hidden"] = style.hidden;
         }
+        if (saved.parts[i] != 0) entry["parts"] = saved.parts[i];
         if (!entry.empty()) root[std::string(kItemNames[i])] = std::move(entry);
     }
     return runtime::AtomicWritePrivate(file, root.dump(2) + "\n");

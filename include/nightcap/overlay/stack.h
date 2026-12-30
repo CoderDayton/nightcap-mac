@@ -32,7 +32,8 @@ namespace nightcap::overlay {
 inline constexpr std::size_t kFirstSolidLayer = 1;
 inline constexpr std::size_t kFirstItemLayer = kFirstSolidLayer + kItemCount;
 inline constexpr std::size_t kFirstBorderLayer = kFirstItemLayer + kItemCount;
-inline constexpr std::size_t kFirstGuideLayer = kFirstBorderLayer + kItemCount;
+inline constexpr std::size_t kFirstSlotLayer = kFirstBorderLayer + kItemCount;
+inline constexpr std::size_t kFirstGuideLayer = kFirstSlotLayer + kItemCount;
 inline constexpr std::size_t kGripLayer = kFirstGuideLayer + 2;
 inline constexpr std::size_t kCardLayer = kGripLayer + 1;
 inline constexpr std::size_t kToolbarLayer = kCardLayer + 1;
@@ -59,6 +60,10 @@ struct ItemLayer {
     std::shared_ptr<const graphics::OverlayBitmap> solid = nullptr;
     std::string_view name = {};  // on its card; must outlive the stack
     std::shared_ptr<Live> live = nullptr;
+    // Drawn in its place in edit mode while it is off. Only needed then.
+    std::shared_ptr<const graphics::OverlayBitmap> slot = nullptr;
+    // It starts in the bottom left. Of two that do, one goes to the bottom right.
+    bool corner = false;
 };
 
 // What the pointer is on, drawn brighter over the panel or corner that holds it.
@@ -125,8 +130,12 @@ public:
 
     Style StyleOf(Item item) const;
     void SetStyle(Item item, const Style& style);
-    // For an item switched on in Settings, which hiding it earlier must not undo.
-    void Unhide(Item item);
+    // Off, an item is drawn only as its slot, and only in edit mode. Every item starts on.
+    void SetOn(Item item, bool on);
+    // The same from edit mode, where nothing may move because of it.
+    void Switch(Item item, bool on);
+    std::uint32_t PartsOf(Item item) const;
+    void SetParts(Item item, std::uint32_t parts);
 
     // The position setting an item starts from. A spot dragged from another one is dropped.
     void SetBase(Item item, const std::string& base);
@@ -152,7 +161,7 @@ public:
 
     bool editing() const { return editing_.load(std::memory_order_relaxed); }
     bool moved(Item item) const { return Has(moved_, item); }
-    bool hidden(Item item) const { return Has(hidden_, item); }
+    bool on(Item item) const { return Has(on_, item); }
     // Frames since the first overlay attached.
     std::uint64_t presented() const { return presented_.load(std::memory_order_relaxed); }
     // Zero until the first of those frames.
@@ -171,6 +180,12 @@ private:
         Border border;
         float solidity = 0.0F;
         float presence = 1.0F;
+        std::shared_ptr<const graphics::OverlayBitmap> slot;
+        // Kept while it fades out, when the item itself may be gone.
+        graphics::OverlayLayer slot_layer;
+        float slot_shown = 0.0F;
+        float slot_bright = 0.0F;
+        bool corner = false;
     };
 
     struct Held {
@@ -203,6 +218,8 @@ private:
     void Animate();
     void StartAnimating();
     Rect Placed(std::size_t item) const;
+    Rect Started(std::size_t item) const;
+    bool TurnOn(Item item, bool on);
     std::optional<Rect> PlacedToolbar() const;
     std::optional<Rect> PlacedCard() const;
     std::optional<Point> PlacedCorner(std::size_t item, Corner corner) const;
@@ -218,7 +235,7 @@ private:
     std::atomic<bool> animating_{false};
     std::atomic<bool> stirred_{false};
     std::atomic<std::uint32_t> moved_{0};
-    std::atomic<std::uint32_t> hidden_{0};
+    std::atomic<std::uint32_t> on_{(1U << kItemCount) - 1U};
     std::atomic<std::shared_ptr<const graphics::OverlayFrame>> frame_;
 
     mutable std::mutex lock_;

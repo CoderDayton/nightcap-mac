@@ -9,15 +9,18 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "nightcap/overlay/canvas.h"
+#include "nightcap/overlay/controls.h"
 #include "nightcap/overlay/saved.h"
 #include "nightcap/overlay/spot.h"
 
 namespace nightcap::overlay {
 
-enum class Button : std::uint8_t { kNone, kReset, kClose, kEye, kSize, kOpacity, kGrip };
-inline constexpr std::size_t kButtonCount = 7;
+// Each option on a card is a button of its own, from kFirstOption up in the order of Card::options.
+enum class Button : std::uint8_t { kNone, kReset, kClose, kSwitch, kSize, kOpacity, kGrip, kFirstOption };
+inline constexpr std::size_t kButtonCount = 8;
 
 struct ToolbarLook {
     float scale = 1.0F;
@@ -37,12 +40,20 @@ struct CardLook {
     float scale = 1.0F;
     std::string name;
     Style style;
+    std::vector<Choice> choices;
     friend bool operator==(const CardLook&, const CardLook&) = default;
 };
 
 struct Card {
+    struct Option {
+        Rect at;
+        std::size_t choice = 0;
+        std::size_t option = 0;
+    };
+
     std::shared_ptr<const graphics::OverlayBitmap> bitmap;
-    Rect eye;
+    Rect toggle;
+    std::vector<Option> options;
     Rect size;
     Rect opacity;
     Point size_knob;

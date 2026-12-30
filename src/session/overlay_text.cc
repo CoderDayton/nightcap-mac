@@ -44,7 +44,6 @@ overlay::KeysSettings KeysFrom(const config::OverlaySettings& settings) {
     case config::KeysMouse::kClicks: keys.mouse = MouseParts::kClicks; break;
     case config::KeysMouse::kMovement: keys.mouse = MouseParts::kMovement; break;
     }
-    keys.above_stats = (settings.fps || settings.ping) && settings.position == config::OverlayPosition::kBottomLeft;
     return keys;
 }
 

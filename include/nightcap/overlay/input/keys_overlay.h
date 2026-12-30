@@ -13,6 +13,7 @@
 #include "nightcap/overlay/input/feed.h"
 #include "nightcap/overlay/input/motion.h"
 #include "nightcap/overlay/input/picture.h"
+#include "nightcap/overlay/slot.h"
 #include "nightcap/overlay/stack.h"
 
 namespace nightcap::overlay {
@@ -22,7 +23,6 @@ struct KeysSettings {
     KeyStyle style = KeyStyle::kKeycaps;
     KeyPreset preset = KeyPreset::kAction;
     MouseParts mouse = MouseParts::kMovement;
-    bool above_stats = false;  // the frame rate and ping start in the same corner
     friend bool operator==(const KeysSettings&, const KeysSettings&) = default;
 };
 
@@ -63,6 +63,7 @@ private:
     std::optional<KeysLook> drawn_;
     std::shared_ptr<LiveKeys> live_;
     ItemLayer layer_{Item::kKeys, {}};
+    Slot slot_;
     std::uint64_t last_id_ = 0;
 };
 

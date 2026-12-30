@@ -4,6 +4,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <filesystem>
 
 #include "nightcap/base/result.h"
@@ -17,7 +18,6 @@ inline constexpr float kLargestSize = 2.5F;
 struct Style {
     float size = 1.0F;
     float opacity = 0.75F;  // of what is behind the text
-    bool hidden = false;
     friend bool operator==(const Style&, const Style&) = default;
 };
 
@@ -29,6 +29,8 @@ using Styles = std::array<Style, kItemCount>;
 struct Saved {
     Spots spots;
     Styles styles;
+    // Which of an item's parts were last on, for turning it on again. The item says what each bit is; 0 is never.
+    std::array<std::uint32_t, kItemCount> parts{};
     friend bool operator==(const Saved&, const Saved&) = default;
 };
 

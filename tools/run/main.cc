@@ -1048,9 +1048,10 @@ void watch_game(const nightcap::config::Settings& settings, const nightcap::runt
             editor->SetKey(static_cast<std::uint32_t>(now.edit_key));
             watch.keys->Apply(nightcap::session::KeysFrom(now));
         };
-        nightcap::overlay::SetEditor(std::move(editor));
         options.on_place = [&watch](const std::string& place) { watch.OnRegion(place); };
         watch.overlay = std::make_unique<nightcap::session::ServerInfoOverlay>(std::move(options));
+        editor->SetControls(watch.overlay->Controls());
+        nightcap::overlay::SetEditor(std::move(editor));
         watch.overlay->Start();
     }
 #else

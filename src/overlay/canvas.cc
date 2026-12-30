@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <utility>
 
 namespace nightcap::overlay {
@@ -83,6 +84,27 @@ void Canvas::Outline(Point from, Point to, float radius, float thickness, Color 
     });
 }
 
+void Canvas::Dashes(Point from, Point to, float radius, float thickness, float dash, float gap, Color color) {
+    const float half_x = (to.x - from.x) / 2.0F, half_y = (to.y - from.y) / 2.0F;
+    const float corner = std::min({radius, half_x, half_y});
+    const float flat_x = half_x - corner, flat_y = half_y - corner;
+    const float bend = std::numbers::pi_v<float> / 2.0F * corner;
+    // A quarter of the way round, from the middle of the top to the middle of a side. A dash is centred on each end, so
+    // the other three quarters can mirror it.
+    const float quarter = flat_x + bend + flat_y;
+    const float period = quarter / std::max(1.0F, std::round(quarter / (dash + gap)));
+    const float half_dash = period * dash / (dash + gap) / 2.0F;
+    Fill(from, to, color, [&](Point p) {
+        const float x = std::abs(p.x - from.x - half_x), y = std::abs(p.y - from.y - half_y);
+        const float past_x = x - flat_x, past_y = y - flat_y;
+        float along = past_y >= past_x ? x : quarter - y;
+        if (past_x > 0.0F && past_y > 0.0F) along = flat_x + corner * std::atan2(past_x, past_y);
+        const float from_dash = std::abs(along - period * std::round(along / period)) - half_dash;
+        const float away = RoundBox(p, from, to, radius);
+        return std::max({away, -away - thickness, from_dash});
+    });
+}
+
 void Canvas::Carve(Point from, Point to, float radius) {
     Cover(
         from, to, [&](Point p) { return RoundBox(p, from, to, radius); },
@@ -102,18 +124,6 @@ void Canvas::Line(Point from, Point to, float thickness, Color color) {
     Fill({std::min(from.x, to.x) - half, std::min(from.y, to.y) - half},
          {std::max(from.x, to.x) + half, std::max(from.y, to.y) + half}, color,
          [&](Point p) { return Segment(p, from, to) - half; });
-}
-
-void Canvas::Eye(Point center, float half_width, float half_height, float thickness, Color color) {
-    // The lids are the overlap of two circles.
-    const float radius = (half_width * half_width + half_height * half_height) / (2.0F * half_height);
-    const float apart = radius - half_height;
-    Fill({center.x - half_width - thickness, center.y - half_height - thickness},
-         {center.x + half_width + thickness, center.y + half_height + thickness}, color, [&](Point p) {
-             const float x = p.x - center.x, y = p.y - center.y;
-             const float lids = std::max(std::hypot(x, y - apart), std::hypot(x, y + apart)) - radius;
-             return std::min(std::abs(lids) - thickness / 2.0F, std::hypot(x, y) - half_height * 0.45F);
-         });
 }
 
 void Canvas::Text(const TextMask& text, float left, float middle, Color color) {
