@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <functional>
@@ -24,6 +25,7 @@ struct KeyInput {
     bool typing = false;
     bool shift = false;
     float scale = 1.0F;
+    std::uint32_t height = 0;  // of the view, in pixels
 };
 
 struct PointerInput {
@@ -68,7 +70,7 @@ private:
         Pixel pointer;
     };
 
-    struct Resize {
+    struct Pull {
         Item item = Item::kLocation;
         float size = 1.0F;
         Pixel fixed;  // the corner across from the one being pulled
@@ -82,9 +84,10 @@ private:
     };
 
     void Open(float scale);
+    void Resize(float scale);
     void Publish();
-    void PaintToolbar();
     void PaintCard();
+    Glow GlowNow() const;
 
     bool Busy() const { return drag_ || resize_ || slide_; }
     void Press(Pixel at);
@@ -117,13 +120,14 @@ private:
     CardLook card_look_;
     Card card_;
     std::shared_ptr<const graphics::OverlayBitmap> grip_;
-    std::shared_ptr<const graphics::OverlayBitmap> grip_hot_;
+    std::array<std::shared_ptr<const graphics::OverlayBitmap>, kButtonCount> glows_;
     EditLook look_;
 
     std::optional<Drag> drag_;
-    std::optional<Resize> resize_;
+    std::optional<Pull> resize_;
     std::optional<Slide> slide_;
     Button hot_ = Button::kNone;
+    bool pulls_ = false;
     Button pressed_ = Button::kNone;
     bool shift_ = false;
     bool unsaved_ = false;

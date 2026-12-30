@@ -139,7 +139,7 @@ std::string Stack::NameOf(Item item) const {
 std::optional<Rect> Stack::PlacedToolbar() const {
     if (!edit_ || edit_->toolbar == nullptr) return std::nullopt;
     const std::uint32_t wide = edit_->toolbar->width, high = edit_->toolbar->height;
-    const std::int32_t margin = Pixels(kToolbarMargin, scale());
+    const std::int32_t margin = Pixels(kToolbarMargin, panel_scale());
     return Rect{static_cast<std::int32_t>(width()) - static_cast<std::int32_t>(wide) - margin, margin, wide, high};
 }
 
@@ -155,7 +155,7 @@ std::optional<Rect> Stack::PlacedCard() const {
     if (items_[index].layer.bitmap == nullptr) return std::nullopt;
     const Rect item = Placed(index);
     const std::uint32_t wide = edit_->card->width, high = edit_->card->height;
-    const std::int32_t gap = Pixels(kCardGap, scale()), margin = Pixels(kCardMargin, scale());
+    const std::int32_t gap = Pixels(kCardGap, panel_scale()), margin = Pixels(kCardMargin, panel_scale());
     const auto inside = [&](std::int32_t at, std::uint32_t size, std::uint32_t view) {
         const std::int32_t last = static_cast<std::int32_t>(view) - static_cast<std::int32_t>(size) - margin;
         return std::max(margin, std::min(at, last));
@@ -208,6 +208,8 @@ void Stack::Animate() {
     moving |= Toward(toolbar_.shown, edits && edit_->toolbar != nullptr ? 1.0F : 0.0F, step);
     moving |= Toward(card_.shown, edits && edit_->card != nullptr ? 1.0F : 0.0F, quick);
     moving |= Toward(grip_.shown, edits && edit_->grip != nullptr ? 1.0F : 0.0F, quick);
+    moving |= Toward(glows_[0].shown, edits && edit_->glow.bitmap != nullptr ? 1.0F : 0.0F, quick);
+    moving |= Toward(glows_[1].shown, 0.0F, quick);
     for (std::size_t i = 0; i < kItemCount; ++i) {
         Shown& item = items_[i];
         const bool gone = saved_.styles[i].hidden;
@@ -218,6 +220,7 @@ void Stack::Animate() {
     }
     if (open_ == 0.0F && !edits) {
         toolbar_ = card_ = grip_ = {};
+        glows_ = {};
         if (attached_.empty() && graphics::CurrentOverlaySource().get() == this) graphics::SetOverlaySource(nullptr);
     }
     animating_.store(moving, std::memory_order_relaxed);
@@ -225,7 +228,7 @@ void Stack::Animate() {
 
 void Stack::DrawEditor(graphics::OverlayFrame& frame) {
     const float open = Eased(open_);
-    frame.count = kToolbarLayer + 1;
+    frame.count = kFirstGlowLayer + kGlowCount;
     frame.layers[0] = Filled({0, 0, width(), height()}, 0, kDim * open);
     if (edit_) {
         const std::int32_t line = Pixels(1.0F, scale());
@@ -248,6 +251,20 @@ void Stack::DrawEditor(graphics::OverlayFrame& frame) {
                 static_cast<std::int32_t>(std::lround(corner->y - half)), 1.0F};
         }
     }
+    if (edit_ && edit_->glow.bitmap != nullptr) {
+        const Glow& glow = edit_->glow;
+        std::optional<Point> from;
+        if (glow.on == Glow::On::kCorner) {
+            if (edit_->hover) from = PlacedCorner(static_cast<std::size_t>(*edit_->hover), edit_->corner);
+        } else if (const std::optional<Rect> at = glow.on == Glow::On::kCard ? PlacedCard() : PlacedToolbar()) {
+            from = Point{static_cast<float>(at->x), static_cast<float>(at->y)};
+        }
+        if (from) {
+            glows_[0].layer = {
+                glow.bitmap, static_cast<std::int32_t>(std::lround(from->x + static_cast<float>(glow.x))),
+                static_cast<std::int32_t>(std::lround(from->y + static_cast<float>(glow.y))), 1.0F};
+        }
+    }
     const auto draw = [&](std::size_t layer, const Fading& fading) {
         if (fading.shown <= 0.0F) return;
         frame.layers[layer] = fading.layer;
@@ -256,6 +273,8 @@ void Stack::DrawEditor(graphics::OverlayFrame& frame) {
     draw(kGripLayer, grip_);
     draw(kCardLayer, card_);
     draw(kToolbarLayer, toolbar_);
+    draw(kFirstGlowLayer, glows_[1]);
+    draw(kFirstGlowLayer + 1, glows_[0]);
 }
 
 void Stack::Rebuild() {
@@ -394,6 +413,10 @@ void Stack::Edit(std::optional<EditLook> look) {
     const bool toggled = look.has_value() != edit_.has_value();
     edit_ = std::move(look);
     editing_.store(edit_.has_value(), std::memory_order_relaxed);
+    if (edit_ && edit_->glow.bitmap != nullptr && edit_->glow.bitmap != glows_[0].layer.bitmap) {
+        std::swap(glows_[0], glows_[1]);
+        if (glows_[0].layer.bitmap != edit_->glow.bitmap) glows_[0] = {{edit_->glow.bitmap, 0, 0, 1.0F}, 0.0F};
+    }
     for (std::size_t i = 0; i < kItemCount; ++i) {
         const auto item = static_cast<Item>(i);
         items_[i].border.Set(edit_ && edit_->hover == item, edit_ && edit_->held == item);

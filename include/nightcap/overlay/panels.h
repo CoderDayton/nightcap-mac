@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -15,11 +16,11 @@
 
 namespace nightcap::overlay {
 
-enum class Button : std::uint8_t { kNone, kReset, kClose, kEye, kSize, kOpacity };
+enum class Button : std::uint8_t { kNone, kReset, kClose, kEye, kSize, kOpacity, kGrip };
+inline constexpr std::size_t kButtonCount = 7;
 
 struct ToolbarLook {
     float scale = 1.0F;
-    Button hot = Button::kNone;
     bool nothing_on = false;
     std::string key;  // the one that closes edit mode, named under the X
 };
@@ -29,13 +30,13 @@ struct Toolbar {
     std::shared_ptr<const graphics::OverlayBitmap> bitmap;
     Rect reset;
     Rect close;
+    Point cross;  // the middle of the X
 };
 
 struct CardLook {
     float scale = 1.0F;
     std::string name;
     Style style;
-    Button hot = Button::kNone;
     friend bool operator==(const CardLook&, const CardLook&) = default;
 };
 
@@ -44,6 +45,8 @@ struct Card {
     Rect eye;
     Rect size;
     Rect opacity;
+    Point size_knob;
+    Point opacity_knob;
     float track = 0.0F;
     float track_length = 0.0F;
 };
@@ -58,9 +61,13 @@ public:
 
     Toolbar PaintToolbar(const ToolbarLook& look);
     Card PaintCard(const CardLook& look);
-    std::shared_ptr<const graphics::OverlayBitmap> PaintGrip(float scale, bool hot);
+    std::shared_ptr<const graphics::OverlayBitmap> PaintGrip(float scale);
+    // Fades in over `button` while the pointer is on it, middle to middle.
+    std::shared_ptr<const graphics::OverlayBitmap> PaintGlow(Button button, float scale);
 
 private:
+    std::shared_ptr<const graphics::OverlayBitmap> PaintDot(float size, float scale);
+
     TextDrawer text_;
     std::uint64_t ids_ = 0;
 };

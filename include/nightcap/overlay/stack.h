@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -35,7 +36,9 @@ inline constexpr std::size_t kFirstGuideLayer = kFirstBorderLayer + kItemCount;
 inline constexpr std::size_t kGripLayer = kFirstGuideLayer + 2;
 inline constexpr std::size_t kCardLayer = kGripLayer + 1;
 inline constexpr std::size_t kToolbarLayer = kCardLayer + 1;
-static_assert(kToolbarLayer < graphics::kMaxOverlayLayers);
+inline constexpr std::size_t kFirstGlowLayer = kToolbarLayer + 1;
+inline constexpr std::size_t kGlowCount = 2;
+static_assert(kFirstGlowLayer + kGlowCount <= graphics::kMaxOverlayLayers);
 
 constexpr std::size_t LayerOf(Item item) { return kFirstItemLayer + static_cast<std::size_t>(item); }
 
@@ -46,6 +49,15 @@ struct ItemLayer {
     // The item's own shape, opaque. It fades in behind the item in edit mode, so nothing shows through.
     std::shared_ptr<const graphics::OverlayBitmap> solid = nullptr;
     std::string_view name = {};  // on its card; must outlive the stack
+};
+
+// What the pointer is on, drawn brighter over the panel or corner that holds it.
+struct Glow {
+    enum class On : std::uint8_t { kToolbar, kCard, kCorner };
+    std::shared_ptr<const graphics::OverlayBitmap> bitmap;
+    On on = On::kToolbar;
+    std::int32_t x = 0;
+    std::int32_t y = 0;
 };
 
 struct EditLook {
@@ -59,7 +71,13 @@ struct EditLook {
     std::optional<Rect> card_at;  // where it stays while a slider is dragged
     std::shared_ptr<const graphics::OverlayBitmap> grip;
     Corner corner = Corner::kTopLeft;
+    Glow glow;
 };
+
+// Edit mode's own controls also grow with the screen, from 1080 pixels high up.
+inline float PanelScale(float scale, std::uint32_t height) {
+    return std::max(scale, static_cast<float>(height) / 1080.0F);
+}
 
 // The one frame that every overlay draws into. It is the renderers' overlay source while anything is attached, so
 // with every overlay off a frame costs one atomic read.
@@ -125,6 +143,7 @@ public:
     std::uint32_t width() const { return static_cast<std::uint32_t>(view_.load(std::memory_order_relaxed) >> 32); }
     std::uint32_t height() const { return static_cast<std::uint32_t>(view_.load(std::memory_order_relaxed)); }
     float scale() const;
+    float panel_scale() const { return PanelScale(scale(), height()); }
 
 private:
     struct Shown {
@@ -183,6 +202,7 @@ private:
     Fading toolbar_;
     Fading card_;
     Fading grip_;
+    std::array<Fading, kGlowCount> glows_{};  // the current one, then the one it took over from
     std::chrono::steady_clock::time_point stepped_at_;
 
     std::map<std::uint64_t, std::function<void()>> attached_;

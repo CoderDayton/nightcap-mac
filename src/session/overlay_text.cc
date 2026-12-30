@@ -17,6 +17,10 @@ overlay::TextDrawer MakeTextDrawer(const std::filesystem::path& font_folder) {
     };
 }
 
-std::string KeyName(std::uint32_t scancode) { return SDL_GetScancodeName(static_cast<SDL_Scancode>(scancode)); }
+std::string KeyName(std::uint32_t scancode) {
+    if (scancode == SDL_SCANCODE_PAGEUP) return "Page Up";
+    if (scancode == SDL_SCANCODE_PAGEDOWN) return "Page Down";
+    return SDL_GetScancodeName(static_cast<SDL_Scancode>(scancode));
+}
 
 }

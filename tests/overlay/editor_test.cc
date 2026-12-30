@@ -222,9 +222,9 @@ TEST_F(EditorTest, TheBorderGrowsFromHoverToDragAndGoesWithThePointer) {
     EXPECT_TRUE(Settle([&] { return hovered() && border().opacity > 0.54F; }));
     EXPECT_LT(border().opacity, 0.56F);
     Mouse(Kind::kPress, 60, 550);
-    // Three pixels, and one for the soft edge.
-    EXPECT_TRUE(Settle([&] { return border().bitmap != nullptr && border().bitmap->width == 108; }));
-    EXPECT_TRUE(Settle([&] { return border().x == 20; }));
+    // Hovering rounds up to the same picture size, so only the full opacity tells them apart.
+    EXPECT_TRUE(Settle([&] { return hovered() && border().opacity == 1.0F; }));
+    EXPECT_EQ(border().x, 21);
     Mouse(Kind::kRelease, 60, 550);
     EXPECT_TRUE(Settle([&] { return hovered() && border().opacity < 0.56F; }));
     Point(300, 300);
@@ -287,6 +287,60 @@ TEST_F(EditorTest, TheCardStaysWhileThePointerCrossesToItAndGoesDuringADrag) {
     EXPECT_EQ(stack_->CardRect(), std::nullopt);
     Mouse(Kind::kRelease, 74, 550);
     EXPECT_NE(stack_->CardRect(), std::nullopt);
+}
+
+TEST_F(EditorTest, HighlightsFadeFromOneButtonToTheNext) {
+    const auto now = [&] { return Layer(kFirstGlowLayer + 1); };
+    const auto before = [&] { return Layer(kFirstGlowLayer); };
+    Open();
+    const float close = 1000 - 16 - 25, reset = close - 25 - 12 - 20, y = 16 + 25;
+    Point(reset, y);
+    EXPECT_EQ(now().bitmap, nullptr) << "starts from nothing";
+    EXPECT_TRUE(Settle([&] { return now().bitmap != nullptr && now().opacity == 1.0F; }));
+    const auto on_reset = now();
+    const Rect bar = *stack_->ToolbarRect();
+    EXPECT_EQ(on_reset.y, bar.y + 8) << "exactly over the button";
+    Point(close, y);
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    Frame();
+    EXPECT_EQ(before().bitmap, on_reset.bitmap);
+    EXPECT_EQ(before().x, on_reset.x);
+    EXPECT_NE(now().bitmap, on_reset.bitmap);
+    EXPECT_TRUE(Settle([&] { return now().opacity == 1.0F && before().bitmap == nullptr; }));
+    EXPECT_EQ(now().y, bar.y);
+    Point(300, 300);
+    EXPECT_TRUE(Settle([&] { return now().bitmap == nullptr; }));
+}
+
+TEST_F(EditorTest, TheHighlightFollowsTheKnobWhileItSlides) {
+    Open();
+    Point(74, 550);
+    const Rect card = *stack_->CardRect();
+    const float y = static_cast<float>(card.y) + 76, left = static_cast<float>(card.x) + 74;
+    Mouse(Kind::kPress, left + 52, y);
+    const auto glow = [&] { return Layer(kFirstGlowLayer + 1); };
+    EXPECT_TRUE(Settle([&] { return glow().opacity == 1.0F && glow().bitmap != nullptr; }));
+    const std::int32_t from = glow().x;
+    Mouse(Kind::kMove, left + 104, 20);
+    EXPECT_EQ(glow().x, from + 52);
+    EXPECT_EQ(glow().opacity, 1.0F);
+    Mouse(Kind::kRelease, left + 104, 20);
+    EXPECT_TRUE(Settle([&] { return glow().bitmap == nullptr; }));
+}
+
+TEST_F(EditorTest, TheControlsGrowWithTheScreen) {
+    const auto high = [&] { return stack_->ToolbarRect().value_or(Rect{}).height; };
+    Open();
+    EXPECT_EQ(high(), 77U);
+    stack_->NoteView(3440, 1440, 1.0F);
+    Point(500, 300);
+    EXPECT_EQ(high(), 103U);
+    stack_->NoteView(3440, 1440, 2.0F);
+    Point(500, 301);
+    EXPECT_EQ(high(), 154U) << "a larger display scale wins";
+    editor_.Close();
+    editor_.OnKey({.scancode = kF8, .pressed = true, .height = 1440});
+    EXPECT_EQ(high(), 103U) << "before the first frame";
 }
 
 TEST_F(EditorTest, TheCardOpensTowardsTheMiddleOfTheScreen) {
@@ -403,7 +457,7 @@ TEST_F(EditorTest, ResetPutsBackEverythingAndTheXCloses) {
     EXPECT_TRUE(stack_->moved(Item::kStats));
     const Rect bar = *stack_->ToolbarRect();
     EXPECT_EQ(bar.x + static_cast<int>(bar.width), 1000 - 16);
-    const float close = 1000 - 16 - 17, reset = close - 17 - 10 - 20, y = 16 + 17;
+    const float close = 1000 - 16 - 25, reset = close - 25 - 12 - 20, y = 16 + 25;
     Click(reset, y);
     ShowStats();
     EXPECT_EQ(Stats(), (Rect{24, 536, 100, 40}));

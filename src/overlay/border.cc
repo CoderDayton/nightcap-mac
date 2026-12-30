@@ -11,7 +11,7 @@
 namespace nightcap::overlay {
 namespace {
 
-constexpr float kThickness = 3.0F;
+constexpr float kThickness = 2.0F;
 constexpr float kSeconds = 0.18F;
 constexpr float kHoverThickness = 1.5F;
 constexpr float kHoverOpacity = 0.55F;

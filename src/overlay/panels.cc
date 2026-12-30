@@ -13,22 +13,24 @@ constexpr Color kInk{0xff, 0xff, 0xff, 1.0F};
 constexpr Color kSoftInk{0xff, 0xff, 0xff, 0.72F};
 constexpr Color kFaint{0xff, 0xff, 0xff, 0.2F};
 constexpr Color kButton{0x00, 0x00, 0x00, 0.94F};
-constexpr Color kButtonHot{0x38, 0x38, 0x3e, 1.0F};
+constexpr Color kButtonHot{0x24, 0x24, 0x28, 1.0F};
 constexpr Color kPanel{0x12, 0x12, 0x15, 0.96F};
 
 constexpr float kText = 13.0F;
 constexpr float kSmallText = 12.0F;
-constexpr float kKeyText = 10.5F;
+constexpr float kKeyText = 12.5F;
 
-constexpr float kRound = 34.0F;
-constexpr float kCross = 5.3F;
-constexpr float kCrossStroke = 2.0F;
+constexpr float kResetHeight = 34.0F;
+constexpr float kClose = 50.0F;
+constexpr float kCross = 9.0F;
+constexpr float kCrossStroke = 2.75F;
 constexpr float kButtonPadding = 14.0F;
-constexpr float kButtonGap = 10.0F;
+constexpr float kButtonGap = 12.0F;
 constexpr float kHintGap = 18.0F;
-constexpr float kKeyGap = 5.0F;
-constexpr float kKeyHeight = 17.0F;
-constexpr float kKeyPadding = 7.0F;
+constexpr float kHintLine = 19.0F;
+constexpr float kKeyGap = 6.0F;
+constexpr float kKeyHeight = 21.0F;
+constexpr float kKeyPadding = 9.0F;
 
 constexpr float kCardWidth = 236.0F;
 constexpr float kCardHeight = 98.0F;
@@ -43,6 +45,7 @@ constexpr float kTrackLength = 104.0F;
 constexpr float kTrackThickness = 4.0F;
 constexpr float kKnob = 6.0F;
 constexpr float kKnobHot = 7.5F;
+constexpr float kKnobHalo = 12.0F;
 constexpr float kEyeButton = 28.0F;
 
 constexpr float kGrip = 4.0F;
@@ -56,6 +59,12 @@ Rect Around(float left, float top, float width, float height) {
 
 std::uint32_t Whole(float pixels) { return static_cast<std::uint32_t>(std::max(1.0F, std::ceil(pixels))); }
 
+void Cross(Canvas& canvas, Point middle, float arm, float scale) {
+    const float stroke = kCrossStroke * scale;
+    canvas.Line({middle.x - arm, middle.y - arm}, {middle.x + arm, middle.y + arm}, stroke, kInk);
+    canvas.Line({middle.x - arm, middle.y + arm}, {middle.x + arm, middle.y - arm}, stroke, kInk);
+}
+
 std::string Percent(float value) { return std::to_string(std::lround(value * 100.0F)) + "%"; }
 
 }
@@ -67,42 +76,47 @@ float AlongSize(float size) { return (size - kSmallestSize) / (kLargestSize - kS
 Toolbar Panels::PaintToolbar(const ToolbarLook& look) {
     const float scale = look.scale, edge = std::max(1.0F, scale);
     const std::optional<TextMask> hint =
-        text_(look.nothing_on ? "No overlays are on. Turn them on in Settings."
-                              : "Drag to move, scroll to resize, hold Shift for a grid",
-              kText * scale);
+        text_(look.nothing_on ? "No overlays are on" : "Drag to move, scroll to resize", kText * scale);
+    const std::optional<TextMask> more =
+        text_(look.nothing_on ? "Turn them on in Settings" : "Hold Shift for a grid", kText * scale);
     const std::optional<TextMask> reset = text_("Reset", kText * scale), key = text_(look.key, kKeyText * scale);
-    if (!hint || !reset || !key) return {};
+    if (!hint || !more || !reset || !key) return {};
 
-    const float round = std::round(kRound * scale), key_high = std::round(kKeyHeight * scale);
+    const float round = std::round(kClose * scale), key_high = std::round(kKeyHeight * scale);
     const float key_wide =
         look.key.empty() ? 0.0F : std::max(key_high, static_cast<float>(key->width) + 2.0F * kKeyPadding * scale);
     const float reset_wide =
         look.nothing_on ? 0.0F : std::round(static_cast<float>(reset->width) + 2.0F * kButtonPadding * scale);
-    const float reset_left = static_cast<float>(hint->width) + std::round(kHintGap * scale);
-    const float column = reset_left + (look.nothing_on ? 0.0F : reset_wide + std::round(kButtonGap * scale));
-    const float column_wide = std::ceil(std::max(round, key_wide)), middle = column + column_wide / 2.0F;
+    const float reset_high = std::round(kResetHeight * scale), reset_top = std::round((round - reset_high) / 2.0F);
+    const float hint_wide = static_cast<float>(std::max(hint->width, more->width));
+    const float reset_left = hint_wide + std::round(kHintGap * scale);
+    const float cross_left = reset_left + (look.nothing_on ? 0.0F : reset_wide + std::round(kButtonGap * scale));
+    // The key's name may be wider than the X, and then reaches in under Reset.
+    const float middle = cross_left + round / 2.0F, column_wide = std::ceil(std::max(round, key_wide));
+    const float column = middle - column_wide / 2.0F;
     const float high = round + (look.key.empty() ? 0.0F : std::round(kKeyGap * scale) + key_high);
     Canvas canvas(Whole(column + column_wide), Whole(high));
 
-    const auto pill = [&](Point from, Point to, bool hot) {
+    const auto pill = [&](Point from, Point to) {
         const float radius = (to.y - from.y) / 2.0F;
-        canvas.Round(from, to, radius, hot ? kButtonHot : kButton);
+        canvas.Round(from, to, radius, kButton);
         canvas.Outline(from, to, radius, edge, kFaint);
     };
-    canvas.Text(*hint, 0.0F, round / 2.0F, kSoftInk);
+    const float line = kHintLine * scale / 2.0F;
+    canvas.Text(*hint, hint_wide - static_cast<float>(hint->width), round / 2.0F - line, kSoftInk);
+    canvas.Text(*more, hint_wide - static_cast<float>(more->width), round / 2.0F + line, kSoftInk);
 
     Toolbar bar;
     if (!look.nothing_on) {
-        pill({reset_left, 0.0F}, {reset_left + reset_wide, round}, look.hot == Button::kReset);
+        pill({reset_left, reset_top}, {reset_left + reset_wide, reset_top + reset_high});
         canvas.Text(*reset, reset_left + kButtonPadding * scale, round / 2.0F, kInk);
-        bar.reset = Around(reset_left, 0.0F, reset_wide, round);
+        bar.reset = Around(reset_left, reset_top, reset_wide, reset_high);
     }
-    pill({middle - round / 2.0F, 0.0F}, {middle + round / 2.0F, round}, look.hot == Button::kClose);
-    const float arm = kCross * scale, center = round / 2.0F;
-    canvas.Line({middle - arm, center - arm}, {middle + arm, center + arm}, kCrossStroke * scale, kInk);
-    canvas.Line({middle - arm, center + arm}, {middle + arm, center - arm}, kCrossStroke * scale, kInk);
+    pill({middle - round / 2.0F, 0.0F}, {middle + round / 2.0F, round});
+    bar.cross = {middle, round / 2.0F};
+    Cross(canvas, bar.cross, kCross * scale, scale);
     if (!look.key.empty()) {
-        pill({middle - key_wide / 2.0F, high - key_high}, {middle + key_wide / 2.0F, high}, false);
+        pill({middle - key_wide / 2.0F, high - key_high}, {middle + key_wide / 2.0F, high});
         canvas.Text(*key, middle - static_cast<float>(key->width) / 2.0F, high - key_high / 2.0F, kInk);
     }
     bar.close = Around(column, 0.0F, column_wide, high);
@@ -131,17 +145,13 @@ Card Panels::PaintCard(const CardLook& look) {
     const float eye_wide = kEyeButton * scale, eye_middle = kTitleMiddle * scale;
     const Point eye{right - eye_wide / 2.0F + 4.0F * scale, eye_middle};
     card.eye = Around(eye.x - eye_wide / 2.0F, eye_middle - eye_wide / 2.0F, eye_wide, eye_wide);
-    if (look.hot == Button::kEye) {
-        const float half = eye_wide / 2.0F - 2.0F * scale;
-        canvas.Round({eye.x - half, eye.y - half}, {eye.x + half, eye.y + half}, 6.0F * scale, kFaint);
-    }
     canvas.Eye(eye, 7.5F * scale, 4.8F * scale, 1.5F * scale, look.style.hidden ? kSoftInk : kInk);
     if (look.style.hidden) {
         const float reach = 6.0F * scale;
         canvas.Line({eye.x - reach, eye.y + reach}, {eye.x + reach, eye.y - reach}, 1.75F * scale, kInk);
     }
 
-    const auto slider = [&](const TextMask& label, const TextMask& now, float at, float along, bool hot) {
+    const auto slider = [&](const TextMask& label, const TextMask& now, float at, float along, Point& handle) {
         const float middle = at * scale, half = kTrackThickness * scale / 2.0F;
         const float knob = card.track + card.track_length * std::clamp(along, 0.0F, 1.0F);
         canvas.Text(label, left, middle, kSoftInk);
@@ -149,19 +159,59 @@ Card Panels::PaintCard(const CardLook& look) {
         canvas.Round({card.track, middle - half}, {card.track + card.track_length, middle + half}, half, kFaint);
         canvas.Round({card.track, middle - half}, {std::max(knob, card.track + 2.0F * half), middle + half}, half,
                      kSoftInk);
-        canvas.Disc({knob, middle}, (hot ? kKnobHot : kKnob) * scale, kInk);
+        handle = {knob, middle};
+        canvas.Disc(handle, kKnob * scale, kInk);
         const float beyond = kKnobHot * scale;
         return Around(card.track - beyond, middle - kRowHeight * scale / 2.0F, card.track_length + 2.0F * beyond,
                       kRowHeight * scale);
     };
-    card.size = slider(*size, *size_now, kSizeMiddle, AlongSize(look.style.size), look.hot == Button::kSize);
-    card.opacity = slider(*opacity, *opacity_now, kOpacityMiddle, look.style.opacity, look.hot == Button::kOpacity);
+    card.size = slider(*size, *size_now, kSizeMiddle, AlongSize(look.style.size), card.size_knob);
+    card.opacity = slider(*opacity, *opacity_now, kOpacityMiddle, look.style.opacity, card.opacity_knob);
     card.bitmap = canvas.Take(++ids_);
     return card;
 }
 
-std::shared_ptr<const graphics::OverlayBitmap> Panels::PaintGrip(float scale, bool hot) {
-    const float radius = (hot ? kGripHot : kGrip) * scale, rim = std::max(1.0F, 1.5F * scale);
+std::shared_ptr<const graphics::OverlayBitmap> Panels::PaintGrip(float scale) { return PaintDot(kGrip, scale); }
+
+std::shared_ptr<const graphics::OverlayBitmap> Panels::PaintGlow(Button button, float scale) {
+    const float edge = std::max(1.0F, scale);
+    if (button == Button::kGrip) return PaintDot(kGripHot, scale);
+    if (button == Button::kReset) {
+        const std::optional<TextMask> reset = text_("Reset", kText * scale);
+        if (!reset) return nullptr;
+        const Point size{
+            std::round(static_cast<float>(reset->width) + 2.0F * kButtonPadding * scale),
+            std::round(kResetHeight * scale)};
+        Canvas canvas(Whole(size.x), Whole(size.y));
+        canvas.Round({0.0F, 0.0F}, size, size.y / 2.0F, kButtonHot);
+        canvas.Outline({0.0F, 0.0F}, size, size.y / 2.0F, edge, kFaint);
+        canvas.Text(*reset, kButtonPadding * scale, size.y / 2.0F, kInk);
+        return canvas.Take(++ids_);
+    }
+    if (button == Button::kClose) {
+        const float wide = std::round(kClose * scale), half = wide / 2.0F;
+        Canvas canvas(Whole(wide), Whole(wide));
+        canvas.Round({0.0F, 0.0F}, {wide, wide}, half, kButtonHot);
+        canvas.Outline({0.0F, 0.0F}, {wide, wide}, half, edge, kFaint);
+        Cross(canvas, {half, half}, kCross * scale, scale);
+        return canvas.Take(++ids_);
+    }
+    if (button == Button::kEye) {
+        const float wide = std::round((kEyeButton - 4.0F) * scale);
+        Canvas canvas(Whole(wide), Whole(wide));
+        canvas.Round({0.0F, 0.0F}, {wide, wide}, 6.0F * scale, kFaint);
+        return canvas.Take(++ids_);
+    }
+    const std::uint32_t whole = 2 * Whole(kKnobHalo * scale);
+    const Point center{static_cast<float>(whole) / 2.0F, static_cast<float>(whole) / 2.0F};
+    Canvas canvas(whole, whole);
+    canvas.Disc(center, kKnobHalo * scale, kFaint);
+    canvas.Disc(center, kKnobHot * scale, kInk);
+    return canvas.Take(++ids_);
+}
+
+std::shared_ptr<const graphics::OverlayBitmap> Panels::PaintDot(float size, float scale) {
+    const float radius = size * scale, rim = std::max(1.0F, 1.5F * scale);
     const std::uint32_t whole = 2 * Whole(radius + rim);
     const Point center{static_cast<float>(whole) / 2.0F, static_cast<float>(whole) / 2.0F};
     Canvas canvas(whole, whole);

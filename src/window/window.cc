@@ -452,6 +452,8 @@ bool EditorTakes(Host& host, const SDL_Event& event, GameMouse* mouse) {
     bool taken = was_open;
     if (event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP) {
         if (event.key.scancode == SDL_SCANCODE_F11 || (host.pointer_lent && !was_open)) return false;
+        int width = 0, height = 0;
+        SDL_GetWindowSizeInPixels(host.game_window, &width, &height);
         taken = editor->OnKey(
             {.scancode = static_cast<std::uint32_t>(event.key.scancode),
              .pressed = event.key.down,
@@ -459,7 +461,8 @@ bool EditorTakes(Host& host, const SDL_Event& event, GameMouse* mouse) {
              .modified = (event.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) != 0,
              .typing = ImeIsLive(host),
              .shift = (event.key.mod & SDL_KMOD_SHIFT) != 0,
-             .scale = SDL_GetWindowDisplayScale(host.game_window)});
+             .scale = SDL_GetWindowDisplayScale(host.game_window),
+             .height = static_cast<std::uint32_t>(std::max(height, 0))});
     } else if (was_open && !text) {
         taken = EditorTakesPointer(host, *editor, event);
     }
