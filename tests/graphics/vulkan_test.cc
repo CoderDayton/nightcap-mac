@@ -662,7 +662,9 @@ public:
             1.0F};
         frame->layers[1] = {green_, 4, 4, 0.5F};
         frame->layers[2] = {green_, 4, 40, 1.0F, 60, 20};
-        frame->count = 3;
+        frame->layers[3] = {halves_, 100, 100, 1.0F, 40, 8};
+        frame->layers[3].pieces = pieces_;
+        frame->count = 4;
         frame_ = std::move(frame);
     }
     std::shared_ptr<const OverlayFrame> Frame() const override { return frame_; }
@@ -670,6 +672,15 @@ public:
 private:
     std::shared_ptr<const OverlayBitmap> red_ = Square(1, 255, 0);
     std::shared_ptr<const OverlayBitmap> green_ = Square(2, 0, 255);
+    std::shared_ptr<const OverlayBitmap> halves_ = [] {
+        auto bitmap = std::make_shared<OverlayBitmap>(*Square(3, 255, 0));
+        for (std::size_t i = 0; i < bitmap->rgba.size(); i += 4) {
+            if (i / 4 % 8 >= 4) bitmap->rgba[i + 1] = 255;
+        }
+        return bitmap;
+    }();
+    OverlayPieces pieces_ =
+        std::make_shared<const std::vector<OverlayPiece>>(std::vector<OverlayPiece>{{4, 0, 4, 8, 20, 0, 1.0F}});
     std::shared_ptr<const OverlayFrame> frame_;
 };
 
@@ -709,6 +720,10 @@ TEST_F(VulkanWindowTest, CompositorDrawsTheOverlayOverTheFrame) {
         EXPECT_EQ(faded[2], 0);
         const auto stretched = renderer.ReadAfter(image, image.rendered, 60, 58);
         EXPECT_EQ(stretched, (std::array<std::uint8_t, 4>{0, 255, 0, 255}));
+        const auto piece = renderer.ReadAfter(image, image.rendered, 121, 102);
+        EXPECT_EQ(piece, (std::array<std::uint8_t, 4>{0, 255, 255, 255}));
+        const auto beside = renderer.ReadAfter(image, image.rendered, 101, 102);
+        EXPECT_EQ(beside, (std::array<std::uint8_t, 4>{255, 0, 0, 255}));
         const auto outside = renderer.ReadAfter(image, image.rendered, 20, 20);
         EXPECT_EQ(outside, (std::array<std::uint8_t, 4>{255, 0, 0, 255}));
         ASSERT_TRUE(chain.Present(image));

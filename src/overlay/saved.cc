@@ -16,7 +16,7 @@ namespace {
 
 using json = nlohmann::json;
 
-constexpr std::array<std::string_view, kItemCount> kItemNames = {"location", "stats"};
+constexpr std::array<std::string_view, kItemCount> kItemNames = {"location", "stats", "keys"};
 constexpr std::array<std::string_view, 3> kEdgeNames = {"near", "middle", "far"};
 constexpr float kFarthest = 20'000.0F;
 constexpr std::size_t kLargestFile = 64 * 1024;

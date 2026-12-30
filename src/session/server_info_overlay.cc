@@ -363,6 +363,7 @@ void ServerInfoOverlay::State::Apply(const config::OverlaySettings& next, bool l
     options.stack->SetBase(overlay::Item::kStats, OverlayPositionName(next.position));
     if (next.location && !before.location) options.stack->Unhide(overlay::Item::kLocation);
     if ((next.fps && !before.fps) || (next.ping && !before.ping)) options.stack->Unhide(overlay::Item::kStats);
+    if (next.keys && !before.keys) options.stack->Unhide(overlay::Item::kKeys);
     if (options.on_settings) options.on_settings(next);
     if (next.location && geo == nullptr && options.fetch) {
         auto made = std::make_unique<GeoLookup>(options.fetch, options.geo_cache_file,

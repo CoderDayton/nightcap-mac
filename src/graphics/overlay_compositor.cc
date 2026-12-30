@@ -510,15 +510,18 @@ Result<VkSemaphore> OverlayCompositor::Record(const VulkanSwapchain::Frame& fram
     vkCmdSetViewport(commands, 0, 1, &viewport);
     for (const Visible& layer : std::span(visible).first(shown)) {
         const OverlayLayer& placed = overlay.layers[layer.index];
-        const VkRect2D scissor{{layer.clip.left, layer.clip.top}, {layer.clip.width, layer.clip.height}};
-        vkCmdSetScissor(commands, 0, 1, &scissor);
         vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, 1,
                                 &slot->textures[layer.index].set, 0, nullptr);
-        const LayerPush push{
-            placed.x, placed.y, static_cast<std::int32_t>(placed.bitmap->width) - 1,
-            static_cast<std::int32_t>(placed.bitmap->height) - 1, std::clamp(placed.opacity, 0.0F, 1.0F)};
-        vkCmdPushConstants(commands, layout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof push, &push);
-        vkCmdDraw(commands, 3, 1, 0, 0);
+        for (std::size_t i = 0; i < DrawCount(placed); ++i) {
+            const std::optional<LayerDraw> draw = DrawAt(placed, layer.clip, i);
+            if (!draw) continue;
+            const VkRect2D scissor{{draw->clip.left, draw->clip.top}, {draw->clip.width, draw->clip.height}};
+            vkCmdSetScissor(commands, 0, 1, &scissor);
+            const LayerPush push{
+                draw->origin_x, draw->origin_y, draw->last_x, draw->last_y, std::clamp(draw->opacity, 0.0F, 1.0F)};
+            vkCmdPushConstants(commands, layout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof push, &push);
+            vkCmdDraw(commands, 3, 1, 0, 0);
+        }
     }
     vkCmdEndRendering(commands);
     ImageBarrier(commands, frame.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,

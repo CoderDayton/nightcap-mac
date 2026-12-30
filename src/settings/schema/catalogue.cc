@@ -76,6 +76,9 @@ constexpr Choice kEditKeys[] = {{"off", "Off"},   {"f1", "F1"},   {"f2", "F2"}, 
                                 {"f4", "F4"},     {"f5", "F5"},   {"f6", "F6"},           {"f7", "F7"},
                                 {"f8", "F8"},     {"f10", "F10"}, {"pause", "Pause"},     {"insert", "Insert"},
                                 {"home", "Home"}, {"end", "End"}, {"page_up", "Page Up"}, {"page_down", "Page Down"}};
+constexpr Choice kKeysStyles[] = {{"keycaps", "Keycaps"}, {"outline", "Outline"}, {"pill", "Pill"}};
+constexpr Choice kKeysPresets[] = {{"movement", "Movement"}, {"action", "Action"}, {"full", "Full"}};
+constexpr Choice kKeysMice[] = {{"off", "Off"}, {"clicks", "Clicks"}, {"movement", "Clicks and movement"}};
 constexpr Choice kGameMode[] = {{"auto", "Automatic"}, {"off", "Off"}};
 constexpr Choice kEncodeThread[] = {{"auto", "Automatic"}, {"on", "On"}, {"off", "Off"}};
 constexpr Choice kRenderers[] = {{"auto", "Automatic"}, {"metal", "Metal (Vulkan)"}, {"opengl", "OpenGL"}};
@@ -108,6 +111,7 @@ constexpr std::string_view kLoginClears[] = {"network.proxy_username", "network.
 constexpr Check kPresentModeAuto[] = {{"graphics.present_mode", Test::kEqual, ""}};
 constexpr Check kNoVrrLimit[] = {{"graphics.frame_rate_limit", Test::kNotEqual, "vrr"}};
 constexpr Check kNeedsLocation[] = {{"overlay.location", Test::kOn, {}}};
+constexpr Check kNeedsKeys[] = {{"overlay.keys", Test::kOn, {}}};
 constexpr Check kNeedsAStat[] = {{"overlay.fps", Test::kOn, {}}, {"overlay.ping", Test::kOn, {}}};
 constexpr Check kFixedProxyEditable[] = {
     {"network.proxy", Test::kSet, {}}, {"network.use_system_proxy", Test::kOff, {}}};
@@ -318,6 +322,30 @@ std::vector<Setting> Rows() {
          .label = "Edit key",
          .help = "Press it in game to drag the overlays around. They stay where you put them.",
          .choices = kEditKeys},
+        {.key = "overlay.keys",
+         .control = Control::kToggle,
+         .label = "Show keys and mouse",
+         .help = "Nothing lights up while you type in the chat."},
+        {.key = "overlay.keys_style",
+         .control = Control::kChoice,
+         .label = "Style",
+         .choices = kKeysStyles,
+         .active_when_any = kNeedsKeys,
+         .inactive_reason = "Needs keys and mouse shown"},
+        {.key = "overlay.keys_preset",
+         .control = Control::kChoice,
+         .label = "Keys",
+         .help = "Movement is WASD and Space. Action adds Q, E, Shift and Ctrl. Full adds 1 to 4, Tab, R and F.",
+         .choices = kKeysPresets,
+         .active_when_any = kNeedsKeys,
+         .inactive_reason = "Needs keys and mouse shown"},
+        {.key = "overlay.keys_mouse",
+         .control = Control::kChoice,
+         .label = "Mouse",
+         .help = "Movement is a dot that goes the way you move the mouse.",
+         .choices = kKeysMice,
+         .active_when_any = kNeedsKeys,
+         .inactive_reason = "Needs keys and mouse shown"},
         Number("window.width", "Width", "Starting width, in desktop units."),
         Number("window.height", "Height", "Starting height, in desktop units."),
         Text("window.title", "Title"),

@@ -22,6 +22,8 @@ constexpr float kCardGap = 10.0F;
 constexpr float kCardMargin = 8.0F;
 constexpr float kFadeSeconds = 0.2F;
 constexpr float kCardSeconds = 0.12F;
+// What the first frame after a rest counts as, so a mouse that starts moving shows in it.
+constexpr auto kFirstStep = std::chrono::milliseconds(8);
 
 bool SameLayer(const graphics::OverlayLayer& a, const graphics::OverlayLayer& b) {
     return a.bitmap == b.bitmap && a.x == b.x && a.y == b.y && a.opacity == b.opacity;
@@ -42,6 +44,11 @@ graphics::OverlayLayer Filled(const Rect& at, std::uint8_t shade, float opacity)
     layer.width = at.width;
     layer.height = at.height;
     return layer;
+}
+
+Size SizeOf(const graphics::OverlayLayer& layer) {
+    return {
+        layer.width != 0 ? layer.width : layer.bitmap->width, layer.height != 0 ? layer.height : layer.bitmap->height};
 }
 
 std::int32_t Pixels(float points, float scale) {
@@ -101,6 +108,11 @@ void Stack::Tell() const {
     for (const auto& [id, changed] : attached_) changed();
 }
 
+void Stack::Nudge() const {
+    const std::lock_guard guard(lock_);
+    Tell();
+}
+
 void Stack::Show(std::span<const ItemLayer> layers) {
     const std::lock_guard guard(lock_);
     bool changed = false;
@@ -108,9 +120,23 @@ void Stack::Show(std::span<const ItemLayer> layers) {
         Shown& item = items_[static_cast<std::size_t>(next.item)];
         item.radius = next.radius;
         if (!next.name.empty()) item.name = next.name;
-        if (SameLayer(item.layer, next.layer) && item.solid == next.solid) continue;
+        if (SameLayer(item.layer, next.layer) && item.solid == next.solid && item.live == next.live) continue;
+        const Size before = item.layer.bitmap != nullptr ? SizeOf(item.layer) : Size{};
         item.layer = next.layer;
         item.solid = next.solid;
+        item.live = next.live;
+        if (item.live != nullptr) {
+            item.live->Step(0.0F, item.layer.pieces);
+            Stir();
+        }
+        const auto index = static_cast<std::size_t>(next.item);
+        if (held_[index] && held_[index]->settled && item.layer.bitmap != nullptr) {
+            // Only a new size changes the height; longer text just makes it wider.
+            if (SizeOf(item.layer).height != before.height) {
+                Rest(index);
+                unwritten_ = true;
+            }
+        }
         changed = true;
     }
     if (changed) Rebuild();
@@ -118,7 +144,7 @@ void Stack::Show(std::span<const ItemLayer> layers) {
 
 Rect Stack::Placed(std::size_t item) const {
     const graphics::OverlayLayer& layer = items_[item].layer;
-    const Size size{layer.bitmap->width, layer.bitmap->height};
+    const Size size = SizeOf(layer);
     const std::optional<Spot>& spot = saved_.spots[item];
     if (!spot || width() == 0 || height() == 0) return {layer.x, layer.y, size.width, size.height};
     return PlaceAt(*spot, size, {width(), height()}, scale());
@@ -217,6 +243,7 @@ void Stack::Animate() {
         moving |= item.border.Step(seconds);
         moving |= Toward(item.solidity, solid ? 1.0F : 0.0F, step);
         moving |= Toward(item.presence, !gone ? 1.0F : edits ? kGhost : 0.0F, step);
+        if (item.live != nullptr) moving |= item.live->Step(seconds, item.layer.pieces);
     }
     if (open_ == 0.0F && !edits) {
         toolbar_ = card_ = grip_ = {};
@@ -328,6 +355,8 @@ void Stack::SetStyle(Item item, const Style& style) {
     const Style next = Stepped(style);
     if (have == next) return;
     have = next;
+    std::optional<Held>& held = held_[static_cast<std::size_t>(item)];
+    if (held && held->settled) held.reset();
     StartAnimating();
     NoteSaved();
     Rebuild();
@@ -349,6 +378,7 @@ void Stack::SetBase(Item item, const std::string& base) {
     std::optional<Spot>& spot = saved_.spots[index];
     if (!spot || spot->base == base) return;
     spot.reset();
+    held_[index].reset();
     NoteSaved();
     Rebuild();
     Write();
@@ -358,6 +388,7 @@ void Stack::Move(Item item, const Rect& to) {
     const std::lock_guard guard(lock_);
     if (width() == 0 || height() == 0) return;
     const auto index = static_cast<std::size_t>(item);
+    held_[index].reset();
     Spot spot = SpotOf(to, {width(), height()}, scale());
     spot.base = bases_[index];
     if (saved_.spots[index] == spot) return;
@@ -372,14 +403,39 @@ void Stack::Hold(Item item, Corner corner) {
     if (width() == 0 || height() == 0 || items_[index].layer.bitmap == nullptr) return;
     Spot spot = SpotHolding(Placed(index), corner, {width(), height()}, scale());
     spot.base = bases_[index];
+    held_[index] = Held{spot};
     saved_.spots[index] = std::move(spot);
     NoteSaved();
     Rebuild();
 }
 
+void Stack::Settle(Item item) {
+    const std::lock_guard guard(lock_);
+    const auto index = static_cast<std::size_t>(item);
+    if (!held_[index]) return;
+    if (items_[index].layer.bitmap == nullptr || width() == 0 || height() == 0) {
+        held_[index].reset();
+        return;
+    }
+    held_[index]->settled = true;
+    Rest(index);
+    NoteSaved();
+    Rebuild();
+}
+
+// Where the held corner puts it, told from the closest edges again.
+void Stack::Rest(std::size_t item) {
+    const Size view{width(), height()};
+    const Spot& held = held_[item]->spot;
+    Spot spot = SpotOf(PlaceAt(held, SizeOf(items_[item].layer), view, scale()), view, scale());
+    spot.base = held.base;
+    saved_.spots[item] = std::move(spot);
+}
+
 void Stack::Reset() {
     const std::lock_guard guard(lock_);
     saved_ = {};
+    held_ = {};
     StartAnimating();
     NoteSaved();
     Rebuild();
@@ -398,12 +454,30 @@ void Stack::FinishSaving() {
 }
 
 void Stack::Write() {
+    unwritten_ = false;
     if (file_.empty()) return;
-    // One write at a time, so the newest is the one left on disk.
-    if (saving_.valid()) saving_.wait();
-    saving_ = std::async(std::launch::async, [file = file_, saved = saved_] {
-        if (const Result<void> written = Save(file, saved); !written) {
-            std::fprintf(stderr, "  [overlay] places not saved: %s\n", written.error().message.c_str());
+    // One write at a time, so the newest is the one left on disk. One still running takes this up itself: waiting for
+    // it here would hold up the frame.
+    {
+        const std::lock_guard guard(writer_->lock);
+        writer_->next = saved_;
+        if (std::exchange(writer_->busy, true)) return;
+    }
+    saving_ = std::async(std::launch::async, [file = file_, writer = writer_] {
+        for (;;) {
+            Saved saved;
+            {
+                const std::lock_guard guard(writer->lock);
+                if (!writer->next) {
+                    writer->busy = false;
+                    return;
+                }
+                saved = std::move(*writer->next);
+                writer->next.reset();
+            }
+            if (const Result<void> written = Save(file, saved); !written) {
+                std::fprintf(stderr, "  [overlay] places not saved: %s\n", written.error().message.c_str());
+            }
         }
     });
 }
@@ -421,6 +495,10 @@ void Stack::Edit(std::optional<EditLook> look) {
         const auto item = static_cast<Item>(i);
         items_[i].border.Set(edit_ && edit_->hover == item, edit_ && edit_->held == item);
     }
+    if (!edit_) {
+        held_ = {};
+        if (unwritten_) Write();
+    }
     StartAnimating();
     Rebuild();
     if (toggled) Tell();
@@ -433,9 +511,17 @@ void Stack::NoteView(std::uint32_t pixel_width, std::uint32_t pixel_height, floa
     const bool resized = view_.exchange(packed, std::memory_order_relaxed) != packed;
     const bool rescaled = scale_.exchange(scale_bits, std::memory_order_relaxed) != scale_bits;
     const bool animating = animating_.load(std::memory_order_relaxed);
-    if (!resized && !rescaled && !animating) return;
+    const bool stirred =
+        stirred_.load(std::memory_order_relaxed) && stirred_.exchange(false, std::memory_order_acquire);
+    if (!resized && !rescaled && !animating && !stirred) return;
     const std::lock_guard guard(lock_);
-    if (animating) Animate();
+    if (stirred && !animating) stepped_at_ = std::chrono::steady_clock::now() - kFirstStep;
+    if (animating || stirred) Animate();
+    if (resized || rescaled) {
+        for (std::optional<Held>& held : held_) {
+            if (held && held->settled) held.reset();
+        }
+    }
     Rebuild();
     if (resized || rescaled) Tell();
 }

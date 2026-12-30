@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "nightcap/overlay/editor.h"
+#include "nightcap/overlay/input/feed.h"
 #include "window/state_store.h"
 
 namespace nightcap::window {
@@ -625,6 +626,37 @@ TEST_F(WindowHostTest, TheOverlayEditorKeepsInputFromTheGame) {
     key(SDL_SCANCODE_W, true);
     EXPECT_EQ(reached_the_game(), 1);
     overlay::SetEditor(nullptr);
+}
+
+// A page's password field starts no text input, so nothing else tells its keys from the game's.
+TEST_F(WindowHostTest, KeysTypedInAPageOverTheGameAreNotShown) {
+    ASSERT_TRUE(host::Start(640, 480, "Roblox"));
+    const std::uint32_t game = host::OpenWindow(Plain(640, 480));
+    ASSERT_NE(game, 0U);
+    const auto feed = std::make_shared<overlay::Feed>([] {}, [] {});
+    feed->Watch(true, true);
+    overlay::SetFeed(feed);
+    const auto press = [&](SDL_Scancode code) {
+        SDL_Event event{};
+        event.type = SDL_EVENT_KEY_DOWN;
+        event.key.windowID = game;
+        event.key.scancode = code;
+        event.key.down = true;
+        SDL_PushEvent(&event);
+        Pump();
+    };
+
+    press(SDL_SCANCODE_W);
+    EXPECT_NE(feed->Take().held, 0U);
+    host::LendPointer(true);
+    EXPECT_EQ(feed->Take().held, 0U) << "what was held is let go";
+    press(SDL_SCANCODE_A);
+    const overlay::Feed::Taken taken = feed->Take();
+    EXPECT_EQ(taken.held | taken.tapped, 0U);
+    host::LendPointer(false);
+    press(SDL_SCANCODE_D);
+    EXPECT_NE(feed->Take().held, 0U);
+    overlay::SetFeed(nullptr);
 }
 
 TEST_F(WindowHostTest, WakeEndsAWaitEarlyAndReachesNoObserver) {

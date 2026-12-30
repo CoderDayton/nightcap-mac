@@ -39,7 +39,8 @@ const char* OverlayPositionName(config::OverlayPosition position) {
 bool SameOverlay(const config::OverlaySettings& a, const config::OverlaySettings& b) {
     return a.location == b.location && a.location_flag == b.location_flag && a.location_offset == b.location_offset &&
            a.fps == b.fps && a.ping == b.ping && a.position == b.position &&
-           a.update_interval_ms == b.update_interval_ms && a.edit_key == b.edit_key;
+           a.update_interval_ms == b.update_interval_ms && a.edit_key == b.edit_key && a.keys == b.keys &&
+           a.keys_style == b.keys_style && a.keys_preset == b.keys_preset && a.keys_mouse == b.keys_mouse;
 }
 
 bool AnyOverlay(const config::OverlaySettings& settings) { return settings.location || settings.fps || settings.ping; }
@@ -96,6 +97,10 @@ std::optional<config::OverlaySettings> OverlayConfigReloader::Reload(const confi
     if (read->position != seen_.position) next.position = read->position;
     if (read->update_interval_ms != seen_.update_interval_ms) next.update_interval_ms = read->update_interval_ms;
     if (read->edit_key != seen_.edit_key) next.edit_key = read->edit_key;
+    if (read->keys != seen_.keys) next.keys = read->keys;
+    if (read->keys_style != seen_.keys_style) next.keys_style = read->keys_style;
+    if (read->keys_preset != seen_.keys_preset) next.keys_preset = read->keys_preset;
+    if (read->keys_mouse != seen_.keys_mouse) next.keys_mouse = read->keys_mouse;
     seen_ = *read;
     if (SameOverlay(next, current)) return std::nullopt;
     return next;

@@ -447,6 +447,34 @@ TEST_F(EditorTest, PullingACornerKeepsTheOneAcrossFromIt) {
     EXPECT_EQ(Stats(), (Rect{before.x, before.y, 200, 80}));
 }
 
+TEST_F(EditorTest, TheCornerAcrossStaysWhenTheItemIsRedrawnAfterTheRelease) {
+    Open();
+    stack_->Move(Item::kStats, {100, 100, 100, 40});
+    Point(106, 106);
+    Mouse(Kind::kPress, 106, 106);
+    Mouse(Kind::kMove, 200 - 141, 140 - 51);
+    Mouse(Kind::kRelease, 200 - 141, 140 - 51);
+    EXPECT_FLOAT_EQ(StatsStyle().size, 1.5F);
+    ShowStats();
+    EXPECT_EQ(Stats(), (Rect{50, 80, 150, 60}));
+    editor_.Close();
+    stack_->FinishSaving();
+    const std::optional<Spot> saved = Load(file_)->spots[static_cast<std::size_t>(Item::kStats)];
+    ASSERT_TRUE(saved);
+    EXPECT_EQ(PlaceAt(*saved, {150, 60}, {1000, 600}, 1.0F), (Rect{50, 80, 150, 60}));
+}
+
+TEST_F(EditorTest, SavesCloseTogetherLeaveTheNewestOnDisk) {
+    Style style;
+    for (int i = 0; i < 20; ++i) {
+        style.size = 1.0F + 0.05F * static_cast<float>(i);
+        stack_->SetStyle(Item::kStats, style);
+        stack_->SaveChanges();
+    }
+    stack_->FinishSaving();
+    EXPECT_EQ(Load(file_)->styles[static_cast<std::size_t>(Item::kStats)], StatsStyle());
+}
+
 TEST_F(EditorTest, ResetPutsBackEverythingAndTheXCloses) {
     Open();
     Scroll(74, 550, 4.0F);

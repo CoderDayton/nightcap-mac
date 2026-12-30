@@ -387,9 +387,7 @@ void Editor::SlideTo(Pixel at) {
 
 void Editor::Finish() {
     if (!Busy()) return;
-    if (resize_) {
-        if (const std::optional<Rect> at = stack_->Where(resize_->item)) stack_->Move(resize_->item, *at);
-    }
+    if (resize_) stack_->Settle(resize_->item);
     drag_.reset();
     resize_.reset();
     slide_.reset();

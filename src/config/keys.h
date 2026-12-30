@@ -74,6 +74,12 @@ inline constexpr Named<int> kOverlayEditKeys[] = {{0, "off"},   {58, "f1"},     
                                                   {61, "f4"},   {62, "f5"},      {63, "f6"},    {64, "f7"},
                                                   {65, "f8"},   {67, "f10"},     {72, "pause"}, {73, "insert"},
                                                   {74, "home"}, {75, "page_up"}, {77, "end"},   {78, "page_down"}};
+inline constexpr Named<KeysStyle> kKeysStyles[] = {
+    {KeysStyle::kKeycaps, "keycaps"}, {KeysStyle::kOutline, "outline"}, {KeysStyle::kPill, "pill"}};
+inline constexpr Named<KeysPreset> kKeysPresets[] = {
+    {KeysPreset::kMovement, "movement"}, {KeysPreset::kAction, "action"}, {KeysPreset::kFull, "full"}};
+inline constexpr Named<KeysMouse> kKeysMice[] = {
+    {KeysMouse::kOff, "off"}, {KeysMouse::kClicks, "clicks"}, {KeysMouse::kMovement, "movement"}};
 
 inline constexpr Named<LauncherBackground> kLauncherBackgrounds[] = {
     {LauncherBackground::kNone, "none"},
@@ -195,6 +201,10 @@ void Visit(S& s, F&& key) {
     key("overlay.update_interval_ms", "NIGHTCAP_OVERLAY_UPDATE_INTERVAL_MS", s.overlay.update_interval_ms,
         Names<int>{kOverlayIntervals});
     key("overlay.edit_key", "NIGHTCAP_OVERLAY_EDIT_KEY", s.overlay.edit_key, Names<int>{kOverlayEditKeys});
+    key("overlay.keys", "NIGHTCAP_OVERLAY_KEYS", s.overlay.keys, Flag{});
+    key("overlay.keys_style", "NIGHTCAP_OVERLAY_KEYS_STYLE", s.overlay.keys_style, Names<KeysStyle>{kKeysStyles});
+    key("overlay.keys_preset", "NIGHTCAP_OVERLAY_KEYS_PRESET", s.overlay.keys_preset, Names<KeysPreset>{kKeysPresets});
+    key("overlay.keys_mouse", "NIGHTCAP_OVERLAY_KEYS_MOUSE", s.overlay.keys_mouse, Names<KeysMouse>{kKeysMice});
     key("window.width", "NIGHTCAP_WIN_WIDTH", s.window.width, kPositive);
     key("window.height", "NIGHTCAP_WIN_HEIGHT", s.window.height, kPositive);
     key("window.title", "NIGHTCAP_WIN_TITLE", s.window.title, NonEmpty{});
@@ -409,6 +419,13 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"overlay.edit_key", "f8", false,
      "Key that lets you drag the overlays around: off, f1 to f8, f10, pause, insert,\nhome, end, page_up or page_down "
      "(default: f8)."},
+    {"overlay.keys", "false", false, "Show the keys and mouse buttons you press (default: false)."},
+    {"overlay.keys_style", "keycaps", false, "How they look: keycaps, outline or pill (default: keycaps)."},
+    {"overlay.keys_preset", "action", false,
+     "Which keys: movement (WASD, Space), action (also Q, E, Shift, Ctrl) or full\n(also 1 to 4, Tab, R, F) "
+     "(default: action)."},
+    {"overlay.keys_mouse", "movement", false,
+     "What the mouse shows beside them: off, clicks, or movement for clicks and\nmovement (default: movement)."},
     {"window.width", "1280", false, "Window width in pixels (default: 1280)."},
     {"window.height", "720", false, "Window height in pixels (default: 720)."},
     {"window.title", "Roblox", false, "Window title (default: Roblox)."},

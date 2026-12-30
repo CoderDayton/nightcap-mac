@@ -275,6 +275,18 @@ TEST(ConfigLoadTest, TheOverlayIsOffByDefaultAtTheBottomLeft) {
     EXPECT_EQ(Text("overlay:\n  edit_key: off\n").settings.overlay.edit_key, 0);
     EXPECT_FALSE(Clean(Text("overlay:\n  edit_key: f9\n")));
 
+    EXPECT_FALSE(defaults.keys);
+    EXPECT_EQ(defaults.keys_style, KeysStyle::kKeycaps);
+    EXPECT_EQ(defaults.keys_preset, KeysPreset::kAction);
+    EXPECT_EQ(defaults.keys_mouse, KeysMouse::kMovement);
+    const LoadResult keys =
+        Text("overlay:\n  keys: true\n  keys_style: pill\n  keys_preset: full\n  keys_mouse: clicks\n");
+    ASSERT_TRUE(Clean(keys)) << Why(keys);
+    EXPECT_TRUE(keys.settings.overlay.keys);
+    EXPECT_EQ(keys.settings.overlay.keys_style, KeysStyle::kPill);
+    EXPECT_EQ(keys.settings.overlay.keys_preset, KeysPreset::kFull);
+    EXPECT_EQ(keys.settings.overlay.keys_mouse, KeysMouse::kClicks);
+
     const LoadResult set = Text(
         "overlay:\n  location: true\n  fps: true\n  position: top_right\n  location_offset: 40\n"
         "  location_flag: true\n");

@@ -141,6 +141,10 @@ Dotted names are nested keys. Defaults are what a missing key means.
 | `overlay.position` | `bottom_left` | `NIGHTCAP_OVERLAY_POSITION` | `top_center`, `top_right`, `bottom_left`, `bottom_center`, `bottom_right` |
 | `overlay.update_interval_ms` | `500` | `NIGHTCAP_OVERLAY_UPDATE_INTERVAL_MS` | how often the frame rate and ping change: `250`, `500`, `1000`, `2000` or `4000` ms |
 | `overlay.edit_key` | `f8` | `NIGHTCAP_OVERLAY_EDIT_KEY` | opens edit mode, where overlays are moved, resized (50% to 250%), made more or less see-through, and hidden: `off`, `f1` to `f8`, `f10`, `pause`, `insert`, `home`, `end`, `page_up` or `page_down`. Dragged overlays snap to the screen and to each other, or to a grid while Shift is held. The key, Esc or the X in the corner closes it. Keys other than the function keys do nothing while a text box has the keyboard. A new `overlay.position` or `overlay.location_offset` puts that overlay back |
+| `overlay.keys` | `false` | `NIGHTCAP_OVERLAY_KEYS` | the keys and mouse buttons you press, on screen while you are in a game. Nothing lights up while a text box has the keyboard. Letters follow the keyboard layout. It starts at the bottom left, above the frame rate and ping if they are there |
+| `overlay.keys_style` | `keycaps` | `NIGHTCAP_OVERLAY_KEYS_STYLE` | `keycaps`, `outline` (see-through until pressed) or `pill` (one row) |
+| `overlay.keys_preset` | `action` | `NIGHTCAP_OVERLAY_KEYS_PRESET` | `movement` is WASD and Space; `action` adds Q, E, Shift and Ctrl; `full` adds 1 to 4, Tab, R and F |
+| `overlay.keys_mouse` | `movement` | `NIGHTCAP_OVERLAY_KEYS_MOUSE` | `off`, `clicks` (left, right and the wheel), or `movement`, which also shows a dot that goes the way the mouse moves |
 | `window.width`, `window.height` | `1280`, `720` | `NIGHTCAP_WIN_WIDTH`, `NIGHTCAP_WIN_HEIGHT` | starting size in desktop units; the saved size wins afterwards |
 | `window.title` | `Roblox` | `NIGHTCAP_WIN_TITLE` | not empty |
 | `window.high_dpi` | `false` | `NIGHTCAP_WIN_HIGH_DPI` | render at physical pixel density |

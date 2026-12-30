@@ -42,6 +42,15 @@ static_assert(kFirstGlowLayer + kGlowCount <= graphics::kMaxOverlayLayers);
 
 constexpr std::size_t LayerOf(Item item) { return kFirstItemLayer + static_cast<std::size_t>(item); }
 
+// An item whose pieces change from one frame to the next.
+class Live {
+public:
+    virtual ~Live() = default;
+    // On the rendering thread with the stack locked, so it must not call the stack. True while it still moves; at rest
+    // it is not called again until Stack::Stir.
+    virtual bool Step(float seconds, graphics::OverlayPieces& pieces) = 0;
+};
+
 struct ItemLayer {
     Item item = Item::kLocation;
     graphics::OverlayLayer layer;  // no bitmap hides the item
@@ -49,6 +58,7 @@ struct ItemLayer {
     // The item's own shape, opaque. It fades in behind the item in edit mode, so nothing shows through.
     std::shared_ptr<const graphics::OverlayBitmap> solid = nullptr;
     std::string_view name = {};  // on its card; must outlive the stack
+    std::shared_ptr<Live> live = nullptr;
 };
 
 // What the pointer is on, drawn brighter over the panel or corner that holds it.
@@ -106,6 +116,10 @@ public:
     bool HasAttachments() const;
 
     void Show(std::span<const ItemLayer> layers);
+    // Steps every live item on the next frame. Takes no lock, so any thread may call it, however often.
+    void Stir() { stirred_.store(true, std::memory_order_release); }
+    // Runs every `changed`, for what the stack can't see change itself.
+    void Nudge() const;
     std::optional<Rect> Where(Item item) const;
     std::string NameOf(Item item) const;
 
@@ -119,6 +133,8 @@ public:
     void Move(Item item, const Rect& to);
     // Until it is moved again, the item grows and shrinks away from `corner`.
     void Hold(Item item, Corner corner);
+    // Ends that. A picture still being drawn at the last size keeps the corner too.
+    void Settle(Item item);
     // Every item back to its place and look from before edit mode was ever used.
     void Reset();
     // Writes on another thread: the input thread also renders, and the write waits for the disk.
@@ -151,9 +167,22 @@ private:
         std::shared_ptr<const graphics::OverlayBitmap> solid;
         float radius = 0.0F;
         std::string_view name;
+        std::shared_ptr<Live> live;
         Border border;
         float solidity = 0.0F;
         float presence = 1.0F;
+    };
+
+    struct Held {
+        Spot spot;
+        bool settled = false;
+    };
+
+    // Shared with the thread that saves.
+    struct Writer {
+        std::mutex lock;
+        std::optional<Saved> next;
+        bool busy = false;
     };
 
     // Something edit mode shows and hides, which keeps its last picture while it fades out.
@@ -177,6 +206,7 @@ private:
     std::optional<Rect> PlacedToolbar() const;
     std::optional<Rect> PlacedCard() const;
     std::optional<Point> PlacedCorner(std::size_t item, Corner corner) const;
+    void Rest(std::size_t item);
     void NoteSaved();
     void Write();
     void Tell() const;
@@ -186,6 +216,7 @@ private:
     std::atomic<std::uint32_t> scale_{0};
     std::atomic<bool> editing_{false};
     std::atomic<bool> animating_{false};
+    std::atomic<bool> stirred_{false};
     std::atomic<std::uint32_t> moved_{0};
     std::atomic<std::uint32_t> hidden_{0};
     std::atomic<std::shared_ptr<const graphics::OverlayFrame>> frame_;
@@ -194,7 +225,10 @@ private:
     std::array<Shown, kItemCount> items_{};
     std::array<std::string, kItemCount> bases_{};
     Saved saved_;
+    std::array<std::optional<Held>, kItemCount> held_{};
+    bool unwritten_ = false;  // a place that changed after its save
     std::filesystem::path file_;
+    std::shared_ptr<Writer> writer_ = std::make_shared<Writer>();
     std::future<void> saving_;
 
     std::optional<EditLook> edit_;

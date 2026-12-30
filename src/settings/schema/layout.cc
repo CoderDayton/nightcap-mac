@@ -103,6 +103,13 @@ constexpr Row kStatsRows[] = {
     {.keys = At(kStatsKeys, 3), .section = "Nightcap"},
     {.keys = At(kStatsKeys, 4), .hint = "Overlay on Vulkan; MangoHud must be installed", .section = "MangoHud"}};
 
+constexpr std::string_view kPressKeys[] = {"overlay.keys_style", "overlay.keys_preset", "overlay.keys_mouse"};
+constexpr Row kPressRows[] = {
+    {.keys = At(kPressKeys, 0)},
+    {.keys = At(kPressKeys, 1),
+     .hint = "Movement: WASD, Space. Action: + Q, E, Shift, Ctrl. Full: + 1 to 4, Tab, R, F"},
+    {.keys = At(kPressKeys, 2), .hint = "Movement is a dot that goes the way you move the mouse"}};
+
 constexpr std::string_view kMoveKeys[] = {"overlay.edit_key"};
 constexpr Row kMoveRows[] = {{.keys = kMoveKeys, .hint = "Choosing another position in Settings puts one back"}};
 
@@ -320,6 +327,8 @@ constexpr Group kGame[] = {
     {"stats", "Stats overlay", "Frame rate and ping while you play", kStatsRows, {}, kPlain, "Overlays"},
     {"location", "Server location", "A popup at the top centre after joining", kLocationRows, "overlay.location",
      kPlain, "Overlays"},
+    {"keys", "Keys and mouse", "What you press, on screen for your clips", kPressRows, "overlay.keys", kPlain,
+     "Overlays"},
     {"move", "Move overlays", "Drag them where you want them while you play", kMoveRows, {}, kPlain, "Overlays"},
     {"launch",
      "Launch options",

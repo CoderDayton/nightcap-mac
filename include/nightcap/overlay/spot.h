@@ -11,8 +11,8 @@
 
 namespace nightcap::overlay {
 
-enum class Item : std::uint8_t { kLocation, kStats };
-inline constexpr std::size_t kItemCount = 2;
+enum class Item : std::uint8_t { kLocation, kStats, kKeys };
+inline constexpr std::size_t kItemCount = 3;
 
 struct Size {
     std::uint32_t width = 0;

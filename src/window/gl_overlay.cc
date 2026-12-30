@@ -24,17 +24,19 @@ namespace {
 
 using graphics::kMaxOverlayLayers;
 
-#define NIGHTCAP_GL_OVERLAY_FUNCTIONS(X)                                                                               \
-    X(glGetIntegerv)                                                                                                   \
-    X(glGetBooleanv)                                                                                                   \
-    X(glIsEnabled)                                                                                                     \
-    X(glEnable)                                                                                                        \
-    X(glDisable) X(glBlendFuncSeparate) X(glBlendEquationSeparate) X(glViewport) X(glScissor) X(glColorMask)           \
-        X(glUseProgram) X(glBindVertexArray) X(glGenVertexArrays) X(glActiveTexture) X(glBindTexture) X(glGenTextures) \
-            X(glTexImage2D) X(glTexSubImage2D) X(glTexParameteri) X(glPixelStorei) X(glBindFramebuffer)                \
-                X(glBindBuffer) X(glDrawArrays) X(glUniform1f) X(glUniform1i) X(glUniform2i) X(glGetUniformLocation)   \
-                    X(glCreateShader) X(glShaderSource) X(glCompileShader) X(glDeleteShader) X(glCreateProgram)        \
-                        X(glAttachShader) X(glLinkProgram) X(glGetProgramiv)
+#define NIGHTCAP_GL_OVERLAY_FUNCTIONS(X)                                                                             \
+    X(glGetIntegerv)                                                                                                 \
+    X(glGetBooleanv)                                                                                                 \
+    X(glIsEnabled)                                                                                                   \
+    X(glEnable)                                                                                                      \
+    X(glDisable)                                                                                                     \
+    X(glBlendFuncSeparate)                                                                                           \
+    X(glBlendEquationSeparate) X(glViewport) X(glScissor) X(glColorMask) X(glUseProgram) X(glBindVertexArray)        \
+        X(glGenVertexArrays) X(glActiveTexture) X(glBindTexture) X(glGenTextures) X(glTexImage2D) X(glTexSubImage2D) \
+            X(glTexParameteri) X(glPixelStorei) X(glBindFramebuffer) X(glBindBuffer) X(glDrawArrays) X(glUniform1f)  \
+                X(glUniform1i) X(glUniform2i) X(glGetUniformLocation) X(glCreateShader) X(glShaderSource)            \
+                    X(glCompileShader) X(glDeleteShader) X(glCreateProgram) X(glAttachShader) X(glLinkProgram)       \
+                        X(glGetProgramiv)
 
 struct Gl {
 #define NIGHTCAP_DECLARE(name) decltype(&::name) name = nullptr;
@@ -245,13 +247,16 @@ void DrawGlOverlay(SDL_Window* window) {
         const graphics::OverlayLayer& layer = frame->layers[index];
         compositor.Upload(index, *layer.bitmap);
         gl.glBindTexture(GL_TEXTURE_2D, compositor.textures[index]);
-        gl.glScissor(clip.left, height - clip.top - static_cast<GLint>(clip.height), static_cast<GLsizei>(clip.width),
-                     static_cast<GLsizei>(clip.height));
-        gl.glUniform2i(compositor.origin, layer.x, layer.y);
-        gl.glUniform2i(compositor.last, static_cast<GLint>(layer.bitmap->width) - 1,
-                       static_cast<GLint>(layer.bitmap->height) - 1);
-        gl.glUniform1f(compositor.opacity, std::clamp(layer.opacity, 0.0F, 1.0F));
-        gl.glDrawArrays(GL_TRIANGLES, 0, 3);
+        for (std::size_t i = 0; i < graphics::DrawCount(layer); ++i) {
+            const std::optional<graphics::LayerDraw> draw = graphics::DrawAt(layer, clip, i);
+            if (!draw) continue;
+            const auto high = static_cast<GLsizei>(draw->clip.height);
+            gl.glScissor(draw->clip.left, height - draw->clip.top - high, static_cast<GLsizei>(draw->clip.width), high);
+            gl.glUniform2i(compositor.origin, draw->origin_x, draw->origin_y);
+            gl.glUniform2i(compositor.last, draw->last_x, draw->last_y);
+            gl.glUniform1f(compositor.opacity, std::clamp(draw->opacity, 0.0F, 1.0F));
+            gl.glDrawArrays(GL_TRIANGLES, 0, 3);
+        }
     }
     compositor.Restore(saved);
 }

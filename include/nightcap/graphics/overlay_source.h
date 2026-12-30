@@ -13,7 +13,7 @@
 
 namespace nightcap::graphics {
 
-inline constexpr std::size_t kMaxOverlayLayers = 16;
+inline constexpr std::size_t kMaxOverlayLayers = 20;
 
 struct OverlayBitmap {
     std::uint64_t id = 0;
@@ -21,6 +21,19 @@ struct OverlayBitmap {
     std::uint32_t height = 0;
     std::vector<std::uint8_t> rgba;
 };
+
+struct OverlayPiece {
+    std::int32_t from_x = 0;
+    std::int32_t from_y = 0;
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    std::int32_t x = 0;
+    std::int32_t y = 0;
+    float opacity = 1.0F;
+    friend bool operator==(const OverlayPiece&, const OverlayPiece&) = default;
+};
+
+using OverlayPieces = std::shared_ptr<const std::vector<OverlayPiece>>;
 
 struct OverlayLayer {
     std::shared_ptr<const OverlayBitmap> bitmap;
@@ -30,6 +43,9 @@ struct OverlayLayer {
     // Drawn larger than the bitmap, its last column and row fill the rest. 0 is the bitmap's own size.
     std::uint32_t width = 0;
     std::uint32_t height = 0;
+    // Drawn in order in place of the whole bitmap, cut off at the layer's size. What moves or lights up is then one
+    // upload, however often it changes.
+    OverlayPieces pieces = nullptr;
 };
 
 struct OverlayFrame {
@@ -69,10 +85,22 @@ struct LayerClip {
     std::uint32_t height = 0;
 };
 
+// One draw: the bitmap's pixel at the view's (x, y) - `origin`, no further than `last`.
+struct LayerDraw {
+    LayerClip clip;
+    std::int32_t origin_x = 0;
+    std::int32_t origin_y = 0;
+    std::int32_t last_x = 0;
+    std::int32_t last_y = 0;
+    float opacity = 1.0F;
+};
+
 bool UsableBitmap(const OverlayBitmap* bitmap);
 LayerAction PlanLayer(const LayerTexture& have, const OverlayBitmap& next, std::uint32_t format);
 LayerExtent GrownExtent(std::uint32_t width, std::uint32_t height);
 std::optional<LayerClip> ClipLayer(const OverlayLayer& layer, std::uint32_t view_width, std::uint32_t view_height);
+inline std::size_t DrawCount(const OverlayLayer& layer) { return layer.pieces != nullptr ? layer.pieces->size() : 1; }
+std::optional<LayerDraw> DrawAt(const OverlayLayer& layer, const LayerClip& clip, std::size_t index);
 
 }
 

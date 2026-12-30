@@ -724,6 +724,7 @@ void note_opened_link(std::string_view origin) { g_join_log.NoteLink(origin, std
 
 struct GameWatch {
 #ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
+    std::unique_ptr<nightcap::overlay::KeysOverlay> keys;
     std::unique_ptr<nightcap::session::ServerInfoOverlay> overlay;
 #endif
 #ifdef NIGHTCAP_HAS_DISCORD_RPC
@@ -818,6 +819,7 @@ GameWatch::~GameWatch() {
 #ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
     // Its lookup thread calls OnRegion, so it goes before the members that uses.
     overlay.reset();
+    keys.reset();
     nightcap::overlay::SetEditor(nullptr);
 #endif
     StopClock();
@@ -918,6 +920,9 @@ void GameWatch::On(const nightcap::session::GameEvent& event) {
     }
 #ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
     if (overlay != nullptr) overlay->OnGameEvent(event);
+    if (keys != nullptr && (event.kind == Kind::kPlaying || event.kind == Kind::kLeft)) {
+        keys->SetInGame(event.kind == Kind::kPlaying);
+    }
 #endif
 #ifdef NIGHTCAP_HAS_DISCORD_RPC
     if (discord == nullptr) return;
@@ -1036,8 +1041,12 @@ void watch_game(const nightcap::config::Settings& settings, const nightcap::runt
         };
         auto editor = std::make_shared<nightcap::overlay::Editor>(
             options.stack, nightcap::session::MakeTextDrawer(options.font_folder), &nightcap::session::KeyName);
-        options.on_settings = [editor](const nightcap::config::OverlaySettings& now) {
+        // A font of its own: its thread draws while edit mode does.
+        watch.keys = std::make_unique<nightcap::overlay::KeysOverlay>(
+            options.stack, nightcap::session::MakeTextDrawer(options.font_folder));
+        options.on_settings = [editor, &watch](const nightcap::config::OverlaySettings& now) {
             editor->SetKey(static_cast<std::uint32_t>(now.edit_key));
+            watch.keys->Apply(nightcap::session::KeysFrom(now));
         };
         nightcap::overlay::SetEditor(std::move(editor));
         options.on_place = [&watch](const std::string& place) { watch.OnRegion(place); };

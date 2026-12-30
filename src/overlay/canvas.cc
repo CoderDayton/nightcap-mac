@@ -50,8 +50,8 @@ void Canvas::Blend(std::uint32_t x, std::uint32_t y, Color color, float coverage
     pixel[3] = static_cast<std::uint8_t>(std::lround(std::min(whole, 1.0F) * 255.0F));
 }
 
-template <typename Distance>
-void Canvas::Fill(Point from, Point to, Color color, Distance distance) {
+template <typename Distance, typename Draw>
+void Canvas::Cover(Point from, Point to, Distance distance, Draw draw) {
     const auto inside = [](float at, std::uint32_t size) {
         return static_cast<std::uint32_t>(std::clamp(at, 0.0F, static_cast<float>(size)));
     };
@@ -62,9 +62,14 @@ void Canvas::Fill(Point from, Point to, Color color, Distance distance) {
     for (std::uint32_t y = top; y < bottom; ++y) {
         for (std::uint32_t x = left; x < right; ++x) {
             const float away = distance(Point{static_cast<float>(x) + 0.5F, static_cast<float>(y) + 0.5F});
-            Blend(x, y, color, std::clamp(0.5F - away, 0.0F, 1.0F));
+            draw(x, y, std::clamp(0.5F - away, 0.0F, 1.0F));
         }
     }
+}
+
+template <typename Distance>
+void Canvas::Fill(Point from, Point to, Color color, Distance distance) {
+    Cover(from, to, distance, [&](std::uint32_t x, std::uint32_t y, float coverage) { Blend(x, y, color, coverage); });
 }
 
 void Canvas::Round(Point from, Point to, float radius, Color color) {
@@ -76,6 +81,15 @@ void Canvas::Outline(Point from, Point to, float radius, float thickness, Color 
         const float away = RoundBox(p, from, to, radius);
         return std::max(away, -away - thickness);
     });
+}
+
+void Canvas::Carve(Point from, Point to, float radius) {
+    Cover(
+        from, to, [&](Point p) { return RoundBox(p, from, to, radius); },
+        [&](std::uint32_t x, std::uint32_t y, float coverage) {
+            std::uint8_t& alpha = bitmap_->rgba[(std::size_t{y} * bitmap_->width + x) * 4 + 3];
+            alpha = static_cast<std::uint8_t>(std::lround(static_cast<float>(alpha) * (1.0F - coverage)));
+        });
 }
 
 void Canvas::Disc(Point center, float radius, Color color) {

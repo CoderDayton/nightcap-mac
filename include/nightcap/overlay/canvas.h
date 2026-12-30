@@ -36,6 +36,8 @@ public:
 
     void Round(Point from, Point to, float radius, Color color);
     void Outline(Point from, Point to, float radius, float thickness, Color color);
+    // Takes away what is drawn inside.
+    void Carve(Point from, Point to, float radius);
     void Disc(Point center, float radius, Color color);
     void Line(Point from, Point to, float thickness, Color color);
     void Eye(Point center, float half_width, float half_height, float thickness, Color color);
@@ -46,6 +48,9 @@ public:
 private:
     template <typename Distance>
     void Fill(Point from, Point to, Color color, Distance distance);
+    // Calls `draw(x, y, coverage)` on each pixel near the box.
+    template <typename Distance, typename Draw>
+    void Cover(Point from, Point to, Distance distance, Draw draw);
     void Blend(std::uint32_t x, std::uint32_t y, Color color, float coverage);
 
     std::shared_ptr<graphics::OverlayBitmap> bitmap_;

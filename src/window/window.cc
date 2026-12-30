@@ -25,6 +25,7 @@
 #include "nightcap/platform/display_refresh.h"
 #include "nightcap/platform/sdl_events.h"
 #include "nightcap/overlay/editor.h"
+#include "nightcap/overlay/input/feed.h"
 #include "nightcap/perf/memory_watch.h"
 #include "nightcap/runtime/env.h"
 #include "window/client_hook.h"
@@ -390,12 +391,59 @@ bool EditorOpen() {
     return editor != nullptr && editor->open();
 }
 
+void NoteLetters() {
+    overlay::Letters letters{};
+    for (std::size_t i = 0; i < letters.size(); ++i) {
+        const SDL_Keycode key =
+            SDL_GetKeyFromScancode(static_cast<SDL_Scancode>(overlay::kLetterScancodes[i]), SDL_KMOD_NONE, false);
+        letters[i] = key < 0x80 ? static_cast<char>(key) : '\0';
+    }
+    if (const std::shared_ptr<overlay::Feed> feed = overlay::CurrentFeed()) {
+        feed->Relabel(letters);
+    } else {
+        overlay::SetLetters(letters);
+    }
+}
+
+void ShowMotion(float x, float y) {
+    if (const std::shared_ptr<overlay::Feed> feed = overlay::CurrentFeed()) feed->Move(x, y);
+}
+
+void LetGoOfShownInput() {
+    if (const std::shared_ptr<overlay::Feed> feed = overlay::CurrentFeed()) feed->ReleaseAll();
+}
+
+// The keys overlay also follows what edit mode keeps from the game, to show how it looks in use.
+void ShowInput(const Host& host, const SDL_Event& event) {
+    if (!IsSteamInput(event.type)) return;
+    const std::shared_ptr<overlay::Feed> feed = overlay::CurrentFeed();
+    if (feed == nullptr || !feed->watching()) return;
+    switch (event.type) {
+    case SDL_EVENT_KEY_DOWN:
+    case SDL_EVENT_KEY_UP:
+        if (!event.key.repeat) {
+            // A page's password field starts no text input, so every key counts as typed while one is up.
+            feed->Press(static_cast<std::uint32_t>(event.key.scancode), event.key.down,
+                        ImeIsLive(host) || host.pointer_lent);
+        }
+        break;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    case SDL_EVENT_MOUSE_BUTTON_UP: feed->Click(event.button.button, event.button.down); break;
+    case SDL_EVENT_MOUSE_WHEEL: feed->Scroll(); break;
+    case SDL_EVENT_MOUSE_MOTION:
+        if (EditorOpen()) feed->Move(event.motion.xrel, event.motion.yrel);
+        break;
+    default: break;
+    }
+}
+
 // The overlay gets a free, visible pointer, as if the game had lost focus.
 void SteamOverlayToggled(Host& host, GameMouse* mouse, bool open) {
     std::fprintf(stderr, "  [steam-overlay] overlay %s\n", open ? "took input" : "released input");
     if (open) {
         ReleaseHeldKeys(host);
         ReleaseHeldButtons(host);
+        LetGoOfShownInput();
     }
     if (mouse == nullptr) return;
     const bool applied = open ? mouse->grab.FocusLost()
@@ -511,7 +559,10 @@ void HandleEvent(Host& host, const SDL_Event& event, GameMouse* mouse) {
         if (type == SDL_EVENT_WINDOW_FOCUS_LOST && mouse != nullptr && !mouse->grab.FocusLost()) {
             std::fprintf(stderr, "  [input] SDL pointer capture state update failed\n");
         }
-        if (type == SDL_EVENT_WINDOW_FOCUS_LOST) ReleaseHeldButtons(host);
+        if (type == SDL_EVENT_WINDOW_FOCUS_LOST) {
+            ReleaseHeldButtons(host);
+            LetGoOfShownInput();
+        }
         if (type == SDL_EVENT_WINDOW_FOCUS_LOST || type == SDL_EVENT_WINDOW_FOCUS_GAINED) {
             host.unfocused = type == SDL_EVENT_WINDOW_FOCUS_LOST;
             if (host.steam != nullptr) host.steam->Focus(!host.unfocused);
@@ -541,7 +592,10 @@ void HandleEvent(Host& host, const SDL_Event& event, GameMouse* mouse) {
         }
     }
 
+    if (type == SDL_EVENT_KEYMAP_CHANGED || (for_game && type == SDL_EVENT_WINDOW_FOCUS_GAINED)) NoteLetters();
+
     if (for_game && SteamTakes(host, event, mouse)) return;
+    if (for_game) ShowInput(host, event);
     if (for_game && EditorTakes(host, event, mouse)) return;
 
     const bool key_event = type == SDL_EVENT_KEY_DOWN || type == SDL_EVENT_KEY_UP;
@@ -583,6 +637,7 @@ void HandleEvent(Host& host, const SDL_Event& event, GameMouse* mouse) {
                 motion->delta_y = 0.0F;
             }
         }
+        if (for_game) ShowMotion(motion->delta_x, motion->delta_y);
         if (host.pending_motion && host.pending_motion->window_id == out.window_id) {
             auto* pending = std::get_if<platform::MouseMotionEvent>(&host.pending_motion->payload);
             if (pending != nullptr && pending->relative == motion->relative) {
@@ -1128,6 +1183,7 @@ void LendPointer(bool lent) {
             if (const auto editor = overlay::CurrentEditor()) editor->Close();
             ReleaseHeldKeys(*host);
             ReleaseHeldButtons(*host);
+            LetGoOfShownInput();
         }
         const std::shared_ptr<GameMouse> mouse = Mouse();
         if (mouse == nullptr) return;
