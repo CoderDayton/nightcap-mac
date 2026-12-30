@@ -49,10 +49,12 @@ void settle_frames();
 void expose_window(int window);
 // Views moved, hid, or came and went: split windows' surfaces follow, drawn or not.
 void sync_layers();
+// Cuts split windows to their pictures where the window system can't show clear parts. True while more reads are due.
+bool cut_windows();
 // The layers and painted views whose surfaces show over their window's own, bottom first.
 std::vector<fnd::Id> layers_over_window();
 // Shows CPU-drawn XRGB pixels (the window's size in pixels) on backend `window`'s own surface, under its layers.
-// Fails where one layer presents on that surface, or off Wayland.
+// Fails off Wayland, or where one layer presents on that surface and no overlay needs one of its own.
 graphics::PaintResult present_window_pixels(int window, const std::uint32_t* pixels, int width, int height,
                                             std::size_t stride, const graphics::Damage& damage, bool opaque);
 // Shows the visible part of `view` on a surface of its own, stacked among the window's layers as the views are.

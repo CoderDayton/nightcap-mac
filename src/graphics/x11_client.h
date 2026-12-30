@@ -94,6 +94,7 @@ struct Xlib {
     int (*copy_area)(void*, Id, Id, void*, int, int, unsigned, unsigned, int, int);
     int (*init_image)(Image*);
     int (*put_image)(void*, Id, void*, Image*, int, int, int, int, unsigned, unsigned);
+    Image* (*get_image)(void*, Id, int, int, unsigned, unsigned, unsigned long, int);
     int (*set_background)(void*, Id, Id);
     int (*clear_area)(void*, Id, int, int, unsigned, unsigned, int);
     int (*query_pointer)(void*, Id, Id*, Id*, int*, int*, int*, int*, unsigned*);
@@ -129,6 +130,7 @@ Id WindowOf(SDL_Window* window);
 // Puts 32-bit pixels, rows `stride` bytes apart, at `x`, `y` in a pixmap of that depth.
 void Upload(const Xlib& xlib, void* display, Id pixmap, void* gc, int depth, const void* pixels, std::size_t stride,
             int x, int y, int width, int height);
+void FreeImage(Image* image);
 // The pointer goes to what is behind the window.
 void PassPointer(const Xlib& xlib, void* display, Id window);
 

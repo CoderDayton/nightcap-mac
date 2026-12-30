@@ -15,4 +15,6 @@ std::unique_ptr<ViewSurfaces> ViewSurfaces::Open(SDL_Window* window, bool opaque
     return made;
 }
 
+bool ViewSurfaces::MustCut(SDL_Window* window) { return X11Subwindows::MustCut(window); }
+
 }  // namespace nightcap::graphics

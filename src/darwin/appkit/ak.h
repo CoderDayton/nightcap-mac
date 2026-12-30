@@ -206,6 +206,8 @@ public:
 };
 // Neither is retained; null takes it off, which the view's owner does before the view goes.
 void set_overlay(Id view, Overlay* overlay);
+// Whether one of backend `window`'s views on screen has an overlay.
+bool shows_overlay(int window);
 // `damage` is in pixels from the view's top-left.
 void overlay_changed(Id view, const graphics::Damage& damage);
 // The view the pointer's events go to, or null once it has left the window.

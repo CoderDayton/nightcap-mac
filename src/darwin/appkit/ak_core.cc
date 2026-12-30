@@ -1176,6 +1176,11 @@ void set_overlay(Id view, Overlay* overlay) {
     redraw_from_scratch(S(view).window);
 }
 
+bool shows_overlay(int window) {
+    return std::ranges::any_of(
+        g_overlays, [&](const Overlaid& o) { return o.size.has_value() && view_backend_window(o.view) == window; });
+}
+
 void overlay_changed(Id view, const graphics::Damage& damage) {
     Id window = S(view).window;
     if (window == nullptr || !S(window).visible) return;

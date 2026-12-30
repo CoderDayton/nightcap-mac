@@ -26,6 +26,7 @@
 #include "ak_title_row.h"
 #include "keyboard.h"
 #include "graphics/cg.h"
+#include "graphics/metal.h"
 #include "libsystem/images.h"
 #include "nightcap/darwin/coregraphics.h"
 #include "nightcap/darwin/dispatch.h"
@@ -1242,6 +1243,8 @@ void app_pump(int timeout_ms) {
     text_input_follow_text_box();
     // As at the end of a Mac run loop pass, before it waits.
     display_dirty_windows();
+    constexpr int kCutPollMs = 20;
+    if (mtl::cut_windows()) timeout_ms = std::min(timeout_ms, kCutPollMs);
     appkit_backend().poll(timeout_ms, raw);
     if (timeout_ms > 0 && raw.empty()) {
         graphics::pacing::Sample(

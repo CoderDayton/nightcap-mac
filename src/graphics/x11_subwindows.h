@@ -17,6 +17,7 @@ public:
 
     // Null unless SDL runs on X11.
     static std::unique_ptr<X11Subwindows> Open(SDL_Window* window, bool opaque);
+    static bool MustCut(SDL_Window* window);
     explicit X11Subwindows(std::unique_ptr<Impl> impl);
     ~X11Subwindows() override;
 
@@ -31,6 +32,7 @@ public:
                       bool opaque) override;
     PaintResult PaintChild(ViewSurfaces::Child& child, const std::uint32_t* pixels, int width, int height,
                            std::size_t stride, const Damage& damage, bool opaque) override;
+    bool Cut() override;
 
 private:
     std::unique_ptr<Impl> impl_;

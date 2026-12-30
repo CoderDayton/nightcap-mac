@@ -4,11 +4,13 @@
 #include "x11_subwindows.h"
 
 #include <algorithm>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "x11_client.h"
+#include "x11_cutout.h"
 
 namespace nightcap::graphics {
 namespace {
@@ -56,6 +58,7 @@ struct X11Subwindows::Impl {
     // Bottom first.
     std::vector<Child*> children = {};
     std::vector<std::uint32_t> scratch = {};
+    std::optional<X11Cutout> cutout = {};
 
     ~Impl() {
         for (Child* child : children) Drop(child);
@@ -183,7 +186,18 @@ std::unique_ptr<X11Subwindows> X11Subwindows::Open(SDL_Window* window, bool opaq
     impl->keep_covered =
         x->redirect_window != nullptr && x->selection_owner(display, x->atom(display, compositor.c_str(), 0)) == 0;
     if ((SDL_GetWindowFlags(window) & SDL_WINDOW_RESIZABLE) != 0) impl->room = 256;
+    if (X11Cutout::Needs(*x, display, now)) impl->cutout.emplace(*x, display, own);
     return std::make_unique<X11Subwindows>(std::move(impl));
+}
+
+bool X11Subwindows::MustCut(SDL_Window* window) {
+    const Xlib* const x = x11::Load();
+    if (window == nullptr || x == nullptr) return false;
+    void* const display = x11::DisplayOf(window);
+    const Id own = x11::WindowOf(window);
+    x11::Attributes now{};
+    return display != nullptr && own != 0 && x->get_attributes(display, own, &now) != 0 &&
+           X11Cutout::Needs(*x, display, now);
 }
 
 VulkanSwapchain::SurfaceTarget X11Subwindows::Target(ViewSurfaces::Child& child) const {
@@ -200,6 +214,7 @@ VulkanSwapchain::SurfaceTarget X11Subwindows::Target(ViewSurfaces::Child& child)
     target.display = s.display;
     target.x11_window = on.canvas;
     target.presented = &child.presented;
+    if (impl_->cutout) target.after_present = [impl = impl_.get()] { impl->cutout->Changed(); };
     return target;
 }
 
@@ -235,6 +250,7 @@ void X11Subwindows::Place(ViewSurfaces::Child& child, int x, int y, int width, i
     to.x = x, to.y = y, to.width = width, to.height = height;
     impl_->x.move_resize(impl_->display, to.window, x, y, static_cast<unsigned>(width), static_cast<unsigned>(height));
     impl_->x.flush(impl_->display);
+    if (impl_->cutout) impl_->cutout->Changed();
 }
 
 std::vector<const ViewSurfaces::Child*> X11Subwindows::Over() const {
@@ -268,19 +284,47 @@ void X11Subwindows::Stack(const std::vector<ViewSurfaces::Child*>& over) {
     }
     s.children = std::move(stacked);
     s.x.flush(s.display);
+    if (s.cutout) s.cutout->Changed();
 }
 
 void X11Subwindows::Refresh(bool) {}
 
 PaintResult X11Subwindows::Paint(const std::uint32_t* pixels, int width, int height, std::size_t stride,
                                  const Damage& damage, bool opaque) {
+    if (impl_->cutout) impl_->cutout->Changed();
     return impl_->Show(impl_->window, impl_->picture, pixels, width, height, stride, damage, opaque, impl_->room);
 }
 
 PaintResult X11Subwindows::PaintChild(ViewSurfaces::Child& child, const std::uint32_t* pixels, int width, int height,
                                       std::size_t stride, const Damage& damage, bool opaque) {
     auto& to = static_cast<Child&>(child);
+    if (impl_->cutout) impl_->cutout->Changed();
     return impl_->Show(to.window, to.picture, pixels, width, height, stride, damage, opaque, 0);
+}
+
+bool X11Subwindows::Cut() {
+    Impl& s = *impl_;
+    if (!s.cutout || s.cutout->Settled()) return false;
+    const auto now = X11Cutout::Clock::now();
+    if (s.cutout->Due(now)) {
+        std::vector<X11Cutout::Part> parts;
+        if (s.picture.pixmap != 0) parts.push_back({s.picture.pixmap, 0, 0, s.picture.width, s.picture.height});
+        for (const Child* child : s.children) {
+            if (!child->shown) continue;
+            if (child->canvas == 0) {
+                const int width = std::min(child->width, child->picture.width);
+                parts.push_back(
+                    {child->picture.pixmap, child->x, child->y, width, std::min(child->height, child->picture.height)});
+            } else {
+                const int width = std::min(child->width, child->presented.width);
+                parts.push_back(
+                    {child->opaque ? 0 : child->canvas, child->x, child->y, width,
+                     std::min(child->height, child->presented.height)});
+            }
+        }
+        s.cutout->Cut(parts, now);
+    }
+    return !s.cutout->Settled();
 }
 
 }  // namespace nightcap::graphics

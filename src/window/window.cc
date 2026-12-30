@@ -18,6 +18,7 @@
 #include <unordered_map>
 #include <variant>
 
+#include "nightcap/graphics/clear_popup.h"
 #include "nightcap/graphics/held_cursor.h"
 #include "nightcap/graphics/present_mode_policy.h"
 #include "nightcap/graphics/surface_commits.h"
@@ -732,7 +733,7 @@ std::uint32_t OpenPopup(const WindowOptions& options, bool high_density) {
     SDL_Window* const window =
         options.popup == Popup::kPanel
             ? MakePanel(options, flags, MainHost()->wayland)
-            : SDL_CreatePopupWindow(parent, options.x, options.y, options.width, options.height, flags);
+            : graphics::CreateClearPopup(parent, options.x, options.y, options.width, options.height, flags);
     if (window == nullptr) {
         std::fprintf(stderr, "  [window] a popup could not be made: %s\n", SDL_GetError());
         return 0;

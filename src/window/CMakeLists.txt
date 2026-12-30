@@ -17,6 +17,7 @@ add_library(nightcap_window_support STATIC
   stock_cursors.cc
   theme_cursor.cc
   window_flags.cc
+  x11_held_crossings.cc
   x11_pointer.cc)
 add_library(Nightcap::WindowSupport ALIAS nightcap_window_support)
 # Includes are "window/<name>.h", private to the window module and its tests.
