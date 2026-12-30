@@ -261,13 +261,19 @@ Result<std::optional<Proxy>> select_system_proxy(std::span<const std::string> ca
     return fail(std::move(reason));
 }
 
-bool add_local_proxy(const std::optional<Proxy>& proxy, std::vector<std::string>& environment) {
+std::optional<std::uint16_t> local_proxy_port(const std::optional<Proxy>& proxy) {
     if (!proxy || proxy->scheme != ProxyScheme::kHttp || !proxy->username.empty() ||
         (proxy->host != "127.0.0.1" && proxy->host != "localhost")) {
-        return false;
+        return std::nullopt;
     }
+    return proxy->port;
+}
+
+bool add_local_proxy(const std::optional<Proxy>& proxy, std::vector<std::string>& environment) {
+    const std::optional<std::uint16_t> port = local_proxy_port(proxy);
+    if (!port) return false;
     // The tools that look for it compare the whole address, with the host as a number.
-    const std::string url = "http://127.0.0.1:" + std::to_string(proxy->port);
+    const std::string url = "http://127.0.0.1:" + std::to_string(*port);
     for (const std::string_view name : {"HTTPS_PROXY=", "https_proxy=", "ALL_PROXY=", "all_proxy="}) {
         if (std::ranges::find(environment, std::string(name) + url) != environment.end()) return false;
     }

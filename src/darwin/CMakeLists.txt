@@ -26,6 +26,8 @@ add_library(nightcap_darwin STATIC
   libsystem/identity.h
   libsystem/images.h
   libsystem/libsystem.cc
+  libsystem/local_proxy.cc
+  libsystem/local_proxy.h
   libsystem/locale.cc
   libsystem/malloc_zone.cc
   libsystem/math.cc

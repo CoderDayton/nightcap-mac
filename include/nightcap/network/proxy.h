@@ -47,6 +47,9 @@ std::optional<std::string> percent_decode(std::string_view text);
 std::optional<Proxy> parse_proxy_uri(std::string_view uri, std::string* why);
 Result<std::optional<Proxy>> select_system_proxy(std::span<const std::string> candidates);
 
+// The port of a plain HTTP proxy on this computer; nullopt for any other proxy.
+std::optional<std::uint16_t> local_proxy_port(const std::optional<Proxy>& proxy);
+
 // Marks an HTTPS_PROXY that Nightcap added, so the next start can drop it.
 inline constexpr const char* kProxyAddedVariable = "NIGHTCAP_PROXY_ADDED";
 // Adds a plain HTTP proxy on this computer to a process's `environment`. True when it wasn't there.

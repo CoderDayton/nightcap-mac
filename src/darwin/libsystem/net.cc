@@ -37,6 +37,7 @@
 #include "generated/abi.h"
 #include "nightcap/darwin/libsystem.h"
 #include "generated/translate.h"
+#include "local_proxy.h"
 #include "registry.h"
 #include "sockaddr.h"
 
@@ -214,8 +215,15 @@ void observe_connected(bool outgoing, int fd, ssize_t bytes) {
     observe(outgoing, peer, bytes);
 }
 
+int host_connect(int fd, const ::sockaddr* address, socklen_t length) {
+    if (address->sa_family == AF_INET && length >= sizeof(sockaddr_in)) {
+        allow_local_proxy(*reinterpret_cast<const sockaddr_in*>(address));
+    }
+    return ::connect(fd, address, length);
+}
+
 int darwin_connect(int fd, const void* address, socklen_t length) {
-    const int result = with_address<::connect>(fd, address, length);
+    const int result = with_address<host_connect>(fd, address, length);
     if (result == 0 && datagram_observer.load(std::memory_order_relaxed) != nullptr) {
         int type = 0;
         socklen_t size = sizeof type;

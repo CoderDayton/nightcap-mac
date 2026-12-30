@@ -6,6 +6,7 @@
 #include <signal.h>
 #include <sys/socket.h>
 
+#include <cstdint>
 #include <filesystem>
 #include <span>
 #include <string>
@@ -73,6 +74,10 @@ void set_datagram_observer(DatagramObserver observer);
 // sockets still work.
 void set_network_denied(bool denied);
 bool network_denied();
+
+// The port of the user's own proxy on 127.0.0.1, 0 for none. The program listening there may read this process's
+// memory once Mach-O code connects to it, as if it had started the process.
+void set_local_proxy(std::uint16_t port);
 
 void chain_host_handler(int host_signal);
 

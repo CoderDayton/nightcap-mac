@@ -64,6 +64,7 @@ add_executable(darwin_test
   darwin/ipc_test.cc
   darwin/ipc_wire_test.cc
   darwin/libsystem_test.cc
+  darwin/local_proxy_test.cc
   darwin/mach_test.cc
   darwin/malloc_test.cc
   darwin/misc_test.cc

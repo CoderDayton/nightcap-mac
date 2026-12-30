@@ -27,6 +27,8 @@ This file lists Nightcap Mac's releases.
 - **Text size:** changing it no longer resizes the launcher's window, or leaves its contents in one corner of a tiled
   window.
 - **Black edges around Studio's menus on X11:** menus show only their own rounded shape, with or without a compositor.
+- **Local proxy tools:** one set as the fixed proxy on `127.0.0.1` can read the game no matter how you opened it. In every
+  package but the Flatpak, it had to start the game itself.
 - **Studio's Manage audience window:** it no longer opens empty.
 - **Studio freezing on X11:** letting go of a camera drag with the pointer over an open menu no longer locks it up.
 

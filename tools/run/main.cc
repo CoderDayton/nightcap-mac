@@ -2378,7 +2378,11 @@ int main(int argc, char** argv, char** envp) {
         }
     }
     if (session) {
-        if (!studio) nightcap::run::install_cookie_storage(environment, paths);
+        if (!studio) {
+            nightcap::run::install_cookie_storage(environment, paths);
+            const auto proxy = nightcap::config::EffectiveProxy(session->settings);
+            nightcap::darwin::set_local_proxy(nightcap::network::local_proxy_port(proxy).value_or(0));
+        }
         // The client's AppStorage, as it finds it: Library under its HOME.
         if (const char* home = std::getenv("HOME"); !studio && home != nullptr && home[0] == '/') {
             nightcap::run::restart_on_account_change(
