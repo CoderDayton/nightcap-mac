@@ -4,11 +4,14 @@
 #include "ui/quick/harness.h"
 
 #include <QAccessible>
+#include <QCoreApplication>
 #include <QFile>
 #include <QImage>
+#include <QKeyEvent>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQmlIncubationController>
+#include <QQuickWindow>
 #include <QTest>
 
 #include "nightcap/session/server_history.h"
@@ -104,6 +107,13 @@ void Harness::settle() const {
     QQmlIncubationController* incubation = qobject_cast<QQmlEngine*>(parent())->incubationController();
     if (incubation != nullptr)
         (void)QTest::qWaitFor([incubation] { return incubation->incubatingObjectCount() == 0; }, 5000);
+}
+
+void Harness::press(QQuickItem* item, int key, quint32 native_scan_code) const {
+    for (const QEvent::Type type : {QEvent::KeyPress, QEvent::KeyRelease}) {
+        QKeyEvent event(type, key, Qt::NoModifier, native_scan_code, 0, 0);
+        QCoreApplication::sendEvent(item->window(), &event);
+    }
 }
 
 void Harness::allowDesktopBlur(bool allowed) {

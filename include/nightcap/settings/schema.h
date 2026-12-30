@@ -40,7 +40,9 @@ enum class Control {
     kChoiceOrFile,
     kDevice,
     kHostPort,
-    kAction
+    kAction,
+    // Pressed, not picked: a name from config::BindableKeys, or "off".
+    kKey
 };
 
 inline constexpr std::string_view kCustomChoice = "custom";

@@ -36,6 +36,8 @@ public:
     Q_INVOKABLE QStringList unnamed(QQuickItem* root) const;
     Q_INVOKABLE QString nameOf(QQuickItem* item) const;
     Q_INVOKABLE void settle() const;
+    // Down and up in the item's window. QtTest's own key events carry no scan code.
+    Q_INVOKABLE void press(QQuickItem* item, int key, quint32 native_scan_code) const;
     // Whether the desktop can blur behind the window, as the launcher sees it on its next activation.
     Q_INVOKABLE void allowDesktopBlur(bool allowed);
     // A solid orange PNG in the scratch folder, for a background.

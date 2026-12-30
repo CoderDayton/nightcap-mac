@@ -111,7 +111,7 @@ constexpr Row kPressRows[] = {
     {.keys = At(kPressKeys, 2), .hint = "Movement is a dot that goes the way you move the mouse"}};
 
 constexpr std::string_view kMoveKeys[] = {"overlay.edit_key"};
-constexpr Row kMoveRows[] = {{.keys = kMoveKeys, .hint = "Choosing another position in Settings puts one back"}};
+constexpr Row kMoveRows[] = {{.keys = kMoveKeys, .hint = "Any key, or a middle or side mouse button"}};
 
 constexpr std::string_view kFilesKeys[] = {
     "assets.overlay", "asset_folder", "assets.texture_overrides", "textures_folder"};
@@ -324,12 +324,6 @@ constexpr Group kGame[] = {
      "Display"},
     {"input", "Input", "Mouse, keyboard and controller", kInputRows, {}, kPlain, "Controls"},
     {"audio", "Audio devices", "What Roblox plays and records through", kAudioRows, {}, GroupKind::kAudio, "Sound"},
-    {"stats", "Stats overlay", "Frame rate and ping while you play", kStatsRows, {}, kPlain, "Overlays"},
-    {"location", "Server location", "A popup at the top centre after joining", kLocationRows, "overlay.location",
-     kPlain, "Overlays"},
-    {"keys", "Keys and mouse", "What you press, on screen for your clips", kPressRows, "overlay.keys", kPlain,
-     "Overlays"},
-    {"move", "Move overlays", "Drag them where you want them while you play", kMoveRows, {}, kPlain, "Overlays"},
     {"launch",
      "Launch options",
      "What the game starts through and with. Applies the next time it starts",
@@ -337,6 +331,11 @@ constexpr Group kGame[] = {
      {},
      GroupKind::kLaunch,
      "Starting"}};
+constexpr Group kOverlays[] = {
+    {"move", "Edit in game", "Move, resize and switch overlays while you play", kMoveRows},
+    {"stats", "Ping and FPS", "Frame rate and ping while you play", kStatsRows},
+    {"location", "Server location", "A popup at the top centre after joining", kLocationRows, "overlay.location"},
+    {"keys", "Keys and mouse", "What you press, on screen for your clips", kPressRows, "overlay.keys"}};
 constexpr Group kAppearance[] = {
     {"launcher_theme",
      "Theme",
@@ -428,8 +427,9 @@ constexpr Group kSystem[] = {
     {"logs", "Logs", "What Nightcap wrote the last time it ran", {}, {}, GroupKind::kLogs, "Files and logs"}};
 
 constexpr Page kPages[] = {
-    {"game", "Game", "The window, your controls, sound and what shows over the game", "game", kGame,
-     PageKind::kSettings, "Roblox"},
+    {"game", "Game", "The window, your controls and sound", "game", kGame, PageKind::kSettings, "Roblox"},
+    {"overlays", "Overlays", "What shows over the game while you play", "layers", kOverlays, PageKind::kSettings,
+     "Roblox"},
     {"graphics", "Graphics", "Frame rate, image quality and performance", "display", kGraphics, PageKind::kSettings,
      "Roblox", "Roblox Studio", "Frame rate, performance and the window"},
     {"mods", "Mods", "Your own font, cursors, sounds and files in place of Roblox's", "mods", kMods,

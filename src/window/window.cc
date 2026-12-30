@@ -498,17 +498,23 @@ bool EditorTakes(Host& host, const SDL_Event& event, GameMouse* mouse) {
     if (editor == nullptr) return false;
     const bool was_open = editor->open();
     bool taken = was_open;
-    if (event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP) {
-        if (event.key.scancode == SDL_SCANCODE_F11 || (host.pointer_lent && !was_open)) return false;
+    const bool is_key = event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP;
+    const bool is_button = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP;
+    const std::uint32_t code = is_key      ? static_cast<std::uint32_t>(event.key.scancode)
+                               : is_button ? overlay::kMouseKeys + event.button.button
+                                           : 0;
+    const bool bound = code != 0 && code == editor->key();
+    if (is_key || (is_button && bound)) {
+        if ((code == SDL_SCANCODE_F11 && !bound) || (host.pointer_lent && !was_open)) return false;
         int width = 0, height = 0;
         SDL_GetWindowSizeInPixels(host.game_window, &width, &height);
         taken = editor->OnKey(
-            {.scancode = static_cast<std::uint32_t>(event.key.scancode),
-             .pressed = event.key.down,
-             .repeat = event.key.repeat,
-             .modified = (event.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) != 0,
+            {.scancode = code,
+             .pressed = is_key ? event.key.down : event.button.down,
+             .repeat = is_key && event.key.repeat,
+             .modified = is_key && (event.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) != 0,
              .typing = ImeIsLive(host),
-             .shift = (event.key.mod & SDL_KMOD_SHIFT) != 0,
+             .shift = ((is_key ? event.key.mod : SDL_GetModState()) & SDL_KMOD_SHIFT) != 0,
              .scale = SDL_GetWindowDisplayScale(host.game_window),
              .height = static_cast<std::uint32_t>(std::max(height, 0))});
     } else if (was_open && !text) {

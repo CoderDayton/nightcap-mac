@@ -625,6 +625,30 @@ TEST_F(WindowHostTest, TheOverlayEditorKeepsInputFromTheGame) {
     EXPECT_FALSE(editor->open());
     key(SDL_SCANCODE_W, true);
     EXPECT_EQ(reached_the_game(), 1);
+
+    // A side button as the key, and the other one still the game's.
+    const auto side = [&](Uint8 number) {
+        for (const bool down : {true, false}) {
+            SDL_Event event{};
+            event.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+            event.button.windowID = game;
+            event.button.button = number;
+            event.button.down = down;
+            SDL_PushEvent(&event);
+        }
+    };
+    // The first click after edit mode also tells the game where the pointer is.
+    side(SDL_BUTTON_X2);
+    (void)reached_the_game();
+    editor->SetKey(overlay::kMouseKeys + SDL_BUTTON_X1);
+    side(SDL_BUTTON_X2);
+    EXPECT_EQ(reached_the_game(), 2);
+    side(SDL_BUTTON_X1);
+    EXPECT_EQ(reached_the_game(), 0);
+    EXPECT_TRUE(editor->open());
+    side(SDL_BUTTON_X1);
+    EXPECT_EQ(reached_the_game(), 0);
+    EXPECT_FALSE(editor->open());
     overlay::SetEditor(nullptr);
 }
 

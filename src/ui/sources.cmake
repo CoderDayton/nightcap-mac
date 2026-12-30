@@ -146,6 +146,7 @@ set(NIGHTCAP_UI_SETTINGS_QML
   qml/components/DockButton.qml
   qml/components/FooterBar.qml
   qml/components/Keycap.qml
+  qml/components/KeyRecorder.qml
   qml/components/AppArt.qml
   qml/components/LaunchDock.qml
   qml/components/LinkButton.qml
@@ -236,6 +237,7 @@ set(NIGHTCAP_UI_ICONS
   qml/icons/home.svg
   qml/icons/info.svg
   qml/icons/launcher.svg
+  qml/icons/layers.svg
   qml/icons/mods.svg
   qml/icons/look.svg
   qml/icons/more.svg

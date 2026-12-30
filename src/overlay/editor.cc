@@ -16,6 +16,10 @@ namespace {
 constexpr std::uint32_t kEscape = 41;
 constexpr std::uint32_t kF1 = 58;
 constexpr std::uint32_t kF12 = 69;
+constexpr std::uint32_t kF13 = 104;
+constexpr std::uint32_t kF24 = 115;
+constexpr std::uint32_t kLeftCtrl = 224;
+constexpr std::uint32_t kRightSuper = 231;
 constexpr float kGripReach = 8.0F;
 constexpr float kCardReach = 12.0F;
 constexpr float kNotch = 0.05F;
@@ -30,6 +34,11 @@ bool Within(const std::optional<Rect>& at, std::int32_t x, std::int32_t y, std::
     if (!at) return false;
     const auto more = static_cast<std::uint32_t>(2 * reach);
     return Rect{at->x - reach, at->y - reach, at->width + more, at->height + more}.Contains(x, y);
+}
+
+// Whether a text box has no use for it, unlike letters or Insert and Home, which move its caret.
+bool FreeWhileTyping(std::uint32_t code) {
+    return (code >= kF1 && code <= kF12) || (code >= kF13 && code <= kF24) || code >= kMouseKeys;
 }
 
 bool Overlap(std::int32_t a, std::uint32_t a_size, std::int32_t b, std::uint32_t b_size) {
@@ -145,10 +154,11 @@ bool Editor::OnKey(const KeyInput& key) {
         return open();
     }
     if (key.repeat && swallow_ != 0 && key.scancode == swallow_) return true;
-    const std::uint32_t wanted = key_.load(std::memory_order_relaxed);
-    // Insert, Home and the like move the caret in a text box; the function keys do nothing there.
-    const bool free = !key.typing || (key.scancode >= kF1 && key.scancode <= kF12);
-    const bool toggles = wanted != 0 && key.scancode == wanted && !key.repeat && !key.modified && (free || open());
+    const std::uint32_t wanted = this->key();
+    const bool free = !key.typing || FreeWhileTyping(key.scancode);
+    // Ctrl going down counts as modified by itself.
+    const bool alone = !key.modified || (key.scancode >= kLeftCtrl && key.scancode <= kRightSuper);
+    const bool toggles = wanted != 0 && key.scancode == wanted && !key.repeat && alone && (free || open());
     if (toggles || (open() && key.scancode == kEscape && !key.repeat)) {
         swallow_ = key.scancode;
         open() ? Close() : Open(PanelScale(key.scale > 0.0F ? key.scale : 1.0F, key.height));

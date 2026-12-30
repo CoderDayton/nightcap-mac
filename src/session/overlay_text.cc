@@ -3,13 +3,15 @@
 
 #include "nightcap/session/overlay_text.h"
 
-#include <SDL3/SDL.h>
-
 #include <memory>
 
 #include "hud_raster.h"
+#include "nightcap/config/bindable_keys.h"
+#include "nightcap/overlay/editor.h"
 
 namespace nightcap::session {
+
+static_assert(overlay::kMouseKeys == config::kMouseKeys);
 
 overlay::TextDrawer MakeTextDrawer(const std::filesystem::path& font_folder) {
     return [raster = std::make_shared<hud::Raster>(font_folder)](const std::string& text, float size) {
@@ -18,9 +20,8 @@ overlay::TextDrawer MakeTextDrawer(const std::filesystem::path& font_folder) {
 }
 
 std::string KeyName(std::uint32_t scancode) {
-    if (scancode == SDL_SCANCODE_PAGEUP) return "Page Up";
-    if (scancode == SDL_SCANCODE_PAGEDOWN) return "Page Down";
-    return SDL_GetScancodeName(static_cast<SDL_Scancode>(scancode));
+    const config::BindableKey* key = config::FindKeyByCode(static_cast<int>(scancode));
+    return key != nullptr ? std::string(key->label) : std::string();
 }
 
 overlay::KeysSettings KeysFrom(const config::OverlaySettings& settings) {

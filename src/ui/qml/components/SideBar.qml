@@ -186,7 +186,7 @@ Rectangle {
 
             visible: bar.pagesShown
             Layout.fillWidth: true
-            Layout.bottomMargin: Style.unit * 3
+            Layout.bottomMargin: Style.unit * 2
             implicitHeight: Style.px(38)
             font.pixelSize: Style.textBody
             Accessible.name: qsTr("Search settings")

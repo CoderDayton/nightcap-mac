@@ -33,6 +33,8 @@ struct Snowflake {};
 struct Color {};
 struct Verbatim {};
 struct Rate {};
+// "off", or a name from BindableKeys.
+struct Bind {};
 template <class E>
 struct Named {
     E value;
@@ -69,11 +71,6 @@ inline constexpr Named<OverlayPosition> kOverlayPositions[] = {
 // The overlay wakes every 250 ms, so only whole steps of it are offered.
 inline constexpr Named<int> kOverlayIntervals[] = {
     {250, "250"}, {500, "500"}, {1000, "1000"}, {2000, "2000"}, {4000, "4000"}};
-// SDL scancodes. F9 and F12 are Roblox's, F11 is fullscreen.
-inline constexpr Named<int> kOverlayEditKeys[] = {{0, "off"},   {58, "f1"},      {59, "f2"},    {60, "f3"},
-                                                  {61, "f4"},   {62, "f5"},      {63, "f6"},    {64, "f7"},
-                                                  {65, "f8"},   {67, "f10"},     {72, "pause"}, {73, "insert"},
-                                                  {74, "home"}, {75, "page_up"}, {77, "end"},   {78, "page_down"}};
 inline constexpr Named<KeysStyle> kKeysStyles[] = {
     {KeysStyle::kKeycaps, "keycaps"}, {KeysStyle::kOutline, "outline"}, {KeysStyle::kPill, "pill"}};
 inline constexpr Named<KeysPreset> kKeysPresets[] = {
@@ -200,7 +197,7 @@ void Visit(S& s, F&& key) {
     key("overlay.position", "NIGHTCAP_OVERLAY_POSITION", s.overlay.position, Names<OverlayPosition>{kOverlayPositions});
     key("overlay.update_interval_ms", "NIGHTCAP_OVERLAY_UPDATE_INTERVAL_MS", s.overlay.update_interval_ms,
         Names<int>{kOverlayIntervals});
-    key("overlay.edit_key", "NIGHTCAP_OVERLAY_EDIT_KEY", s.overlay.edit_key, Names<int>{kOverlayEditKeys});
+    key("overlay.edit_key", "NIGHTCAP_OVERLAY_EDIT_KEY", s.overlay.edit_key, Bind{});
     key("overlay.keys", "NIGHTCAP_OVERLAY_KEYS", s.overlay.keys, Flag{});
     key("overlay.keys_style", "NIGHTCAP_OVERLAY_KEYS_STYLE", s.overlay.keys_style, Names<KeysStyle>{kKeysStyles});
     key("overlay.keys_preset", "NIGHTCAP_OVERLAY_KEYS_PRESET", s.overlay.keys_preset, Names<KeysPreset>{kKeysPresets});
@@ -417,7 +414,7 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"overlay.update_interval_ms", "500", false,
      "How often the frame rate and ping change, in milliseconds: 250, 500, 1000,\n2000 or 4000 (default: 500)."},
     {"overlay.edit_key", "f8", false,
-     "Key that lets you drag the overlays around: off, f1 to f8, f10, pause, insert,\nhome, end, page_up or page_down "
+     "Key or mouse button that lets you move and resize the overlays, such as f8,\nleft_alt or mouse_4, or off "
      "(default: f8)."},
     {"overlay.keys", "false", false, "Show the keys and mouse buttons you press (default: false)."},
     {"overlay.keys_style", "keycaps", false, "How they look: keycaps, outline or pill (default: keycaps)."},

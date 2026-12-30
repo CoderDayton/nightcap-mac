@@ -18,8 +18,11 @@
 
 namespace nightcap::overlay {
 
+// Mouse buttons are numbered from here, above SDL's last scancode (511).
+inline constexpr std::uint32_t kMouseKeys = 512;
+
 struct KeyInput {
-    std::uint32_t scancode = 0;  // as SDL numbers them; 0 is none
+    std::uint32_t scancode = 0;  // as SDL numbers them, or kMouseKeys plus a mouse button; 0 is none
     bool pressed = false;
     bool repeat = false;
     bool modified = false;
@@ -53,6 +56,8 @@ public:
     // Before any input reaches it.
     void SetControls(Controls controls) { controls_ = std::move(controls); }
     void SetKey(std::uint32_t scancode) { key_.store(scancode, std::memory_order_relaxed); }
+
+    std::uint32_t key() const { return key_.load(std::memory_order_relaxed); }
 
     bool open() const { return attachment_ != nullptr; }
     void Close();

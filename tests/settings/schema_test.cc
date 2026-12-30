@@ -53,9 +53,9 @@ TEST(LayoutTest, TabsInTheDesignOrderWithUniqueGroupIds) {
             EXPECT_FALSE(group.title.empty());
         }
     }
-    EXPECT_EQ(titles,
-              (std::vector<std::string_view>{
-                  "Game", "Graphics", "Mods", "FFlags", "Network", "Discord", "Appearance", "Launcher", "System"}));
+    EXPECT_EQ(titles, (std::vector<std::string_view>{
+                          "Game", "Overlays", "Graphics", "Mods", "FFlags", "Network", "Discord", "Appearance",
+                          "Launcher", "System"}));
     EXPECT_EQ(FindPage("nowhere"), nullptr);
 }
 
@@ -118,7 +118,8 @@ TEST(LayoutTest, HowFramesAreDrawnHasAPageOfItsOwn) {
     };
     on("graphics", {"graphics.frame_rate_limit", "graphics.upscaler", "graphics.anti_aliasing", "graphics.sharpness",
                     "graphics.bloom", "graphics.bloom_threshold", "graphics.gpu", "performance.gamemode"});
-    on("game", {"window.high_dpi", "input.system_cursor", "overlay.fps", "performance.mangohud"});
+    on("game", {"window.high_dpi", "input.system_cursor"});
+    on("overlays", {"overlay.edit_key", "overlay.fps", "overlay.location", "overlay.keys", "performance.mangohud"});
     on("game",
        {"audio.output_device", "launch.wrapper", "runtime.headless", "runtime.do_not_disturb", "appearance.theme"});
     on("launcher", {"launcher.after_play", "runtime.app_menu_entry"});

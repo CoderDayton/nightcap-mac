@@ -38,6 +38,7 @@ class SettingItem : public QObject {
     Q_PROPERTY(QVariant value READ value NOTIFY valueChanged)
     Q_PROPERTY(QString choice READ choice NOTIFY valueChanged)
     Q_PROPERTY(qint64 number READ number NOTIFY valueChanged)
+    Q_PROPERTY(QString keyLabel READ keyLabel NOTIFY valueChanged)
     Q_PROPERTY(bool changed READ changed NOTIFY valueChanged)
     Q_PROPERTY(bool active READ active NOTIFY stateChanged)
     Q_PROPERTY(QString conflict READ conflict NOTIFY stateChanged)
@@ -59,7 +60,8 @@ public:
         ChoiceOrFile,
         Slider,
         PresetSlider,
-        Picture
+        Picture,
+        KeyBind
     };
     Q_ENUM(Kind)
 
@@ -82,6 +84,7 @@ public:
     QVariant value() const;
     QString choice() const;
     qint64 number() const;
+    QString keyLabel() const;
     bool changed() const;
     bool active() const;
     QString conflict() const;
@@ -99,6 +102,8 @@ public:
     Q_INVOKABLE bool set(const QVariant& value);
     Q_INVOKABLE bool choose(const QString& choice);
     Q_INVOKABLE bool setNumber(qint64 number);
+    Q_INVOKABLE bool recordKey(quint32 native_scan_code);
+    Q_INVOKABLE bool recordButton(int button);
     Q_INVOKABLE void reset();
     Q_INVOKABLE void trigger();
     Q_INVOKABLE void dismissError();

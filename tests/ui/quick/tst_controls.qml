@@ -90,7 +90,8 @@ TestCase {
             {"tag": "file", "kind": SettingItem.File},
             {"tag": "device", "kind": SettingItem.Device},
             {"tag": "host and port", "kind": SettingItem.HostPort},
-            {"tag": "action", "kind": SettingItem.Action}
+            {"tag": "action", "kind": SettingItem.Action},
+            {"tag": "key", "kind": SettingItem.KeyBind}
         ]
     }
     function test_every_kind_has_an_accessible_name(data) {
@@ -232,6 +233,48 @@ TestCase {
         compare(setting.choice, setting.choices[other].value)
         pressReset(row)
         compare(setting.choice, initial)
+    }
+
+    function test_a_key_is_set_by_pressing_it() {
+        const setting = harness.item("overlay.edit_key")
+        const row = make(setting)
+        setting.reset()
+        const recorder = row.control.item
+        const button = findChild(recorder, "record")
+        compare(button.text, "F8")
+
+        // Key, its Linux number and what it is saved as. Enter and Space would press the button themselves.
+        for (const [key, number, name] of [[Qt.Key_F9, 67, "f9"], [Qt.Key_Control, 29, "left_ctrl"],
+                                           [Qt.Key_Space, 57, "space"], [Qt.Key_Return, 28, "enter"],
+                                           [Qt.Key_Tab, 15, "tab"]]) {
+            mouseClick(button)
+            verify(recorder.recording, name)
+            harness.press(button, key, number + 8)
+            compare(setting.choice, name)
+            verify(!recorder.recording, name)
+            tryVerify(() => button.activeFocus)
+        }
+        for (const [side, name] of [[Qt.BackButton, "mouse_4"], [Qt.ForwardButton, "mouse_5"],
+                                    [Qt.MiddleButton, "mouse_middle"], [Qt.LeftButton, "mouse_middle"]]) {
+            mouseClick(button)
+            mouseClick(button, button.width / 2, button.height / 2, side)
+            compare(setting.choice, name)
+            verify(!recorder.recording, name)
+        }
+
+        mouseClick(button)
+        harness.press(button, Qt.Key_VolumeUp, 115 + 8)
+        verify(recorder.recording && recorder.refused)
+        harness.press(button, Qt.Key_Escape, 1 + 8)
+        verify(!recorder.recording)
+        compare(setting.choice, "mouse_middle")
+
+        const unset = findChild(recorder, "unset")
+        mouseClick(unset)
+        compare(setting.choice, "off")
+        verify(!unset.visible)
+        pressReset(row)
+        compare(setting.choice, "f8")
     }
 
     function test_an_inactive_setting_is_disabled_and_says_why() {

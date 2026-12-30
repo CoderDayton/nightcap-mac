@@ -149,6 +149,21 @@ TEST_F(EditorTest, ATextBoxKeepsTheKeysItUses) {
     EXPECT_FALSE(editor_.OnKey({.scancode = 0, .pressed = true}));
 }
 
+TEST_F(EditorTest, AModifierOrAMouseButtonCanBeTheKey) {
+    constexpr std::uint32_t kLeftAlt = 226;
+    editor_.SetKey(kLeftAlt);
+    EXPECT_TRUE(editor_.OnKey({.scancode = kLeftAlt, .pressed = true, .modified = true}));
+    EXPECT_TRUE(editor_.open());
+    EXPECT_TRUE(Up(kLeftAlt));
+    editor_.Close();
+    editor_.SetKey(kMouseKeys + 4);
+    EXPECT_TRUE(editor_.OnKey({.scancode = kMouseKeys + 4, .pressed = true, .typing = true}));
+    EXPECT_TRUE(Up(kMouseKeys + 4));
+    EXPECT_TRUE(Down(kMouseKeys + 4));
+    EXPECT_FALSE(editor_.open());
+    EXPECT_TRUE(Up(kMouseKeys + 4));
+}
+
 TEST_F(EditorTest, DraggingMovesAnItemAndSavesItWhenDropped) {
     Open();
     Mouse(Kind::kPress, 60, 550);

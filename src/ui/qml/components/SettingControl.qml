@@ -17,7 +17,7 @@ Loader {
     property real minimum: control.setting.minimum
     readonly property list<Component> kinds: [
         toggle, combo, combo, frameRate, number, text, secret, file, combo, text, action, choiceOrFile, slider,
-        presetSlider, picture
+        presetSlider, picture, keyBind
     ]
     readonly property bool typed: control.setting.kind === SettingItem.Text || control.setting.kind === SettingItem.Secret
         || control.setting.kind === SettingItem.File || control.setting.kind === SettingItem.HostPort
@@ -262,6 +262,14 @@ Loader {
         id: picture
 
         PictureControl {
+            item: control.setting
+            label: control.label
+        }
+    }
+    Component {
+        id: keyBind
+
+        KeyRecorder {
             item: control.setting
             label: control.label
         }
