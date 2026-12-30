@@ -6,6 +6,7 @@
 
 #include <chrono>
 #include <cstdlib>
+#include <functional>
 #include <memory>
 #include <string_view>
 #include <thread>
@@ -181,6 +182,56 @@ TEST_F(MouseGrabSdlTest, AnchorsAtThePressNotTheLaterMotion) {
     Where(&x, &y);
     EXPECT_NEAR(x, 300, 1);
     EXPECT_NEAR(y, 200, 1);
+}
+
+// Studio's lock while one of its menus is open. A pump that finds no end is stopped by moving the pointer off the menu.
+TEST_F(MouseGrabSdlTest, ALockedPointerReachingAMenuKeepsThePumpGoing) {
+    struct Crossings {
+        std::function<void()> stop;
+        int entered = 0;
+    } crossings{[this] { Move(300, 200); }};
+    SDL_Window* const menu =
+        SDL_CreatePopupWindow(window_, 400, 300, 200, 200, SDL_WINDOW_POPUP_MENU | SDL_WINDOW_NOT_FOCUSABLE);
+    ASSERT_NE(menu, nullptr) << SDL_GetError();
+    SDL_SyncWindow(menu);
+    // SDL raises the window it grabs for. A window manager keeps the menu above it; this one ignores the raise.
+    XSetInputFocus(display_, xwindow_, RevertToParent, CurrentTime);
+    Display* const manager = XOpenDisplay(nullptr);
+    ASSERT_NE(manager, nullptr);
+    XSelectInput(manager, DefaultRootWindow(manager), SubstructureRedirectMask);
+    XSync(manager, False);
+    Dispatch();
+    ASSERT_EQ(SDL_GetKeyboardFocus(), window_);
+    const SDL_EventFilter count = [](void* context, SDL_Event* event) {
+        auto* const seen = static_cast<Crossings*>(context);
+        if (event->type == SDL_EVENT_WINDOW_MOUSE_ENTER && ++seen->entered == 500) seen->stop();
+        return true;
+    };
+    SDL_AddEventWatch(count, &crossings);
+
+    OutsideLock lock;
+    Right(true);
+    Dispatch();
+    lock.Follow(window_, false);
+    Dispatch();
+    ASSERT_EQ(lock.window(), window_);
+    Move(kWindowX + 500, kWindowY + 400);
+    Dispatch();
+    EXPECT_EQ(SDL_GetKeyboardFocus(), window_);
+    Right(false);
+    Dispatch();
+    EXPECT_LT(crossings.entered, 10);
+    EXPECT_EQ(SDL_GetMouseFocus(), window_);
+    lock.Release();
+    Dispatch();
+
+    Move(kWindowX + 480, kWindowY + 380);
+    Dispatch();
+    EXPECT_EQ(SDL_GetMouseFocus(), menu);
+    EXPECT_LT(crossings.entered, 20);
+    SDL_RemoveEventWatch(count, &crossings);
+    SDL_DestroyWindow(menu);
+    XCloseDisplay(manager);
 }
 
 TEST_F(MouseGrabSdlTest, FocusLossDoesNotPullThePointerBack) {

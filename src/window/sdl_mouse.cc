@@ -12,6 +12,7 @@
 
 #include "nightcap/graphics/surface_commits.h"
 #include "window/theme_cursor.h"
+#include "window/x11_held_crossings.h"
 
 namespace nightcap::window {
 namespace {
@@ -154,6 +155,7 @@ void OutsideLock::Follow(SDL_Window* window, bool xwayland) {
     // SDL drops a held pointer's positions without this.
     const char* const driver = SDL_GetCurrentVideoDriver();
     if (driver != nullptr && std::strcmp(driver, "wayland") == 0) SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_WARP_MOTION, "1");
+    HoldCrossings(window);
     window_ = window;
     anchor_ = WindowPoint{x, y};
     motion_.Begin();
@@ -173,6 +175,7 @@ void OutsideLock::Release() {
     const graphics::SurfaceCommits::Hold commits = graphics::WindowSurfaceCommits().ForCommit();
     SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_WARP_MOTION, "0");
     Pin();
+    ReleaseCrossings();
     SDL_SetWindowRelativeMouseMode(window_, false);
     window_ = nullptr;
 }
