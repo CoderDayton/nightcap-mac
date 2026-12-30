@@ -65,10 +65,10 @@ constexpr Choice kBloomThresholds[] = {
 constexpr Choice kThemes[] = {{"system", "System"}, {"light", "Light"}, {"dark", "Dark"}};
 constexpr Alias kThemeAliases[] = {{"roblox", "system"}};
 constexpr Choice kPositions[] = {
-    {"top_center", "Top centre"},
+    {"top_center", "Top center"},
     {"top_right", "Top right"},
     {"bottom_left", "Bottom left"},
-    {"bottom_center", "Bottom centre"},
+    {"bottom_center", "Bottom center"},
     {"bottom_right", "Bottom right"}};
 constexpr Choice kUpdateIntervals[] = {
     {"250", "0.25 s"}, {"500", "0.5 s"}, {"1000", "1 s"}, {"2000", "2 s"}, {"4000", "4 s"}};
@@ -283,7 +283,7 @@ std::vector<Setting> Rows() {
         {.key = "overlay.location",
          .control = Control::kToggle,
          .label = "Show after joining",
-         .help = "A popup at the top center.",
+         .help = "A popup with where the server is.",
          .legacy_key = "overlay.server_info"},
         {.key = "overlay.location_flag",
          .control = Control::kToggle,
@@ -298,21 +298,21 @@ std::vector<Setting> Rows() {
          .step = 1,
          .active_when_any = kNeedsLocation,
          .inactive_reason = "Needs the popup on"},
-        Toggle("overlay.fps", "Frame rate"),
+        Toggle("overlay.fps", "FPS", "The game's frame rate."),
         Toggle("overlay.ping", "Ping"),
         {.key = "overlay.position",
          .control = Control::kChoice,
          .label = "Position",
          .choices = kPositions,
          .active_when_any = kNeedsAStat,
-         .inactive_reason = "Needs frame rate or ping shown"},
+         .inactive_reason = "Needs ping or FPS shown"},
         {.key = "overlay.update_interval_ms",
          .control = Control::kChoice,
          .label = "Update every",
          .help = "How often the frame rate and ping change.",
          .choices = kUpdateIntervals,
          .active_when_any = kNeedsAStat,
-         .inactive_reason = "Needs frame rate or ping shown"},
+         .inactive_reason = "Needs ping or FPS shown"},
         {.key = "overlay.edit_key",
          .control = Control::kKey,
          .label = "Edit key",

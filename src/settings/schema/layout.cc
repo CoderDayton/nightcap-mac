@@ -95,13 +95,12 @@ constexpr Row kLocationRows[] = {
     {.keys = At(kLocationKeys, 0), .hint = "Instead of the country code"}};
 
 constexpr std::string_view kStatsKeys[] = {
-    "overlay.fps", "overlay.ping", "overlay.position", "overlay.update_interval_ms", "performance.mangohud"};
+    "overlay.ping", "overlay.fps", "overlay.position", "overlay.update_interval_ms"};
 constexpr Row kStatsRows[] = {
-    {.keys = At(kStatsKeys, 0), .section = "Nightcap"},
-    {.keys = At(kStatsKeys, 1), .section = "Nightcap"},
-    {.keys = At(kStatsKeys, 2), .section = "Nightcap"},
-    {.keys = At(kStatsKeys, 3), .section = "Nightcap"},
-    {.keys = At(kStatsKeys, 4), .hint = "Overlay on Vulkan; MangoHud must be installed", .section = "MangoHud"}};
+    {.keys = At(kStatsKeys, 0)},
+    {.keys = At(kStatsKeys, 1)},
+    {.keys = At(kStatsKeys, 2), .hint = "Choosing another one puts it back if you dragged it"},
+    {.keys = At(kStatsKeys, 3)}};
 
 constexpr std::string_view kPressKeys[] = {"overlay.keys_style", "overlay.keys_preset", "overlay.keys_mouse"};
 constexpr Row kPressRows[] = {
@@ -333,9 +332,10 @@ constexpr Group kGame[] = {
      "Starting"}};
 constexpr Group kOverlays[] = {
     {"move", "Edit in game", "Move, resize and switch overlays while you play", kMoveRows},
-    {"stats", "Ping and FPS", "Frame rate and ping while you play", kStatsRows},
-    {"location", "Server location", "A popup at the top centre after joining", kLocationRows, "overlay.location"},
-    {"keys", "Keys and mouse", "What you press, on screen for your clips", kPressRows, "overlay.keys"}};
+    {"stats", "Ping/FPS", "On screen while you play", kStatsRows},
+    {"location", "Server location", "A popup after joining", kLocationRows, "overlay.location"},
+    {"keys", "Keys and mouse", "What you press, on screen for your clips", kPressRows, "overlay.keys"},
+    {"mangohud", "MangoHud", "More detailed stats, on Vulkan. MangoHud must be installed", {}, "performance.mangohud"}};
 constexpr Group kAppearance[] = {
     {"launcher_theme",
      "Theme",

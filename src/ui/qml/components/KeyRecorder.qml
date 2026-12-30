@@ -13,12 +13,14 @@ RowLayout {
     property bool recording: false
     property bool refused: false
 
-    function start() {
+    objectName: "keyRecorder"
+
+    function open() {
         recorder.refused = false
         recorder.recording = true
         listener.forceActiveFocus()
     }
-    function stop() {
+    function close() {
         recorder.recording = false
     }
 
@@ -34,7 +36,7 @@ RowLayout {
             : recorder.refused ? qsTr("Try another one") : qsTr("Press a key…")
         tip: recorder.item.help
         Accessible.name: qsTr("%1: %2").arg(recorder.label).arg(button.text)
-        onClicked: recorder.start()
+        onClicked: recorder.open()
     }
     PushButton {
         objectName: "unset"
@@ -53,7 +55,7 @@ RowLayout {
         visible: recorder.recording || listener.activeFocus
         Layout.preferredWidth: 0
         Layout.leftMargin: -recorder.spacing
-        onActiveFocusChanged: if (!listener.activeFocus) recorder.stop()
+        onActiveFocusChanged: if (!listener.activeFocus) recorder.close()
         Keys.onShortcutOverride: event => event.accepted = recorder.recording
         Keys.onPressed: event => {
             event.accepted = true
@@ -61,7 +63,7 @@ RowLayout {
             if (!recorder.recording || event.isAutoRepeat)
                 return
             if (event.key === Qt.Key_Escape || recorder.item.recordKey(event.nativeScanCode))
-                recorder.stop()
+                recorder.close()
             else
                 recorder.refused = true
         }
@@ -81,7 +83,7 @@ RowLayout {
             acceptedButtons: Qt.AllButtons
             onPressed: mouse => {
                 recorder.item.recordButton(mouse.button)
-                recorder.stop()
+                recorder.close()
                 button.forceActiveFocus()
             }
         }

@@ -282,6 +282,8 @@ TestCase {
         const row = make(setting)
         verify(setting.inactiveReason !== "")
         compare(row.message, setting.inactiveReason)
+        row.quietReason = true
+        compare(row.message, "A hint")
         verify(!row.control.enabled)
         const before = setting.value
         mouseClick(row.control.item)
