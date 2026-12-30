@@ -59,8 +59,8 @@ struct Spot {
 using Spots = std::array<std::optional<Spot>, kItemCount>;
 
 Spot SpotOf(const Rect& item, Size view, float scale);
-// Keeps `corner` where it is while the item changes size.
-Spot SpotHolding(const Rect& item, Corner corner, Size view, float scale);
+// Keeps `corner`, or without one the middle, where it is while the item changes size.
+Spot SpotHolding(const Rect& item, std::optional<Corner> corner, Size view, float scale);
 Rect PlaceAt(const Spot& spot, Size item, Size view, float scale);
 
 }

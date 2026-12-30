@@ -12,7 +12,8 @@
 
 namespace nightcap::overlay {
 
-// A setting on an item's card: one of a few options. The names must outlive the card.
+// A setting on an item's card: one of a few options, or without any a switch that is off at 0 and on at 1. The names must
+// outlive the card.
 struct Choice {
     std::string_view label;
     std::vector<std::string_view> options;

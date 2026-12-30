@@ -35,7 +35,18 @@ Spot SpotOf(const Rect& item, Size view, float scale) {
     return Spot{x_edge, x, y_edge, y, {}};
 }
 
-Spot SpotHolding(const Rect& item, Corner corner, Size view, float scale) {
+Spot SpotHolding(const Rect& item, std::optional<Corner> corner, Size view, float scale) {
+    if (!corner) {
+        const auto off_middle = [&](std::int32_t at, std::uint32_t size, std::uint32_t whole) {
+            return static_cast<float>((at + size / 2.0 - whole / 2.0) / static_cast<double>(scale));
+        };
+        return Spot{
+            Edge::kMiddle,
+            off_middle(item.x, item.width, view.width),
+            Edge::kMiddle,
+            off_middle(item.y, item.height, view.height),
+            {}};
+    }
     const bool right = corner == Corner::kTopRight || corner == Corner::kBottomRight;
     const bool bottom = corner == Corner::kBottomLeft || corner == Corner::kBottomRight;
     const auto far_off = [](std::uint32_t whole, std::int32_t at, std::uint32_t size) {

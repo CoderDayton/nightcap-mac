@@ -140,9 +140,9 @@ public:
     // The position setting an item starts from. A spot dragged from another one is dropped.
     void SetBase(Item item, const std::string& base);
     void Move(Item item, const Rect& to);
-    // Until it is moved again, the item grows and shrinks away from `corner`.
-    void Hold(Item item, Corner corner);
-    // Ends that. A picture still being drawn at the last size keeps the corner too.
+    // Until it is moved again, the item grows and shrinks from `from`, away from its `corner` or without one its middle.
+    void Hold(Item item, const Rect& from, std::optional<Corner> corner);
+    // Ends that. A picture still being drawn at the last size is held too.
     void Settle(Item item);
     // Every item back to its place and look from before edit mode was ever used.
     void Reset();

@@ -364,7 +364,7 @@ TEST_F(ServerInfoOverlayTest, EditModeShowsWhatIsOffAndSwitchingItOnSavesIt) {
         stack_->NoteView(1280, 720, 1.0F);
         return stack_->Where(kItem) && stack_->Where(overlay::Item::kLocation);
     }));
-    EXPECT_EQ(stack_->NameOf(kItem), "FPS and ping") << "both, never having been on";
+    EXPECT_EQ(stack_->NameOf(kItem), "Ping/FPS");
     EXPECT_FALSE(overlay->hooks_installed());
 
     controls.turn(kItem, true);
@@ -372,7 +372,7 @@ TEST_F(ServerInfoOverlayTest, EditModeShowsWhatIsOffAndSwitchingItOnSavesIt) {
     EXPECT_EQ(saved("overlay.fps").value, "true");
     EXPECT_TRUE(stack_->on(kItem));
     Write("version: 1\noverlay:\n  fps: false\n  ping: true\n");
-    ASSERT_TRUE(Eventually([&] { return stack_->NameOf(kItem) == "Ping"; }));
+    ASSERT_TRUE(Eventually([&] { return controls.choices(kItem)[1].chosen == 0U; }));
     controls.turn(kItem, false);
     ASSERT_TRUE(Eventually([&] { return !overlay->hooks_installed() && saved("overlay.ping").value == "false"; }));
     controls.turn(kItem, true);
@@ -381,6 +381,35 @@ TEST_F(ServerInfoOverlayTest, EditModeShowsWhatIsOffAndSwitchingItOnSavesIt) {
     controls.turn(kItem, false);
     edit(false);
     EXPECT_TRUE(Eventually([&] { return !overlay->worker_running(); }));
+}
+
+TEST_F(ServerInfoOverlayTest, PingAndFpsAreSwitchesOnOneCardAndTheLastOneOffTurnsItOff) {
+    constexpr auto kItem = overlay::Item::kStats;
+    config::OverlaySettings settings;
+    settings.fps = settings.ping = true;
+    const auto overlay = Make(settings);
+    overlay->Start();
+    const overlay::Controls controls = overlay->Controls();
+    const auto saved = [&](std::string_view key) {
+        return config::GetConfigValue(test_support::ReadFile(File()), key).value;
+    };
+    const auto on = [&] {
+        const std::vector<overlay::Choice> choices = controls.choices(kItem);
+        return std::pair(choices[0].chosen, choices[1].chosen);
+    };
+    EXPECT_EQ(controls.choices(kItem)[0].label, "Ping");
+    EXPECT_EQ(controls.choices(kItem)[1].label, "FPS");
+    EXPECT_EQ(on(), std::pair(std::size_t{1}, std::size_t{1}));
+    controls.choose(kItem, 1, 0);
+    EXPECT_EQ(on(), std::pair(std::size_t{1}, std::size_t{0}));
+    EXPECT_TRUE(stack_->on(kItem));
+    ASSERT_TRUE(Eventually([&] { return saved("overlay.fps") == "false"; }));
+    controls.choose(kItem, 0, 0);
+    EXPECT_FALSE(stack_->on(kItem));
+    ASSERT_TRUE(Eventually([&] { return saved("overlay.ping") == "false"; }));
+    controls.turn(kItem, true);
+    ASSERT_TRUE(Eventually([&] { return saved("overlay.ping") == "true"; }));
+    EXPECT_EQ(on(), std::pair(std::size_t{1}, std::size_t{0})) << "only what was on last";
 }
 
 TEST_F(ServerInfoOverlayTest, AClickJustBeforeTheGameClosesIsStillSaved) {

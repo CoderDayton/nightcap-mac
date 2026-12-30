@@ -84,10 +84,14 @@ float AlongSize(float size) { return (size - kSmallestSize) / (kLargestSize - kS
 
 Toolbar Panels::PaintToolbar(const ToolbarLook& look) {
     const float scale = look.scale, edge = std::max(1.0F, scale);
-    const std::optional<TextMask> hint =
-        text_(look.nothing_on ? "Click an overlay to turn it on" : "Drag to move, scroll to resize", kText * scale);
-    const std::optional<TextMask> more =
-        text_(look.nothing_on ? "Then drag it anywhere" : "Hold Shift for a grid", kText * scale);
+    const std::optional<TextMask> hint = text_(look.pulling      ? "Hold Shift to resize"
+                                               : look.nothing_on ? "Click an overlay to turn it on"
+                                                                 : "Drag to move, scroll to resize",
+                                               kText * scale);
+    const std::optional<TextMask> more = text_(look.pulling      ? "from the center"
+                                               : look.nothing_on ? "Then drag it anywhere"
+                                                                 : "Hold Shift for a grid",
+                                               kText * scale);
     const std::optional<TextMask> reset = text_("Reset", kText * scale), key = text_(look.key, kKeyText * scale);
     if (!hint || !more || !reset || !key) return {};
 
@@ -152,13 +156,15 @@ Card Panels::PaintCard(const CardLook& look) {
     card.track_length = (kTrackLength + width - kCardWidth) * scale;
     canvas.Text(*name, left, kTitleMiddle * scale, kInk);
 
+    const auto flip = [&](float middle, bool on) {
+        const float round = kSwitchHeight * scale / 2.0F, reach = kSwitchReach * scale;
+        const Point from{right - kSwitchWidth * scale, middle - round}, to{right, middle + round};
+        canvas.Round(from, to, round, on ? kInk : kFaint);
+        canvas.Disc({on ? to.x - round : from.x + round, middle}, kSwitchKnob * scale, on ? kPanel : kInk);
+        return Around(from.x - reach, from.y - reach, to.x - from.x + 2.0F * reach, to.y - from.y + 2.0F * reach);
+    };
     // Always on: an item that is off has no card.
-    const float switch_top = (kTitleMiddle - kSwitchHeight / 2.0F) * scale, reach = kSwitchReach * scale;
-    const Point from{right - kSwitchWidth * scale, switch_top}, to{right, switch_top + kSwitchHeight * scale};
-    const float round = kSwitchHeight * scale / 2.0F;
-    canvas.Round(from, to, round, kInk);
-    canvas.Disc({to.x - round, kTitleMiddle * scale}, kSwitchKnob * scale, kPanel);
-    card.toggle = Around(from.x - reach, from.y - reach, to.x - from.x + 2.0F * reach, to.y - from.y + 2.0F * reach);
+    card.toggle = flip(kTitleMiddle * scale, true);
 
     const auto slider = [&](const TextMask& label, const TextMask& now, float at, float along, Point& handle) {
         const float middle = at * scale, half = kTrackThickness * scale / 2.0F;
@@ -184,6 +190,11 @@ Card Panels::PaintCard(const CardLook& look) {
         const float radius = kOptionRadius * scale, each = kOptionWidth * scale;
         if (const auto label = text_(std::string(choice.label), kSmallText * scale)) {
             canvas.Text(*label, left, middle, kSoftInk);
+        }
+        if (choice.options.empty()) {
+            const bool on = choice.chosen != 0;
+            card.options.push_back({flip(middle, on), row, on ? 0U : 1U, true});
+            continue;
         }
         canvas.Round({card.track, top}, {card.track + static_cast<float>(choice.options.size()) * each, bottom}, radius,
                      kWell);

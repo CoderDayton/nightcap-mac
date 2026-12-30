@@ -40,5 +40,14 @@ TEST(Spot, HoldsACornerWhileTheItemChangesSize) {
               (Rect{400, 260, 200, 80}));
 }
 
+TEST(Spot, HoldsTheMiddleUntilTheScreensEdgeIsInTheWay) {
+    const Size view{1000, 600};
+    const Spot spot = SpotHolding({500, 300, 100, 40}, std::nullopt, view, 2.0F);
+    EXPECT_EQ(PlaceAt(spot, {200, 80}, view, 2.0F), (Rect{450, 280, 200, 80}));
+    EXPECT_EQ(PlaceAt(spot, {50, 20}, view, 2.0F), (Rect{525, 310, 50, 20}));
+    const Spot corner = SpotHolding({0, 560, 100, 40}, std::nullopt, view, 1.0F);
+    EXPECT_EQ(PlaceAt(corner, {200, 80}, view, 1.0F), (Rect{0, 520, 200, 80}));
+}
+
 }
 }

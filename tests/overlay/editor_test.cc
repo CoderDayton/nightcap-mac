@@ -518,6 +518,27 @@ TEST_F(EditorTest, TheCardChangesAnItemsSettingsAndStaysPut) {
     EXPECT_NE(stack_->CardRect(), card) << "out of the item's way once the pointer has left it";
 }
 
+TEST_F(EditorTest, ASettingWithoutOptionsIsASwitchThatMayTurnTheItemOff) {
+    std::vector<std::size_t> asked;
+    editor_.SetControls(
+        {.choices = [&](Item) { return std::vector<Choice>{{"Ping", {}, 1}, {"FPS", {}, 0}}; },
+         .choose =
+             [&](Item item, std::size_t choice, std::size_t option) {
+                 asked.insert(asked.end(), {choice, option});
+                 if (choice == 0) stack_->Switch(item, false);
+             }});
+    Open();
+    Point(74, 550);
+    const Rect card = *stack_->CardRect();
+    EXPECT_EQ(card.height, 158U);
+    const float x = static_cast<float>(card.x + static_cast<std::int32_t>(card.width)) - 29;
+    Click(x, static_cast<float>(card.y) + 136);
+    EXPECT_EQ(asked, (std::vector<std::size_t>{1, 1}));
+    Click(x, static_cast<float>(card.y) + 106);
+    EXPECT_EQ(asked, (std::vector<std::size_t>{1, 1, 0, 0}));
+    EXPECT_EQ(stack_->CardRect(), std::nullopt);
+}
+
 TEST_F(EditorTest, TheOpacitySliderShowsTheRealThingWhileItIsHeld) {
     const auto solid = [&] { return Layer(Of(kFirstSolidLayer, Item::kStats)); };
     Open();
@@ -583,6 +604,36 @@ TEST_F(EditorTest, PullingACornerKeepsTheOneAcrossFromIt) {
     EXPECT_EQ(Stats(), (Rect{before.x, before.y, 200, 80}));
     Mouse(Kind::kRelease, right + 88, bottom + 28);
     EXPECT_EQ(Stats(), (Rect{before.x, before.y, 200, 80}));
+}
+
+TEST_F(EditorTest, ShiftResizesFromTheMiddleForAsLongAsItIsHeld) {
+    Open();
+    stack_->Move(Item::kStats, {400, 200, 100, 40});
+    Point(494, 234);
+    const auto hint = Layer(kToolbarLayer).bitmap;
+    Mouse(Kind::kPress, 494, 234);
+    EXPECT_NE(Layer(kToolbarLayer).bitmap, hint);
+    Mouse(Kind::kMove, 538, 248);
+    ShowStats();
+    EXPECT_EQ(Stats(), (Rect{400, 200, 145, 58}));
+    Shift(true);
+    ShowStats();
+    EXPECT_FLOAT_EQ(StatsStyle().size, 2.0F);
+    EXPECT_EQ(Stats(), (Rect{350, 180, 200, 80}));
+    Shift(false);
+    ShowStats();
+    EXPECT_EQ(Stats(), (Rect{400, 200, 145, 58}));
+    ShiftMove(538, 248);
+    ShowStats();
+    EXPECT_EQ(Stats(), (Rect{350, 180, 200, 80}));
+    Mouse(Kind::kRelease, 538, 248);
+    ShowStats();
+    EXPECT_EQ(Stats(), (Rect{350, 180, 200, 80}));
+    editor_.Close();
+    stack_->FinishSaving();
+    const std::optional<Spot> saved = Load(file_)->spots[static_cast<std::size_t>(Item::kStats)];
+    ASSERT_TRUE(saved);
+    EXPECT_EQ(PlaceAt(*saved, {200, 80}, {1000, 600}, 1.0F), (Rect{350, 180, 200, 80}));
 }
 
 TEST_F(EditorTest, TheCornerAcrossStaysWhenTheItemIsRedrawnAfterTheRelease) {

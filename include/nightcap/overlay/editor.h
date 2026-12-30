@@ -76,8 +76,11 @@ private:
     struct Pull {
         Item item = Item::kLocation;
         float size = 1.0F;
-        Pixel fixed;  // the corner across from the one being pulled
+        Rect from;
+        Corner fixed = Corner::kTopLeft;  // across from the one being pulled
         Pixel start;
+        Pixel pointer;
+        bool centered = false;  // Shift: the middle stays instead
     };
 
     struct Slide {

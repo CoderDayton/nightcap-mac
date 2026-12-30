@@ -44,7 +44,7 @@ std::shared_ptr<Editor> CurrentEditor() { return Slot().load(); }
 
 void Editor::Open(float scale) {
     const std::uint32_t key = key_.load(std::memory_order_relaxed);
-    toolbar_look_ = {scale, false, name_key_ ? name_key_(key) : std::string()};
+    toolbar_look_ = {.scale = scale, .key = name_key_ ? name_key_(key) : std::string()};
     card_look_ = {};
     attachment_ = stack_->Attach([] {});
     look_ = {};
@@ -68,6 +68,7 @@ void Editor::Resize(float scale) {
 }
 
 void Editor::PaintToolbar() {
+    toolbar_look_.pulling = resize_.has_value();
     toolbar_look_.nothing_on = true;
     for (std::size_t i = 0; i < kItemCount; ++i) {
         if (stack_->on(static_cast<Item>(i))) toolbar_look_.nothing_on = false;
@@ -93,8 +94,10 @@ void Editor::Publish() {
 Glow Editor::GlowNow() const {
     const Button hot = slide_ ? slide_->slider : pulls_ ? Button::kGrip : drag_ ? Button::kNone : hot_;
     const bool option = hot >= Button::kFirstOption;
-    Glow glow{glows_[static_cast<std::size_t>(option ? Button::kFirstOption : hot)]};
-    if (glow.bitmap == nullptr || (option && OptionOf(hot) >= card_.options.size())) return {};
+    if (option && OptionOf(hot) >= card_.options.size()) return {};
+    const Button like = !option ? hot : card_.options[OptionOf(hot)].is_switch ? Button::kSwitch : Button::kFirstOption;
+    Glow glow{glows_[static_cast<std::size_t>(like)]};
+    if (glow.bitmap == nullptr) return {};
     const auto middle = [](const Rect& at) {
         return Point{
             static_cast<float>(at.x) + static_cast<float>(at.width) / 2.0F,
@@ -293,17 +296,10 @@ void Editor::Press(Pixel at) {
     if (!was_on) Turn(*item, true);
     look_.card_at.reset();
     if (const std::optional<Corner> corner = was_on ? GripAt(*item, at) : std::nullopt) {
-        const Corner fixed = Opposite(*corner);
-        const bool right = fixed == Corner::kTopRight || fixed == Corner::kBottomRight;
-        const bool bottom = fixed == Corner::kBottomLeft || fixed == Corner::kBottomRight;
-        resize_ = Pull{
-            *item, stack_->StyleOf(*item).size,
-            Pixel{
-                rect->x + (right ? static_cast<std::int32_t>(rect->width) : 0),
-                rect->y + (bottom ? static_cast<std::int32_t>(rect->height) : 0)},
-            at};
-        stack_->Hold(*item, fixed);
+        resize_ = Pull{*item, stack_->StyleOf(*item).size, *rect, Opposite(*corner), at, at, shift_};
+        stack_->Hold(*item, *rect, shift_ ? std::nullopt : std::optional(resize_->fixed));
         look_.held = item;
+        PaintToolbar();
     } else if (rect->Contains(at.x, at.y)) {
         drag_ = Drag{*item, {at.x - rect->x, at.y - rect->y}, at};
         look_.held = item;
@@ -366,6 +362,8 @@ void Editor::Choose(Item item, const Card::Option& option) {
     // The item changes size, and the card would move out from under the pointer with it.
     look_.card_at = stack_->CardRect();
     controls_.choose(item, option.choice, option.option);
+    // It may have turned the item off.
+    PaintToolbar();
     PaintCard();
     Publish();
 }
@@ -398,13 +396,22 @@ void Editor::DragTo(Pixel at) {
 }
 
 void Editor::ResizeTo(Pixel at) {
-    const Pull& pull = *resize_;
-    const auto from_x = static_cast<float>(pull.start.x - pull.fixed.x),
-               from_y = static_cast<float>(pull.start.y - pull.fixed.y);
+    Pull& pull = *resize_;
+    pull.pointer = at;
+    if (std::exchange(pull.centered, shift_) != shift_) {
+        stack_->Hold(pull.item, pull.from, shift_ ? std::nullopt : std::optional(pull.fixed));
+    }
+    const bool right = pull.fixed == Corner::kTopRight || pull.fixed == Corner::kBottomRight;
+    const bool bottom = pull.fixed == Corner::kBottomLeft || pull.fixed == Corner::kBottomRight;
+    const float across = shift_ ? 0.5F : right ? 1.0F : 0.0F, down = shift_ ? 0.5F : bottom ? 1.0F : 0.0F;
+    const Point still{
+        static_cast<float>(pull.from.x) + across * static_cast<float>(pull.from.width),
+        static_cast<float>(pull.from.y) + down * static_cast<float>(pull.from.height)};
+    const float from_x = static_cast<float>(pull.start.x) - still.x,
+                from_y = static_cast<float>(pull.start.y) - still.y;
     const float length = from_x * from_x + from_y * from_y;
     if (length <= 0.0F) return;
-    const float along =
-        static_cast<float>(at.x - pull.fixed.x) * from_x + static_cast<float>(at.y - pull.fixed.y) * from_y;
+    const float along = (static_cast<float>(at.x) - still.x) * from_x + (static_cast<float>(at.y) - still.y) * from_y;
     Style style = stack_->StyleOf(pull.item);
     style.size = pull.size * along / length;
     ChangeStyle(pull.item, style);
@@ -426,9 +433,11 @@ void Editor::SlideTo(Pixel at) {
 
 void Editor::Finish() {
     if (!Busy()) return;
-    if (resize_) stack_->Settle(resize_->item);
     drag_.reset();
-    resize_.reset();
+    if (const std::optional<Pull> pulled = std::exchange(resize_, std::nullopt)) {
+        stack_->Settle(pulled->item);
+        PaintToolbar();
+    }
     slide_.reset();
     look_.held = look_.preview = std::nullopt;
     look_.guide_x = look_.guide_y = std::nullopt;
@@ -440,7 +449,9 @@ void Editor::Finish() {
 }
 
 void Editor::HoldShift(bool held) {
-    if (std::exchange(shift_, held) != held && drag_) DragTo(drag_->pointer);
+    if (std::exchange(shift_, held) == held) return;
+    if (drag_) DragTo(drag_->pointer);
+    if (resize_) ResizeTo(resize_->pointer);
 }
 
 }

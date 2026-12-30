@@ -10,9 +10,10 @@ This file lists Nightcap Mac's releases.
   where you put them, and Reset puts them back. They line up with each other, or with a grid while you hold Shift. The
   key is in Settings > Move overlays.
 - **Turn overlays on in game:** F8 also shows the ones that are off, as empty outlines. Click one to turn it on, and use
-  the switch on its card to turn it off.
+  the switch on its card to turn it off. Ping and FPS share a card, with a switch each.
 - **Overlay size and opacity:** in the same mode, point at an overlay to resize it or change how see-through its
-  background is. Scrolling or pulling a corner resizes it too.
+  background is. Scrolling or pulling a corner resizes it too, and holding Shift while you pull resizes it from the
+  center.
 - **Keys and mouse overlay:** shows the keys you press, your clicks and which way you move the mouse, for clips. Pick
   Keycaps, Outline or Pill, which keys it has and what it shows of the mouse, on its card or in Settings > Keys and
   mouse. Nothing lights up while you type in chat.

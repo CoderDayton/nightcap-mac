@@ -120,14 +120,27 @@ void OverlaySwitches::Turn(Item item, bool on) {
 }
 
 std::vector<overlay::Choice> OverlaySwitches::Choices(Item item) const {
-    if (item != Item::kKeys) return {};
     const std::lock_guard guard(lock_);
+    if (item == Item::kStats) return {{"Ping", {}, wanted_.ping ? 1U : 0U}, {"FPS", {}, wanted_.fps ? 1U : 0U}};
+    if (item != Item::kKeys) return {};
     return {
         ChoiceOf("Style", kStyles, wanted_.keys_style), ChoiceOf("Keys", kPresets, wanted_.keys_preset),
         ChoiceOf("Mouse", kMouse, wanted_.keys_mouse)};
 }
 
 void OverlaySwitches::Choose(Item item, std::size_t choice, std::size_t option) {
+    if (item == Item::kStats && choice < 2) {
+        Add([choice, on = option != 0](config::OverlaySettings& settings) {
+            (choice == 0 ? settings.ping : settings.fps) = on;
+        });
+        const bool any = [this] {
+            const std::lock_guard guard(lock_);
+            return StatsParts(wanted_) != 0;
+        }();
+        // With neither left it is off, which edit mode shows at once.
+        if (!any) stack_->Switch(item, false);
+        return;
+    }
     if (item != Item::kKeys || option >= 3) return;
     Add([choice, option](config::OverlaySettings& settings) {
         if (choice == 0) settings.keys_style = static_cast<config::KeysStyle>(option);

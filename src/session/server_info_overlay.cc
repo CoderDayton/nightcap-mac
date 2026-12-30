@@ -123,11 +123,6 @@ struct Rasters {
     overlay::TextDrawer slot;
 };
 
-std::string_view StatsName(const config::OverlaySettings& settings) {
-    if (settings.fps && settings.ping) return "FPS and ping";
-    return settings.fps ? "FPS" : "Ping";
-}
-
 }
 
 struct ServerInfoOverlay::State {
@@ -337,7 +332,7 @@ void ServerInfoOverlay::State::Run() {
                     hud_bitmap, placed.hud.x, placed.hud.y, static_cast<float>(hud::Smoothstep(hud_opacity))};
                 layers[1].radius = static_cast<float>(hud_size.height) / 2.0F;
                 layers[1].solid = hud_solid;
-                layers[1].name = StatsName(drawn_as);
+                layers[1].name = "Ping/FPS";
                 layers[1].corner = current.position == config::OverlayPosition::kBottomLeft;
             }
         }

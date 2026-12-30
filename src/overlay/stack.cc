@@ -489,11 +489,11 @@ void Stack::Move(Item item, const Rect& to) {
     Rebuild();
 }
 
-void Stack::Hold(Item item, Corner corner) {
+void Stack::Hold(Item item, const Rect& from, std::optional<Corner> corner) {
     const std::lock_guard guard(lock_);
     const auto index = static_cast<std::size_t>(item);
     if (width() == 0 || height() == 0 || items_[index].layer.bitmap == nullptr) return;
-    Spot spot = SpotHolding(Placed(index), corner, {width(), height()}, scale());
+    Spot spot = SpotHolding(from, corner, {width(), height()}, scale());
     spot.base = bases_[index];
     held_[index] = Held{spot};
     saved_.spots[index] = std::move(spot);
@@ -515,7 +515,7 @@ void Stack::Settle(Item item) {
     Rebuild();
 }
 
-// Where the held corner puts it, told from the closest edges again.
+// Where what is held puts it, told from the closest edges again.
 void Stack::Rest(std::size_t item) {
     const Size view{width(), height()};
     const Spot& held = held_[item]->spot;

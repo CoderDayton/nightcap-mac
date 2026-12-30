@@ -25,6 +25,7 @@ inline constexpr std::size_t kButtonCount = 8;
 struct ToolbarLook {
     float scale = 1.0F;
     bool nothing_on = false;
+    bool pulling = false;
     std::string key;  // the one that closes edit mode, named under the X
 };
 
@@ -49,6 +50,7 @@ struct Card {
         Rect at;
         std::size_t choice = 0;
         std::size_t option = 0;
+        bool is_switch = false;
     };
 
     std::shared_ptr<const graphics::OverlayBitmap> bitmap;
