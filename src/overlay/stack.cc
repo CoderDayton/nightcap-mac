@@ -13,10 +13,7 @@ namespace nightcap::overlay {
 namespace {
 
 constexpr float kDim = 0.45F;
-constexpr float kOutline = 0.45F;
-constexpr float kHotOutline = 1.0F;
 constexpr float kGuide = 0.6F;
-constexpr float kOutlineGap = 6.0F;
 
 bool SameLayer(const graphics::OverlayLayer& a, const graphics::OverlayLayer& b) {
     return a.bitmap == b.bitmap && a.x == b.x && a.y == b.y && a.opacity == b.opacity;
@@ -92,6 +89,7 @@ void Stack::Show(std::span<const ItemLayer> layers) {
     const std::lock_guard guard(lock_);
     bool changed = false;
     for (const ItemLayer& next : layers) {
+        radii_[static_cast<std::size_t>(next.item)] = next.radius;
         graphics::OverlayLayer& have = items_[static_cast<std::size_t>(next.item)];
         if (SameLayer(have, next.layer)) continue;
         have = next.layer;
@@ -127,22 +125,13 @@ std::optional<Rect> Stack::BarRect() const {
     return Bar();
 }
 
-void Stack::AddOutline(graphics::OverlayFrame& frame, std::size_t item, const Rect& around) const {
-    const std::int32_t gap = Pixels(kOutlineGap, scale()), line = Pixels(1.0F, scale());
-    const std::int32_t left = around.x - gap, top = around.y - gap;
-    const std::uint32_t wide = around.width + 2 * static_cast<std::uint32_t>(gap);
-    const std::uint32_t high = around.height + 2 * static_cast<std::uint32_t>(gap);
-    const auto thick = static_cast<std::uint32_t>(line);
-    const float opacity = edit_->hot == static_cast<Item>(item) ? kHotOutline : kOutline;
-    const std::array<Rect, 4> sides{{
-        {left, top, wide, thick},
-        {left, top + static_cast<std::int32_t>(high) - line, wide, thick},
-        {left, top + line, thick, high - 2 * thick},
-        {left + static_cast<std::int32_t>(wide) - line, top + line, thick, high - 2 * thick},
-    }};
-    for (std::size_t side = 0; side < sides.size(); ++side) {
-        frame.layers[kFirstOutlineLayer + 4 * item + side] = Filled(sides[side], 255, opacity);
-    }
+void Stack::StepBorders() {
+    const auto now = std::chrono::steady_clock::now();
+    const float seconds = std::chrono::duration<float>(now - stepped_at_).count();
+    stepped_at_ = now;
+    bool moving = false;
+    for (Border& border : borders_) moving = border.Step(seconds) || moving;
+    animating_.store(moving, std::memory_order_relaxed);
 }
 
 void Stack::Rebuild() {
@@ -154,14 +143,14 @@ void Stack::Rebuild() {
         return;
     }
     auto frame = std::make_shared<graphics::OverlayFrame>();
-    frame->count = edits ? kBarLayer + 1 : kFirstOutlineLayer;
+    frame->count = edits ? kBarLayer + 1 : kFirstBorderLayer;
     for (std::size_t i = 0; i < kItemCount; ++i) {
         if (items_[i].bitmap == nullptr) continue;
         const Rect at = Placed(i);
         graphics::OverlayLayer& layer = frame->layers[kFirstItemLayer + i] = items_[i];
         layer.x = at.x;
         layer.y = at.y;
-        if (edits) AddOutline(*frame, i, at);
+        if (edits) frame->layers[kFirstBorderLayer + i] = borders_[i].Around(at, radii_[i], scale());
     }
     if (edits) {
         const std::int32_t line = Pixels(1.0F, scale());
@@ -243,6 +232,16 @@ void Stack::Edit(std::optional<EditLook> look) {
     const bool toggled = look.has_value() != edit_.has_value();
     edit_ = std::move(look);
     editing_.store(edit_.has_value(), std::memory_order_relaxed);
+    for (std::size_t i = 0; i < kItemCount; ++i) {
+        if (!edit_) {
+            borders_[i].Clear();
+            continue;
+        }
+        borders_[i].Set(edit_->hover == static_cast<Item>(i), edit_->held == static_cast<Item>(i));
+    }
+    if (!animating_.exchange(edit_.has_value(), std::memory_order_relaxed)) {
+        stepped_at_ = std::chrono::steady_clock::now();
+    }
     Rebuild();
     if (toggled) Tell();
 }
@@ -253,10 +252,12 @@ void Stack::NoteView(std::uint32_t pixel_width, std::uint32_t pixel_height, floa
     const auto scale_bits = std::bit_cast<std::uint32_t>(scale > 0.0F ? scale : 1.0F);
     const bool resized = view_.exchange(packed, std::memory_order_relaxed) != packed;
     const bool rescaled = scale_.exchange(scale_bits, std::memory_order_relaxed) != scale_bits;
-    if (!resized && !rescaled) return;
+    const bool animating = animating_.load(std::memory_order_relaxed);
+    if (!resized && !rescaled && !animating) return;
     const std::lock_guard guard(lock_);
+    if (animating) StepBorders();
     Rebuild();
-    Tell();
+    if (resized || rescaled) Tell();
 }
 
 float Stack::scale() const {

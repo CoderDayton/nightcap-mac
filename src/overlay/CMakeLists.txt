@@ -4,7 +4,7 @@
 find_package(nlohmann_json REQUIRED)
 
 # What is drawn over the game, whichever part of Nightcap draws it.
-add_library(nightcap_overlay STATIC editor.cc spot.cc stack.cc)
+add_library(nightcap_overlay STATIC border.cc editor.cc grid.cc spot.cc stack.cc)
 add_library(Nightcap::Overlay ALIAS nightcap_overlay)
 target_include_directories(nightcap_overlay PUBLIC "${PROJECT_SOURCE_DIR}/include")
 target_link_libraries(nightcap_overlay

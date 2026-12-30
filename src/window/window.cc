@@ -420,6 +420,7 @@ bool EditorTakesPointer(Host& host, overlay::Editor& editor, const SDL_Event& ev
     int width = 0, height = 0;
     if (!SDL_GetWindowSize(host.game_window, &width, &height) || width <= 0 || height <= 0) return true;
     overlay::PointerInput pointer;
+    pointer.shift = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0;
     pointer.x = (moves ? event.motion.x : event.button.x) / static_cast<float>(width);
     pointer.y = (moves ? event.motion.y : event.button.y) / static_cast<float>(height);
     if (moves) {
@@ -450,6 +451,7 @@ bool EditorTakes(Host& host, const SDL_Event& event, GameMouse* mouse) {
              .repeat = event.key.repeat,
              .modified = (event.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) != 0,
              .typing = ImeIsLive(host),
+             .shift = (event.key.mod & SDL_KMOD_SHIFT) != 0,
              .scale = SDL_GetWindowDisplayScale(host.game_window)});
     } else if (was_open && !text && event.type != SDL_EVENT_MOUSE_WHEEL) {
         taken = EditorTakesPointer(host, *editor, event);

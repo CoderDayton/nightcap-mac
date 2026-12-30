@@ -7,7 +7,8 @@ This file lists Nightcap Mac's releases.
 ### Added
 
 - **Move overlays:** press F8 in game to drag the frame rate, ping and server location anywhere on the screen. They stay
-  where you put them, and Reset puts them back. The key is in Settings > Move overlays.
+  where you put them, and Reset puts them back. Hold Shift while dragging to line them up on a grid. The key is in
+  Settings > Move overlays.
 
 ### Fixed
 

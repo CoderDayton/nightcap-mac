@@ -5,7 +5,9 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <memory>
+#include <thread>
 
 #include "support/scratch.h"
 
@@ -47,7 +49,11 @@ protected:
         stack_->NoteView(1000, 600, 1.0F);
     }
     void Mouse(Kind kind, float x, float y, bool left = true) {
-        editor_.OnPointer({kind, left, x / 1000.0F, y / 600.0F});
+        editor_.OnPointer({.kind = kind, .left = left, .x = x / 1000.0F, .y = y / 600.0F});
+    }
+    void Shift(bool held) { editor_.OnKey({.scancode = 225, .pressed = held, .shift = held}); }
+    void ShiftMove(float x, float y) {
+        editor_.OnPointer({.left = true, .shift = true, .x = x / 1000.0F, .y = y / 600.0F});
     }
     Rect Stats() const { return stack_->Where(Item::kStats).value_or(Rect{}); }
 
@@ -130,6 +136,56 @@ TEST_F(EditorTest, SnapsToTheMiddleAndTheMarginsAndStaysInside) {
     EXPECT_EQ(Stats(), (Rect{900, 0, 100, 40}));
 }
 
+TEST_F(EditorTest, ShiftSnapsToTheGridAndSwitchesMidDrag) {
+    Open();
+    Mouse(Kind::kPress, 24, 536);
+    Mouse(Kind::kMove, 207, 150);
+    EXPECT_EQ(Stats().x, 207);
+    Shift(true);
+    // Lines at 500 - 12 * 24 = 212 and 300 - 6 * 24 = 156.
+    EXPECT_EQ(Stats(), (Rect{212, 156, 100, 40}));
+    ShiftMove(843, 150);
+    EXPECT_EQ(Stats().x + 100, 500 + 18 * 24) << "the right edge lines up on the right";
+    ShiftMove(446, 283);
+    EXPECT_EQ(Stats(), (Rect{450, 280, 100, 40})) << "the middle is on the grid";
+    Shift(false);
+    Mouse(Kind::kMove, 207, 150);
+    EXPECT_EQ(Stats().x, 207);
+}
+
+TEST_F(EditorTest, TheBorderGrowsFromHoverToDragAndGoesWithThePointer) {
+    const std::size_t slot = kFirstBorderLayer + static_cast<std::size_t>(Item::kStats);
+    const auto border = [&] { return stack_->Frame()->layers[slot]; };
+    const auto settle = [&](const auto& done) {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+        while (!done() && std::chrono::steady_clock::now() < until) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            stack_->NoteView(1000, 600, 1.0F);
+        }
+        return done();
+    };
+    Open();
+    Mouse(Kind::kMove, 300, 300, false);
+    stack_->NoteView(1000, 600, 1.0F);
+    EXPECT_EQ(border().bitmap, nullptr);
+    const auto hovered = [&] { return border().bitmap != nullptr && border().bitmap->width == 106; };
+    Mouse(Kind::kMove, 60, 550, false);
+    EXPECT_TRUE(settle([&] { return hovered() && border().opacity > 0.54F; }));
+    EXPECT_LT(border().opacity, 0.56F);
+    Mouse(Kind::kPress, 60, 550);
+    // Three pixels, and one for the soft edge.
+    EXPECT_TRUE(settle([&] { return border().bitmap != nullptr && border().bitmap->width == 108; }));
+    EXPECT_TRUE(settle([&] { return border().x == 20; }));
+    Mouse(Kind::kRelease, 60, 550);
+    EXPECT_TRUE(settle([&] { return hovered() && border().opacity < 0.56F; }));
+    Mouse(Kind::kMove, 300, 300, false);
+    EXPECT_TRUE(settle([&] { return border().bitmap == nullptr; }));
+    const auto still = stack_->Frame();
+    stack_->NoteView(1000, 600, 1.0F);
+    stack_->NoteView(1000, 600, 1.0F);
+    EXPECT_EQ(stack_->Frame(), still);
+}
+
 TEST_F(EditorTest, AReleaseTheWindowNeverSawEndsTheDrag) {
     Open();
     Mouse(Kind::kPress, 30, 540);
@@ -166,7 +222,7 @@ TEST_F(EditorTest, ResetPutsEverythingBackAndDoneCloses) {
     Mouse(Kind::kPress, 520, 295);
     Mouse(Kind::kRelease, 520, 295);
     EXPECT_FALSE(editor_.open());
-    EXPECT_EQ(stack_->Frame()->count, kFirstOutlineLayer);
+    EXPECT_EQ(stack_->Frame()->count, kFirstBorderLayer);
 }
 
 TEST_F(EditorTest, OpensWithNothingSwitchedOn) {

@@ -269,10 +269,12 @@ void ServerInfoOverlay::State::Run() {
             if (popup_on) {
                 layers[0].layer = {
                     popup_bitmap, placed.popup.x, placed.popup.y, static_cast<float>(hud::Smoothstep(popup_opacity))};
+                layers[0].radius = static_cast<float>(popup_size.height) / 2.0F;
             }
             if (hud_on) {
                 layers[1].layer = {
                     hud_bitmap, placed.hud.x, placed.hud.y, static_cast<float>(hud::Smoothstep(hud_opacity))};
+                layers[1].radius = static_cast<float>(hud_size.height) / 2.0F;
             }
         }
         stack.Show(layers);

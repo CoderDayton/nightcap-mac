@@ -5,6 +5,7 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -18,15 +19,16 @@
 #include <string>
 
 #include "nightcap/graphics/overlay_source.h"
+#include "nightcap/overlay/border.h"
 #include "nightcap/overlay/spot.h"
 
 namespace nightcap::overlay {
 
-// Each thing drawn keeps its own layer, and so its texture: the dimmed game, the items, four outline sides per item,
-// two guide lines and the edit bar.
+// Each thing drawn keeps its own layer, and so its texture: the dimmed game, the items, a border per item, two guide
+// lines and the edit bar.
 inline constexpr std::size_t kFirstItemLayer = 1;
-inline constexpr std::size_t kFirstOutlineLayer = kFirstItemLayer + kItemCount;
-inline constexpr std::size_t kFirstGuideLayer = kFirstOutlineLayer + 4 * kItemCount;
+inline constexpr std::size_t kFirstBorderLayer = kFirstItemLayer + kItemCount;
+inline constexpr std::size_t kFirstGuideLayer = kFirstBorderLayer + kItemCount;
 inline constexpr std::size_t kBarLayer = kFirstGuideLayer + 2;
 static_assert(kBarLayer < graphics::kMaxOverlayLayers);
 
@@ -35,10 +37,12 @@ constexpr std::size_t LayerOf(Item item) { return kFirstItemLayer + static_cast<
 struct ItemLayer {
     Item item = Item::kLocation;
     graphics::OverlayLayer layer;  // no bitmap hides the item
+    float radius = 0.0F;           // of its corners, in pixels, for the border
 };
 
 struct EditLook {
-    std::optional<Item> hot;
+    std::optional<Item> hover;
+    std::optional<Item> held;
     bool guide_x = false;
     bool guide_y = false;
     std::shared_ptr<const graphics::OverlayBitmap> bar;
@@ -103,7 +107,7 @@ private:
     void Detach(std::uint64_t id);
     // The rest need `lock_`.
     void Rebuild();
-    void AddOutline(graphics::OverlayFrame& frame, std::size_t item, const Rect& around) const;
+    void StepBorders();
     Rect Placed(std::size_t item) const;
     std::optional<Rect> Bar() const;
     void NoteMoved();
@@ -114,11 +118,15 @@ private:
     std::atomic<std::uint64_t> view_{0};
     std::atomic<std::uint32_t> scale_{0};
     std::atomic<bool> editing_{false};
+    std::atomic<bool> animating_{false};
     std::atomic<std::uint32_t> moved_{0};
     std::atomic<std::shared_ptr<const graphics::OverlayFrame>> frame_;
 
     mutable std::mutex lock_;
     std::array<graphics::OverlayLayer, kItemCount> items_{};
+    std::array<float, kItemCount> radii_{};
+    std::array<Border, kItemCount> borders_{};
+    std::chrono::steady_clock::time_point stepped_at_;
     std::array<std::string, kItemCount> bases_{};
     Spots spots_{};
     std::filesystem::path spots_file_;

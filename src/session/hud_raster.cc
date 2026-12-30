@@ -428,8 +428,8 @@ std::optional<Image> Raster::Hud(const HudReading& reading, float scale) {
 std::optional<EditBarImage> Raster::EditBar(const overlay::EditBarLook& look) {
     const float scale = QuantizeScale(look.scale);
     if (!Ready(scale)) return std::nullopt;
-    const std::optional<Mask> text =
-        Render(look.nothing_on ? "No overlays are on. Turn them on in Settings." : "Drag an overlay to move it");
+    const std::optional<Mask> text = Render(look.nothing_on ? "No overlays are on. Turn them on in Settings."
+                                                            : "Drag to move. Hold Shift for a grid.");
     const std::optional<Mask> reset = Render("Reset"), done = Render("Done");
     if (!text || !reset || !done) return std::nullopt;
     const auto px = [&](float points) { return static_cast<std::uint32_t>(Scaled(points, scale)); };

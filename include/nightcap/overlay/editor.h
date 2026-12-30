@@ -35,6 +35,7 @@ struct KeyInput {
     bool repeat = false;
     bool modified = false;
     bool typing = false;
+    bool shift = false;
     float scale = 1.0F;
 };
 
@@ -42,6 +43,7 @@ struct PointerInput {
     enum class Kind : std::uint8_t { kMove, kPress, kRelease };
     Kind kind = Kind::kMove;
     bool left = false;
+    bool shift = false;
     float x = 0.0F;  // 0 to 1 across the view
     float y = 0.0F;
 };
@@ -68,11 +70,14 @@ private:
         Item item = Item::kLocation;
         std::int32_t grab_x = 0;
         std::int32_t grab_y = 0;
+        std::int32_t x = 0;  // where the pointer is
+        std::int32_t y = 0;
     };
 
     void Open(float scale);
     void Publish();
     void DragTo(std::int32_t x, std::int32_t y);
+    void HoldShift(bool held);
     void EndDrag();
     BarButton ButtonAt(std::int32_t x, std::int32_t y) const;
     std::optional<Item> ItemAt(std::int32_t x, std::int32_t y) const;
@@ -86,6 +91,7 @@ private:
     EditBar bar_;
     EditLook look_;
     std::optional<Drag> drag_;
+    bool shift_ = false;
     BarButton pressed_ = BarButton::kNone;
 };
 
