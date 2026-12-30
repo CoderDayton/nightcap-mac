@@ -1007,6 +1007,7 @@ void watch_game(const nightcap::config::Settings& settings, const nightcap::runt
 #ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
     if (!headless) {
         nightcap::session::OverlayOptions options;
+        options.stack = nightcap::overlay::Stack::Create();
         options.settings = settings.overlay;
         options.config_file = paths.config_file();
         options.font_folder = bundle / "Contents/Resources/content/fonts";

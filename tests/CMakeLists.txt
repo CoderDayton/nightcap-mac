@@ -896,6 +896,10 @@ if(TARGET Nightcap::WindowSupport)
 
 endif()
 
+add_executable(overlay_test overlay/stack_test.cc)
+target_link_libraries(overlay_test PRIVATE Nightcap::Overlay Nightcap::CompileOptions GTest::gtest_main)
+gtest_discover_tests(overlay_test)
+
 if(TARGET Nightcap::Graphics)
   find_package(Threads REQUIRED)
   add_executable(graphics_test graphics/damage_test.cc graphics/overlay_plan_test.cc graphics/present_mode_policy_test.cc

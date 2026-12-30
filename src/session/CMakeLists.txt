@@ -44,7 +44,7 @@ if(TARGET Nightcap::Graphics AND TARGET SDL3::SDL3 AND TARGET SDL3_ttf::SDL3_ttf
   target_sources(nightcap_session PRIVATE hud_raster.cc server_info_overlay.cc)
   target_compile_definitions(nightcap_session PUBLIC NIGHTCAP_HAS_SERVER_INFO_OVERLAY)
   target_link_libraries(nightcap_session
-    PUBLIC Nightcap::Graphics
+    PUBLIC Nightcap::Overlay
     PRIVATE SDL3::SDL3 SDL3_ttf::SDL3_ttf Fontconfig::Fontconfig)
 else()
   message(STATUS "Nightcap: the server-info overlay needs SDL3_ttf and fontconfig; not built")

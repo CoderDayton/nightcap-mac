@@ -10,8 +10,8 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
-#include <bit>
 #include <cerrno>
 #include <chrono>
 #include <condition_variable>
@@ -24,6 +24,7 @@
 
 #include "hud_raster.h"
 #include "nightcap/graphics/overlay_source.h"
+#include "nightcap/overlay/stack.h"
 #include "nightcap/session/hud_layout.h"
 #include "nightcap/session/overlay_config.h"
 #include "nightcap/session/ping.h"
@@ -92,35 +93,6 @@ struct Signal {
     }
 };
 
-class Source final : public graphics::OverlaySource {
-public:
-    explicit Source(std::shared_ptr<Signal> signal) : signal_(std::move(signal)) {}
-
-    void NoteView(std::uint32_t width, std::uint32_t height, float scale) override {
-        presented_.fetch_add(1, std::memory_order_relaxed);
-        const std::uint64_t packed = (std::uint64_t{width} << 32) | height;
-        const std::uint32_t scale_bits = std::bit_cast<std::uint32_t>(hud::QuantizeScale(scale));
-        const bool moved = view_.exchange(packed, std::memory_order_relaxed) != packed;
-        const bool rescaled = scale_.exchange(scale_bits, std::memory_order_relaxed) != scale_bits;
-        if (moved || rescaled) signal_->Wake();
-    }
-
-    std::shared_ptr<const graphics::OverlayFrame> Frame() const override { return frame_.load(); }
-
-    void Publish(std::shared_ptr<const graphics::OverlayFrame> frame) { frame_.store(std::move(frame)); }
-    std::uint64_t presented() const { return presented_.load(std::memory_order_relaxed); }
-    std::uint32_t width() const { return static_cast<std::uint32_t>(view_.load(std::memory_order_relaxed) >> 32); }
-    std::uint32_t height() const { return static_cast<std::uint32_t>(view_.load(std::memory_order_relaxed)); }
-    float scale() const { return std::bit_cast<float>(scale_.load(std::memory_order_relaxed)); }
-
-private:
-    std::shared_ptr<Signal> signal_;
-    std::atomic<std::uint64_t> presented_{0};
-    std::atomic<std::uint64_t> view_{0};
-    std::atomic<std::uint32_t> scale_{std::bit_cast<std::uint32_t>(1.0F)};
-    std::atomic<std::shared_ptr<const graphics::OverlayFrame>> frame_;
-};
-
 struct Shown {
     std::string place;
     bool flag = false;
@@ -151,7 +123,7 @@ struct ServerInfoOverlay::State {
     SessionStats stats{&NowUs};
     bool stopping = false;
     std::thread worker;
-    std::shared_ptr<Source> source;
+    std::unique_ptr<overlay::Stack::Attachment> attachment;
     std::unique_ptr<Sink> sink;
     bool started = false;
     std::atomic<bool> hooked{false};
@@ -179,17 +151,6 @@ std::shared_ptr<const graphics::OverlayBitmap> ToBitmap(hud::Image image, std::u
     bitmap->height = image.height;
     bitmap->rgba = std::move(image.rgba);
     return bitmap;
-}
-
-bool SameFrame(const graphics::OverlayFrame* a, const graphics::OverlayFrame* b) {
-    if (a == nullptr || b == nullptr) return a == b;
-    if (a->count != b->count) return false;
-    for (std::size_t i = 0; i < a->count; ++i) {
-        const graphics::OverlayLayer& x = a->layers[i];
-        const graphics::OverlayLayer& y = b->layers[i];
-        if (x.bitmap != y.bitmap || x.x != y.x || x.y != y.y || x.opacity != y.opacity) return false;
-    }
-    return true;
 }
 
 }
@@ -235,7 +196,7 @@ void ServerInfoOverlay::State::Run() {
     hud::HudReading drawn;
     PingRating rating = PingRating::kGood;
     hud::RenderRetry retry;
-    std::shared_ptr<const graphics::OverlayFrame> published;
+    overlay::Stack& stack = *options.stack;
     std::unique_lock guard(lock);
     while (!stopping) {
         const std::int64_t now = NowUs();
@@ -261,12 +222,12 @@ void ServerInfoOverlay::State::Run() {
             // Only a STUN round trip: without one the ping stays unknown rather than guessed.
             stats.OnPing(stun.EstimateMs(now));
         }
-        stats.OnFrames(source->presented(), current.update_interval_ms);
+        stats.OnFrames(stack.presented(), current.update_interval_ms);
         const StatsView view = stats.View(current);
         if (view.log_line) std::fprintf(stderr, "%s\n", view.log_line->c_str());
-        const std::uint32_t width = source->width();
-        const std::uint32_t height = source->height();
-        const float scale = source->scale();
+        const std::uint32_t width = stack.width();
+        const std::uint32_t height = stack.height();
+        const float scale = hud::QuantizeScale(stack.scale());
         const bool can_show = width > 0 && height > 0 && retry.Allowed(now, scale);
         const bool want_popup = can_show && view.popup;
         const bool want_hud = can_show && view.hud;
@@ -292,31 +253,26 @@ void ServerInfoOverlay::State::Run() {
         } else if (drawing) {
             retry.Succeeded();
         }
-        std::shared_ptr<graphics::OverlayFrame> frame;
-        if ((popup_opacity > 0.0 && popup_bitmap != nullptr) || (hud_opacity > 0.0 && hud_bitmap != nullptr)) {
-            const bool popup_on = popup_opacity > 0.0 && popup_bitmap != nullptr;
-            const bool hud_on = hud_opacity > 0.0 && hud_bitmap != nullptr;
+        const bool popup_on = popup_opacity > 0.0 && popup_bitmap != nullptr;
+        const bool hud_on = hud_opacity > 0.0 && hud_bitmap != nullptr;
+        std::array<overlay::ItemLayer, 2> layers{{{overlay::Item::kLocation, {}}, {overlay::Item::kStats, {}}}};
+        if (popup_on || hud_on) {
             const hud::Placement placed = hud::LayOut(
                 current.position, width, height, popup_on ? popup_size : hud::Size{}, hud_on ? hud_size : hud::Size{},
                 scale, hud::Smoothstep(popup_opacity), current.location_offset);
-            frame = std::make_shared<graphics::OverlayFrame>();
-            frame->count = 2;
             if (popup_on) {
-                frame->layers[0] = {
+                layers[0].layer = {
                     popup_bitmap, placed.popup.x, placed.popup.y, static_cast<float>(hud::Smoothstep(popup_opacity))};
             }
             if (hud_on) {
-                frame->layers[1] = {
+                layers[1].layer = {
                     hud_bitmap, placed.hud.x, placed.hud.y, static_cast<float>(hud::Smoothstep(hud_opacity))};
             }
         }
-        if (!SameFrame(frame.get(), published.get())) {
-            published = frame;
-            source->Publish(std::move(frame));
-        }
+        stack.Show(layers);
 
         guard.lock();
-        const bool visible = published != nullptr;
+        const bool visible = popup_on || hud_on;
         const bool ticking = fading || visible || (view.in_game && (current.fps || current.ping));
         const auto ready = [this] { return stopping || signal->woken; };
         if (ticking) {
@@ -327,7 +283,8 @@ void ServerInfoOverlay::State::Run() {
         signal->woken = false;
     }
     guard.unlock();
-    source->Publish(nullptr);
+    const std::array<overlay::ItemLayer, 2> hidden{{{overlay::Item::kLocation, {}}, {overlay::Item::kStats, {}}}};
+    stack.Show(hidden);
 }
 
 void ServerInfoOverlay::State::OnPlace(const GeoResult& result) {
@@ -391,12 +348,10 @@ void ServerInfoOverlay::State::Apply(const config::OverlaySettings& next, bool l
             const std::lock_guard guard(lock);
             stopping = false;
         }
-        source = std::make_shared<Source>(signal);
+        attachment = options.stack->Attach([signal = signal] { signal->Wake(); });
         worker = std::thread([this] { Run(); });
         running = true;
-        graphics::SetOverlaySource(source);
     } else if (!AnyOverlay(next) && worker.joinable()) {
-        graphics::SetOverlaySource(nullptr);
         {
             const std::lock_guard guard(lock);
             stopping = true;
@@ -404,7 +359,7 @@ void ServerInfoOverlay::State::Apply(const config::OverlaySettings& next, bool l
         signal->changed.notify_all();
         worker.join();
         running = false;
-        source.reset();
+        attachment.reset();
         popup_bitmap.reset();
         hud_bitmap.reset();
     } else if (worker.joinable()) {

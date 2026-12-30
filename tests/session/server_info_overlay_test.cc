@@ -57,6 +57,7 @@ protected:
 
     std::unique_ptr<ServerInfoOverlay> Make(config::OverlaySettings settings, GeoFetch fetch = {}) {
         OverlayOptions options;
+        options.stack = overlay::Stack::Create();
         options.settings = settings;
         options.config_file = File();
         options.geo_cache_file = scratch_.path() / "cache/geo.json";

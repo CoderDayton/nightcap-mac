@@ -14,6 +14,7 @@
 #include <string>
 
 #include "nightcap/config/settings.h"
+#include "nightcap/overlay/stack.h"
 #include "nightcap/session/client_log.h"
 #include "nightcap/session/geo.h"
 
@@ -22,6 +23,7 @@ namespace nightcap::session {
 using DatagramHook = void (*)(bool outgoing, const sockaddr* peer, socklen_t peer_length, ssize_t bytes);
 
 struct OverlayOptions {
+    std::shared_ptr<overlay::Stack> stack;  // required
     config::OverlaySettings settings;
     std::filesystem::path config_file;
     std::filesystem::path font_folder;
