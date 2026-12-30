@@ -1889,7 +1889,8 @@ std::optional<int> run_launch_options(const nightcap::runtime::ProcessEnvironmen
                     std::vector<std::string> cursor = rt::WithGamescopeWaylandCursor(wrapper);
                     if (cursor != wrapper) {
                         std::fputs(
-                            "[nightcap] gamescope 3.17.3 or newer, so it gets --expose-wayland --force-grab-cursor\n",
+                            "[nightcap] gamescope 3.17.3 or newer, so it gets --expose-wayland --force-grab-cursor "
+                            "--hide-cursor-delay where missing\n",
                             stderr);
                         wrapper = std::move(cursor);
                     }

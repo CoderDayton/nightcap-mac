@@ -141,11 +141,21 @@ TEST(LaunchOptionsTest, WaylandCursorsStartAtGamescope3173) {
 
 TEST(LaunchOptionsTest, WaylandCursorFlagsGoInGamescopesOptionsOnce) {
     EXPECT_EQ(WithGamescopeWaylandCursor(Words{"gamescope", "-f", "--", "%command%"}),
-              (Words{"gamescope", "--expose-wayland", "--force-grab-cursor", "-f", "--", "%command%"}));
+              (Words{
+                  "gamescope", "--expose-wayland", "--force-grab-cursor", "--hide-cursor-delay", "86400000", "-f", "--",
+                  "%command%"}));
     EXPECT_EQ(WithGamescopeWaylandCursor(Words{"gamemoderun", "/usr/bin/gamescope", "--expose-wayland", "--"}),
-              (Words{"gamemoderun", "/usr/bin/gamescope", "--force-grab-cursor", "--expose-wayland", "--"}));
-    const Words both{"gamescope", "--force-grab-cursor", "--expose-wayland", "--"};
-    EXPECT_EQ(WithGamescopeWaylandCursor(both), both);
+              (Words{
+                  "gamemoderun", "/usr/bin/gamescope", "--force-grab-cursor", "--hide-cursor-delay", "86400000",
+                  "--expose-wayland", "--"}));
+    for (const Words& delay :
+         {Words{"--hide-cursor-delay", "3000"}, Words{"--hide-cursor-delay=3000"}, Words{"-C", "3000"},
+          Words{"-C3000"}}) {
+        Words all{"gamescope", "--force-grab-cursor", "--expose-wayland"};
+        all.insert(all.end(), delay.begin(), delay.end());
+        all.emplace_back("--");
+        EXPECT_EQ(WithGamescopeWaylandCursor(all), all);
+    }
     EXPECT_EQ(WithGamescopeWaylandCursor(Words{"prime-run"}), (Words{"prime-run"}));
     EXPECT_EQ(GamescopeProgram(Words{"gamemoderun", "/usr/bin/gamescope", "--"}), "/usr/bin/gamescope");
     EXPECT_EQ(GamescopeProgram(Words{"prime-run"}), "");
