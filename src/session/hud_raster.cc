@@ -12,6 +12,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <numbers>
 
 namespace nightcap::session::hud {
 namespace {
@@ -84,6 +85,16 @@ void Fill(Image& image, Color color, float left, float top, float right, float b
                   Coverage(distance(Point{static_cast<float>(x) + 0.5F, static_cast<float>(y) + 0.5F})));
         }
     }
+}
+
+Image Bubble(std::uint32_t width, std::uint32_t height, Color color) {
+    Image image;
+    image.width = width;
+    image.height = height;
+    image.rgba.assign(std::size_t{width} * height * 4, 0);
+    const float w = static_cast<float>(width), h = static_cast<float>(height);
+    Fill(image, color, 0, 0, w, h, [&](Point p) { return RoundBox(p, {w / 2, h / 2}, {w / 2, h / 2}, h / 2); });
+    return image;
 }
 
 }
@@ -312,13 +323,11 @@ const Image& Raster::Background(std::uint32_t width, std::uint32_t height, float
     const auto key = std::pair{width, height};
     if (const auto found = backgrounds_.find(key); found != backgrounds_.end()) return found->second;
     if (backgrounds_.size() > 16) backgrounds_.clear();
-    Image image;
-    image.width = width;
-    image.height = height;
-    image.rgba.assign(std::size_t{width} * height * 4, 0);
-    const float w = static_cast<float>(width), h = static_cast<float>(height);
-    Fill(image, kPanel, 0, 0, w, h, [&](Point p) { return RoundBox(p, {w / 2, h / 2}, {w / 2, h / 2}, h / 2); });
-    return backgrounds_.emplace(key, std::move(image)).first->second;
+    return backgrounds_.emplace(key, Bubble(width, height, kPanel)).first->second;
+}
+
+Image Raster::SolidBubble(std::uint32_t width, std::uint32_t height) {
+    return Bubble(width, height, {kPanel.r, kPanel.g, kPanel.b, 1.0F});
 }
 
 namespace {
@@ -470,6 +479,50 @@ std::optional<EditBarImage> Raster::EditBar(const overlay::EditBarLook& look) {
     box(bar.done, look.hot == overlay::BarButton::kDone ? kInk : kEditDone, kEditButtonRadius);
     label(*done, bar.done, kEditDoneInk);
     return bar;
+}
+
+std::optional<Image> Raster::CloseButton(const overlay::EditBarLook& look) {
+    const float scale = QuantizeScale(look.scale);
+    if (!Ready(scale)) return std::nullopt;
+    const std::string name = SDL_GetScancodeName(static_cast<SDL_Scancode>(look.key));
+    TTF_SetFontSize(font_, kCloseKeyPoints * scale);
+    const std::optional<Mask> key = Render(name);
+    TTF_SetFontSize(font_, kFontPoints * scale);
+    if (!key) return std::nullopt;
+    const auto px = [&](float points) { return static_cast<std::uint32_t>(Scaled(points, scale)); };
+    const std::uint32_t round = px(kCloseSize), high = px(kCloseKeyHeight);
+    const std::uint32_t wide = name.empty() ? 0 : std::max(high, key->width + 2 * px(kCloseKeyPadding));
+    Image image;
+    image.width = std::max(round, wide);
+    // An odd difference would put one of the two half a pixel off the middle.
+    image.width += (image.width - round) % 2;
+    image.height = round + (name.empty() ? 0 : px(kCloseKeyGap) + high);
+    image.rgba.assign(std::size_t{image.width} * image.height * 4, 0);
+
+    const float edge = std::max(1.0F, scale);
+    const auto pill = [&](Point center, Point half, Color color) {
+        const auto shape = [&](Point p) { return RoundBox(p, center, half, half.y); };
+        const float left = center.x - half.x, top = center.y - half.y;
+        Fill(image, color, left, top, center.x + half.x, center.y + half.y, shape);
+        Fill(image, kCloseEdge, left, top, center.x + half.x, center.y + half.y,
+             [&](Point p) { return std::max(shape(p), -shape(p) - edge); });
+    };
+    const float radius = static_cast<float>(round) / 2.0F;
+    const Point center{static_cast<float>(image.width) / 2.0F, radius};
+    pill(center, {radius, radius}, look.hot == overlay::BarButton::kClose ? kCloseHot : kClose);
+    const float arm = kCloseArm * scale, stroke = kCloseStroke * scale / 2.0F;
+    Fill(image, kInk, center.x - arm, center.y - arm, center.x + arm, center.y + arm, [&](Point p) {
+        const float dx = (p.x - center.x) * std::numbers::sqrt2_v<float> / 2.0F;
+        const float dy = (p.y - center.y) * std::numbers::sqrt2_v<float> / 2.0F;
+        const Point turned{dx + dy, dx - dy};
+        return std::min(RoundBox(turned, {}, {arm, stroke}, stroke), RoundBox(turned, {}, {stroke, arm}, stroke));
+    });
+    if (!name.empty()) {
+        const float half = static_cast<float>(high) / 2.0F, mid = static_cast<float>(image.height) - half;
+        pill({center.x, mid}, {static_cast<float>(wide) / 2.0F, half}, kClose);
+        DrawMask(image, *key, center.x - static_cast<float>(key->width) / 2.0F, mid, kInk, image.width);
+    }
+    return image;
 }
 
 }

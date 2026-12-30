@@ -12,8 +12,10 @@
 namespace nightcap::overlay {
 namespace {
 
-constexpr float kDim = 0.45F;
+constexpr float kDim = 0.6F;
 constexpr float kGuide = 0.6F;
+constexpr float kCloseMargin = 16.0F;
+constexpr float kSolidSeconds = 0.2F;
 
 bool SameLayer(const graphics::OverlayLayer& a, const graphics::OverlayLayer& b) {
     return a.bitmap == b.bitmap && a.x == b.x && a.y == b.y && a.opacity == b.opacity;
@@ -73,7 +75,11 @@ std::unique_ptr<Stack::Attachment> Stack::Attach(std::function<void()> changed) 
 void Stack::Detach(std::uint64_t id) {
     const std::lock_guard guard(lock_);
     attached_.erase(id);
-    if (attached_.empty() && graphics::CurrentOverlaySource().get() == this) graphics::SetOverlaySource(nullptr);
+    if (!attached_.empty()) return;
+    // No more frames come to finish a fade.
+    solid_ = 0.0F;
+    animating_.store(false, std::memory_order_relaxed);
+    if (graphics::CurrentOverlaySource().get() == this) graphics::SetOverlaySource(nullptr);
 }
 
 bool Stack::HasAttachments() const {
@@ -89,10 +95,11 @@ void Stack::Show(std::span<const ItemLayer> layers) {
     const std::lock_guard guard(lock_);
     bool changed = false;
     for (const ItemLayer& next : layers) {
-        radii_[static_cast<std::size_t>(next.item)] = next.radius;
-        graphics::OverlayLayer& have = items_[static_cast<std::size_t>(next.item)];
-        if (SameLayer(have, next.layer)) continue;
-        have = next.layer;
+        const auto index = static_cast<std::size_t>(next.item);
+        radii_[index] = next.radius;
+        if (SameLayer(items_[index], next.layer) && solids_[index] == next.solid) continue;
+        items_[index] = next.layer;
+        solids_[index] = next.solid;
         changed = true;
     }
     if (changed) Rebuild();
@@ -125,11 +132,25 @@ std::optional<Rect> Stack::BarRect() const {
     return Bar();
 }
 
-void Stack::StepBorders() {
+std::optional<Rect> Stack::CloseButton() const {
+    if (!edit_ || edit_->close == nullptr) return std::nullopt;
+    const std::uint32_t wide = edit_->close->width, high = edit_->close->height;
+    const std::int32_t margin = Pixels(kCloseMargin, scale());
+    return Rect{static_cast<std::int32_t>(width()) - static_cast<std::int32_t>(wide) - margin, margin, wide, high};
+}
+
+std::optional<Rect> Stack::CloseRect() const {
+    const std::lock_guard guard(lock_);
+    return CloseButton();
+}
+
+void Stack::Animate() {
     const auto now = std::chrono::steady_clock::now();
     const float seconds = std::chrono::duration<float>(now - stepped_at_).count();
     stepped_at_ = now;
-    bool moving = false;
+    const float solid = edit_ ? 1.0F : 0.0F, step = seconds / kSolidSeconds;
+    solid_ = edit_ ? std::min(solid, solid_ + step) : std::max(solid, solid_ - step);
+    bool moving = solid_ != solid;
     for (Border& border : borders_) moving = border.Step(seconds) || moving;
     animating_.store(moving, std::memory_order_relaxed);
 }
@@ -143,13 +164,17 @@ void Stack::Rebuild() {
         return;
     }
     auto frame = std::make_shared<graphics::OverlayFrame>();
-    frame->count = edits ? kBarLayer + 1 : kFirstBorderLayer;
+    frame->count = edits ? kCloseLayer + 1 : kFirstBorderLayer;
     for (std::size_t i = 0; i < kItemCount; ++i) {
         if (items_[i].bitmap == nullptr) continue;
         const Rect at = Placed(i);
         graphics::OverlayLayer& layer = frame->layers[kFirstItemLayer + i] = items_[i];
         layer.x = at.x;
         layer.y = at.y;
+        if (solid_ > 0.0F && solids_[i] != nullptr) {
+            const float eased = solid_ * solid_ * (3.0F - 2.0F * solid_);
+            frame->layers[kFirstSolidLayer + i] = {solids_[i], at.x, at.y, eased * layer.opacity};
+        }
         if (edits) frame->layers[kFirstBorderLayer + i] = borders_[i].Around(at, radii_[i], scale());
     }
     if (edits) {
@@ -165,6 +190,9 @@ void Stack::Rebuild() {
             frame->layers[kFirstGuideLayer + 1] = Filled({0, middle, width(), thick}, 255, kGuide);
         }
         if (const std::optional<Rect> bar = Bar()) frame->layers[kBarLayer] = {edit_->bar, bar->x, bar->y, 1.0F};
+        if (const std::optional<Rect> close = CloseButton()) {
+            frame->layers[kCloseLayer] = {edit_->close, close->x, close->y, 1.0F};
+        }
     }
     frame_.store(std::move(frame));
 }
@@ -239,7 +267,7 @@ void Stack::Edit(std::optional<EditLook> look) {
         }
         borders_[i].Set(edit_->hover == static_cast<Item>(i), edit_->held == static_cast<Item>(i));
     }
-    if (!animating_.exchange(edit_.has_value(), std::memory_order_relaxed)) {
+    if (!animating_.exchange(edit_.has_value() || solid_ > 0.0F, std::memory_order_relaxed)) {
         stepped_at_ = std::chrono::steady_clock::now();
     }
     Rebuild();
@@ -255,7 +283,7 @@ void Stack::NoteView(std::uint32_t pixel_width, std::uint32_t pixel_height, floa
     const bool animating = animating_.load(std::memory_order_relaxed);
     if (!resized && !rescaled && !animating) return;
     const std::lock_guard guard(lock_);
-    if (animating) StepBorders();
+    if (animating) Animate();
     Rebuild();
     if (resized || rescaled) Tell();
 }

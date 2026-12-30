@@ -50,7 +50,8 @@ void SetEditor(std::shared_ptr<Editor> editor) { Slot().store(std::move(editor))
 std::shared_ptr<Editor> CurrentEditor() { return Slot().load(); }
 
 void Editor::Open(float scale) {
-    bar_look_ = {scale > 0.0F ? scale : 1.0F, BarButton::kNone, !stack_->HasAttachments()};
+    bar_look_ = {
+        scale > 0.0F ? scale : 1.0F, BarButton::kNone, !stack_->HasAttachments(), key_.load(std::memory_order_relaxed)};
     attachment_ = stack_->Attach([] {});
     bar_ = paint_(bar_look_);
     look_ = {};
@@ -68,6 +69,7 @@ void Editor::Close() {
 
 void Editor::Publish() {
     look_.bar = bar_.bitmap;
+    look_.close = bar_.close;
     stack_->Edit(look_);
 }
 
@@ -98,6 +100,7 @@ bool Editor::OnKey(const KeyInput& key) {
 }
 
 BarButton Editor::ButtonAt(std::int32_t x, std::int32_t y) const {
+    if (const std::optional<Rect> close = stack_->CloseRect(); close && close->Contains(x, y)) return BarButton::kClose;
     const std::optional<Rect> bar = stack_->BarRect();
     if (!bar) return BarButton::kNone;
     if (bar_.reset.Contains(x - bar->x, y - bar->y)) return BarButton::kReset;
@@ -106,7 +109,7 @@ BarButton Editor::ButtonAt(std::int32_t x, std::int32_t y) const {
 }
 
 std::optional<Item> Editor::ItemAt(std::int32_t x, std::int32_t y) const {
-    // Only the bar's buttons block: an item dropped in the middle lies under the bar and must still come out.
+    // Only the buttons block: an item dropped in the middle lies under the bar and must still come out.
     if (ButtonAt(x, y) != BarButton::kNone) return std::nullopt;
     for (std::size_t i = kItemCount; i-- > 0;) {
         const auto item = static_cast<Item>(i);
@@ -166,7 +169,7 @@ bool Editor::OnPointer(const PointerInput& pointer) {
     } else if (pointer.kind == PointerInput::Kind::kRelease && pointer.left) {
         EndDrag();
         const BarButton clicked = std::exchange(pressed_, BarButton::kNone) == button ? button : BarButton::kNone;
-        if (clicked == BarButton::kDone) {
+        if (clicked == BarButton::kDone || clicked == BarButton::kClose) {
             Close();
             return true;
         }

@@ -24,13 +24,15 @@
 
 namespace nightcap::overlay {
 
-// Each thing drawn keeps its own layer, and so its texture: the dimmed game, the items, a border per item, two guide
-// lines and the edit bar.
-inline constexpr std::size_t kFirstItemLayer = 1;
+// Each thing drawn keeps its own layer, and so its texture: the dimmed game, a solid backing per item, the
+// items, a border per item, two guide lines, the edit bar and the X that closes it.
+inline constexpr std::size_t kFirstSolidLayer = 1;
+inline constexpr std::size_t kFirstItemLayer = kFirstSolidLayer + kItemCount;
 inline constexpr std::size_t kFirstBorderLayer = kFirstItemLayer + kItemCount;
 inline constexpr std::size_t kFirstGuideLayer = kFirstBorderLayer + kItemCount;
 inline constexpr std::size_t kBarLayer = kFirstGuideLayer + 2;
-static_assert(kBarLayer < graphics::kMaxOverlayLayers);
+inline constexpr std::size_t kCloseLayer = kBarLayer + 1;
+static_assert(kCloseLayer < graphics::kMaxOverlayLayers);
 
 constexpr std::size_t LayerOf(Item item) { return kFirstItemLayer + static_cast<std::size_t>(item); }
 
@@ -38,6 +40,8 @@ struct ItemLayer {
     Item item = Item::kLocation;
     graphics::OverlayLayer layer;  // no bitmap hides the item
     float radius = 0.0F;           // of its corners, in pixels, for the border
+    // The item's own shape, opaque. It fades in behind the item in edit mode, so nothing shows through.
+    std::shared_ptr<const graphics::OverlayBitmap> solid = nullptr;
 };
 
 struct EditLook {
@@ -46,6 +50,7 @@ struct EditLook {
     bool guide_x = false;
     bool guide_y = false;
     std::shared_ptr<const graphics::OverlayBitmap> bar;
+    std::shared_ptr<const graphics::OverlayBitmap> close;
 };
 
 // The one frame that every overlay draws into. It is the renderers' overlay source while anything is attached, so
@@ -87,6 +92,7 @@ public:
 
     void Edit(std::optional<EditLook> look);
     std::optional<Rect> BarRect() const;
+    std::optional<Rect> CloseRect() const;
 
     void NoteView(std::uint32_t pixel_width, std::uint32_t pixel_height, float scale) override;
     std::shared_ptr<const graphics::OverlayFrame> Frame() const override { return frame_.load(); }
@@ -107,9 +113,10 @@ private:
     void Detach(std::uint64_t id);
     // The rest need `lock_`.
     void Rebuild();
-    void StepBorders();
+    void Animate();
     Rect Placed(std::size_t item) const;
     std::optional<Rect> Bar() const;
+    std::optional<Rect> CloseButton() const;
     void NoteMoved();
     void Save();
     void Tell() const;
@@ -125,6 +132,8 @@ private:
     mutable std::mutex lock_;
     std::array<graphics::OverlayLayer, kItemCount> items_{};
     std::array<float, kItemCount> radii_{};
+    std::array<std::shared_ptr<const graphics::OverlayBitmap>, kItemCount> solids_{};
+    float solid_ = 0.0F;  // 0 to 1
     std::array<Border, kItemCount> borders_{};
     std::chrono::steady_clock::time_point stepped_at_;
     std::array<std::string, kItemCount> bases_{};

@@ -60,6 +60,9 @@ public:
     std::optional<Image> Popup(const std::string& place, float scale, float text_room, bool flag = false);
     std::optional<Image> Hud(const HudReading& reading, float scale);
     std::optional<EditBarImage> EditBar(const overlay::EditBarLook& look);
+    std::optional<Image> CloseButton(const overlay::EditBarLook& look);
+    // The bubble the others are drawn on, with nothing showing through it.
+    static Image SolidBubble(std::uint32_t width, std::uint32_t height);
 
 private:
     struct Mask {

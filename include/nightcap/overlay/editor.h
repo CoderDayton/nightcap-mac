@@ -13,18 +13,20 @@
 
 namespace nightcap::overlay {
 
-enum class BarButton : std::uint8_t { kNone, kReset, kDone };
+enum class BarButton : std::uint8_t { kNone, kReset, kDone, kClose };
 
 struct EditBar {
     std::shared_ptr<const graphics::OverlayBitmap> bitmap;
     Rect reset;
     Rect done;
+    std::shared_ptr<const graphics::OverlayBitmap> close;  // the X in the corner
 };
 
 struct EditBarLook {
     float scale = 1.0F;
     BarButton hot = BarButton::kNone;
     bool nothing_on = false;
+    std::uint32_t key = 0;  // the scancode that closes it, named under the X
 };
 
 using EditBarPainter = std::function<EditBar(const EditBarLook&)>;

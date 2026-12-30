@@ -62,10 +62,12 @@ protected:
     std::shared_ptr<Stack> stack_ = Stack::Create(file_);
     std::unique_ptr<Stack::Attachment> overlay_ = stack_->Attach([] {});
     bool nothing_on_ = false;
-    // A 200 by 50 bar, so at 400,275 in this view.
+    std::uint32_t key_shown_ = 0;
+    // A 200 by 50 bar, so at 400,275 in this view, and an X at 950,16.
     Editor editor_{stack_, [this](const EditBarLook& look) {
                        nothing_on_ = look.nothing_on;
-                       return EditBar{Bitmap(200, 50), {10, 10, 80, 30}, {110, 10, 80, 30}};
+                       key_shown_ = look.key;
+                       return EditBar{Bitmap(200, 50), {10, 10, 80, 30}, {110, 10, 80, 30}, Bitmap(34, 56)};
                    }};
 };
 
@@ -223,6 +225,56 @@ TEST_F(EditorTest, ResetPutsEverythingBackAndDoneCloses) {
     Mouse(Kind::kRelease, 520, 295);
     EXPECT_FALSE(editor_.open());
     EXPECT_EQ(stack_->Frame()->count, kFirstBorderLayer);
+}
+
+TEST_F(EditorTest, ItemsTurnSolidWhileItIsOpenAndGoBackAfter) {
+    const auto solid = Bitmap(100, 40);
+    const ItemLayer stats{Item::kStats, {Bitmap(100, 40), 24, 536, 1.0F}, 20.0F, solid};
+    stack_->Show({&stats, 1});
+    const auto backing = [&] {
+        return stack_->Frame()->layers[kFirstSolidLayer + static_cast<std::size_t>(Item::kStats)];
+    };
+    const auto settle = [&](const auto& done) {
+        bool between = false;
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+        while (!done() && std::chrono::steady_clock::now() < until) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            stack_->NoteView(1000, 600, 1.0F);
+            between = between || (backing().opacity > 0.1F && backing().opacity < 0.9F);
+        }
+        return done() && between;
+    };
+    EXPECT_EQ(backing().bitmap, nullptr);
+    Open();
+    EXPECT_TRUE(settle([&] { return backing().bitmap == solid && backing().opacity == 1.0F; }));
+    EXPECT_EQ(backing().x, 24);
+    editor_.Close();
+    EXPECT_EQ(backing().bitmap, solid) << "it fades out rather than vanishing";
+    EXPECT_TRUE(settle([&] { return backing().bitmap == nullptr; }));
+    const auto still = stack_->Frame();
+    stack_->NoteView(1000, 600, 1.0F);
+    stack_->NoteView(1000, 600, 1.0F);
+    EXPECT_EQ(stack_->Frame(), still);
+}
+
+TEST_F(EditorTest, TheXInTheCornerClosesItAndStaysClickableOverAnItem) {
+    Open();
+    EXPECT_EQ(key_shown_, kF8);
+    EXPECT_EQ(stack_->CloseRect(), (Rect{950, 16, 34, 56}));
+    Mouse(Kind::kPress, 30, 540);
+    Mouse(Kind::kMove, 890, 24);
+    Mouse(Kind::kRelease, 890, 24);
+    const Rect under = Stats();
+    ASSERT_TRUE(under.Contains(960, 40));
+    Mouse(Kind::kPress, 960, 40);
+    Mouse(Kind::kMove, 700, 300);
+    EXPECT_EQ(Stats(), under);
+    Mouse(Kind::kRelease, 700, 300);
+    EXPECT_TRUE(editor_.open());
+    Mouse(Kind::kPress, 960, 40);
+    Mouse(Kind::kRelease, 960, 40);
+    EXPECT_FALSE(editor_.open());
+    EXPECT_EQ(stack_->CloseRect(), std::nullopt);
 }
 
 TEST_F(EditorTest, OpensWithNothingSwitchedOn) {

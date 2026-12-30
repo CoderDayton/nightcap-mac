@@ -140,6 +140,8 @@ struct ServerInfoOverlay::State {
     std::shared_ptr<const graphics::OverlayBitmap> hud_bitmap;
     hud::Size popup_size;
     hud::Size hud_size;
+    std::shared_ptr<const graphics::OverlayBitmap> popup_solid;
+    std::shared_ptr<const graphics::OverlayBitmap> hud_solid;
 };
 
 namespace {
@@ -179,6 +181,12 @@ bool ServerInfoOverlay::State::Render(hud::Raster& raster, const StatsView& view
         hud_size = {image->width, image->height};
         hud_bitmap = ToBitmap(std::move(*image), ++bitmap_ids);
     }
+    const auto keep_solid = [this](std::shared_ptr<const graphics::OverlayBitmap>& solid, hud::Size size) {
+        if (size.width == 0 || (solid != nullptr && solid->width == size.width && solid->height == size.height)) return;
+        solid = ToBitmap(hud::Raster::SolidBubble(size.width, size.height), ++bitmap_ids);
+    };
+    keep_solid(popup_solid, popup_size);
+    keep_solid(hud_solid, hud_size);
     shown.scale = scale;
     return true;
 }
@@ -270,11 +278,13 @@ void ServerInfoOverlay::State::Run() {
                 layers[0].layer = {
                     popup_bitmap, placed.popup.x, placed.popup.y, static_cast<float>(hud::Smoothstep(popup_opacity))};
                 layers[0].radius = static_cast<float>(popup_size.height) / 2.0F;
+                layers[0].solid = popup_solid;
             }
             if (hud_on) {
                 layers[1].layer = {
                     hud_bitmap, placed.hud.x, placed.hud.y, static_cast<float>(hud::Smoothstep(hud_opacity))};
                 layers[1].radius = static_cast<float>(hud_size.height) / 2.0F;
+                layers[1].solid = hud_solid;
             }
         }
         stack.Show(layers);

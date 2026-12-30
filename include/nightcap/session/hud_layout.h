@@ -67,6 +67,17 @@ inline constexpr float kEditButtonPadding = 14.0F;
 inline constexpr float kEditButtonRadius = 8.0F;
 inline constexpr float kEditButtonGap = 8.0F;
 
+inline constexpr Color kClose{0x00, 0x00, 0x00, 0.94F};
+inline constexpr Color kCloseHot{0x38, 0x38, 0x3e, 1.0F};
+inline constexpr Color kCloseEdge{0xff, 0xff, 0xff, 0.22F};
+inline constexpr float kCloseSize = 34.0F;
+inline constexpr float kCloseArm = 7.5F;
+inline constexpr float kCloseStroke = 2.0F;
+inline constexpr float kCloseKeyGap = 5.0F;
+inline constexpr float kCloseKeyHeight = 17.0F;
+inline constexpr float kCloseKeyPadding = 7.0F;
+inline constexpr float kCloseKeyPoints = 10.5F;
+
 inline constexpr std::int64_t kFadeUs = 200'000;
 
 struct Size {
