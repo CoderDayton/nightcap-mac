@@ -11,6 +11,7 @@ This file lists Nightcap Mac's releases.
 - **Text size:** changing it no longer resizes the launcher's window, or leaves its contents in one corner of a tiled
   window.
 - **Black edges around Studio's menus on X11:** menus show only their own rounded shape, with or without a compositor.
+- **Studio's Manage audience window:** it no longer opens empty.
 
 ## 0.3.3 - 2026-12-29
 

@@ -4,7 +4,9 @@
 #include <SDL3/SDL_video.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdlib>
+#include <memory>
 #include <string_view>
 
 #include "nightcap/darwin/appkit.h"
@@ -254,6 +256,36 @@ TEST_F(DarwinMetal, APageShowsOverTheLayersItsViewIsOver) {
     EXPECT_EQ(shown(), (Shown{content, panel, page}));
     ak::set_overlay(page, nullptr);
     EXPECT_EQ(shown(), (Shown{content, panel}));
+    fnd::msg<void>(page, "removeFromSuperview");
+    objc::release(page);
+}
+
+// Studio's Manage audience: the GPU draws the whole window before its page is there.
+TEST_F(DarwinMetal, APageShowsInAWindowALayerAlreadyFills) {
+    LoadWithGpu();
+    if (IsSkipped()) return;
+    use_host_displays(true);
+    const std::shared_ptr<void> player_again(nullptr, [](void*) { use_host_displays(false); });
+    ASSERT_EQ(call("_probe_layer_setup"), 1);
+    const auto frames = probe<int (*)(int)>(linker_, "_probe_layer_frames");
+    ASSERT_NE(frames, nullptr);
+    ASSERT_EQ(frames(2), 2);
+    const auto content = static_cast<fnd::Id>(probe<void* (*)()>(linker_, "_probe_content_layer")());
+    ASSERT_FALSE(std::ranges::contains(mtl::layers_over_window(), content)) << "the layer has the window to itself";
+
+    fnd::Id page = fnd::msg<fnd::Id, ak::Rect>(fnd::msg(fnd::as_id(objc::class_named("NSView")), "alloc"),
+                                               "initWithFrame:", ak::rect_of(0, 0, 640, 360));
+    fnd::msg<void>(ak::S(content).layer_host, "addSubview:", page);
+    GreenPage green;
+    ak::set_overlay(page, &green);
+    for (int i = 0; i < 20; ++i) {
+        frames(1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    std::vector<fnd::Id> shown = mtl::layers_over_window();
+    std::erase_if(shown, [&](fnd::Id id) { return id != content && id != page; });
+    EXPECT_EQ(shown, (std::vector<fnd::Id>{content, page}));
+    ak::set_overlay(page, nullptr);
     fnd::msg<void>(page, "removeFromSuperview");
     objc::release(page);
 }

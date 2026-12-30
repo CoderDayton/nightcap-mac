@@ -217,6 +217,22 @@ void drop_view_pixels_unless(Id view, int window) {
     g_painted.erase(held);
 }
 
+// The window's layers each get a surface of their own on their next drawable. Null where they can't.
+graphics::ViewSurfaces* split_window(int window, SDL_Window* sdl, bool opaque) {
+    auto surfaces = open_surfaces(sdl, opaque);
+    if (!surfaces) return nullptr;
+    for (auto it = g_layers.begin(); it != g_layers.end();) {
+        if (it->second.window != window) {
+            ++it;
+            continue;
+        }
+        if (it->second.layer != nullptr) it->second.layer->Close();
+        it = g_layers.erase(it);
+    }
+    g_any_split.store(true, std::memory_order_relaxed);
+    return g_split.emplace(window, std::move(surfaces)).first->second.get();
+}
+
 void drop_child(Id self, LayerState& held) {
     if (held.layer != nullptr) held.layer->Close();
     if (held.child != nullptr) {
@@ -238,20 +254,10 @@ LayerState* realize(Id self, Id device) {
     }
     const auto shown = presenter(window);
     if (shown != g_layers.end() || (host_displays() && graphics::ViewSurfaces::MustCut(sdl))) {
-        if (auto surfaces = open_surfaces(sdl, ak::layer_window_opaque(self))) {
-            if (shown != g_layers.end())
-                std::fputs("  [metal] the window's layers each present at their view's place\n", stderr);
-            for (auto it = g_layers.begin(); it != g_layers.end();) {
-                if (it->second.window != window) {
-                    ++it;
-                    continue;
-                }
-                if (it->second.layer != nullptr) it->second.layer->Close();
-                it = g_layers.erase(it);
-            }
-            auto& held = *g_split.emplace(window, std::move(surfaces)).first->second;
-            g_any_split.store(true, std::memory_order_relaxed);
-            return realize_child(self, device, window, held, sdl);
+        const bool had_layer = shown != g_layers.end();
+        if (graphics::ViewSurfaces* const surfaces = split_window(window, sdl, ak::layer_window_opaque(self))) {
+            if (had_layer) std::fputs("  [metal] the window's layers each present at their view's place\n", stderr);
+            return realize_child(self, device, window, *surfaces, sdl);
         }
     }
     if (shown != g_layers.end()) {
@@ -522,17 +528,16 @@ graphics::PaintResult present_window_pixels(int window, const std::uint32_t* pix
     trace.Arg("width", width);
     trace.Arg("height", height);
     const std::lock_guard guard(g_lock);
-    auto split = g_split.find(window);
-    if (split == g_split.end()) {
-        if (presenter(window) != g_layers.end()) return graphics::PaintResult::kFailed;
-        auto* sdl = static_cast<SDL_Window*>(appkit_backend().vulkan_window(window));
-        auto surfaces = open_surfaces(sdl, opaque);
-        if (!surfaces) return graphics::PaintResult::kFailed;
-        split = g_split.emplace(window, std::move(surfaces)).first;
-        g_any_split.store(true, std::memory_order_relaxed);
+    const auto split = g_split.find(window);
+    graphics::ViewSurfaces* surfaces = split != g_split.end() ? split->second.get() : nullptr;
+    if (surfaces == nullptr) {
+        // A page can't show while one layer has the whole window.
+        if (presenter(window) != g_layers.end() && !ak::shows_overlay(window)) return graphics::PaintResult::kFailed;
+        surfaces = split_window(window, static_cast<SDL_Window*>(appkit_backend().vulkan_window(window)), opaque);
+        if (surfaces == nullptr) return graphics::PaintResult::kFailed;
     }
     g_cut_due.store(true, std::memory_order_release);
-    return split->second->Paint(pixels, width, height, stride, damage, opaque);
+    return surfaces->Paint(pixels, width, height, stride, damage, opaque);
 }
 
 void present_view_pixels(Id view, int window, const std::uint32_t* pixels, int width, int height, std::size_t stride,
