@@ -95,8 +95,8 @@ void set_spawn_runner(std::vector<std::string> command);
 void set_spawn_descriptor(std::string program, std::string variable, int descriptor);
 // Joins this process to the session's Mach messaging: the top process hosts it, a child links to it.
 void set_mach_session(const std::filesystem::path& instance_dir, bool child);
-// In the top process, once it is done: its own ports die, and it goes on hosting the others'. False with none to host.
-bool retire_mach_session();
+// Hosts it in this process from now, for one that runs no client. False if it cannot listen.
+bool host_mach_session(const std::filesystem::path& instance_dir);
 
 struct SpawnRequest {
     std::string program;

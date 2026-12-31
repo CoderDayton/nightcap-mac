@@ -3,7 +3,7 @@
 
 // Starts a copy of itself and closes, as Studio does to open another place. The copy outlives it, then does the same.
 // Each prints whether it finds Studio's settings, and what Mach's bootstrap still answers once the first has closed.
-// COPY_FIRST_CLOSES is how the first one does: "exit", "_exit", or by returning.
+// COPY_FIRST_CLOSES is how the first one does: "exit", "_exit", "kill" as a crash would, or by returning.
 
 typedef unsigned long size_t;
 
@@ -22,6 +22,8 @@ extern char* getenv(const char*);
 extern void exit(int);
 extern void _exit(int);
 extern int atexit(void (*)(void));
+extern int getpid(void);
+extern int kill(int, int);
 extern unsigned int bootstrap_port;
 extern int bootstrap_check_in(unsigned int, const char*, unsigned int*);
 extern int bootstrap_look_up(unsigned int, const char*, unsigned int*);
@@ -50,7 +52,7 @@ int main(int argc, char** argv, char** envp) {
     }
     const int first = name[0] == 'f';
     if (first) {
-        atexit(cleaned_up);  // Not before the copies close: they would find it half torn down.
+        atexit(cleaned_up);  // Before the copies close: the first one's process does not stay for them.
         bootstrap_check_in(bootstrap_port, "nightcap.test.first", &port);
     } else {
         for (int i = 0; i < 40; ++i) usleep(100000);
@@ -63,10 +65,11 @@ int main(int argc, char** argv, char** envp) {
     int pid = 0, status = 0;
     if (posix_spawn(&pid, argv[0], 0, 0, copy, envp) != 0) return 1;
     if (first) {
-        for (int i = 0; i < 5; ++i) usleep(100000);
+        for (int i = 0; i < 20; ++i) usleep(100000);
         const char* const how = getenv("COPY_FIRST_CLOSES");
         if (how != 0 && how[0] == 'e') exit(0);
         if (how != 0 && how[0] == '_') _exit(0);
+        if (how != 0 && how[0] == 'k') kill(getpid(), 9);
     } else {
         waitpid(pid, &status, 0);
     }

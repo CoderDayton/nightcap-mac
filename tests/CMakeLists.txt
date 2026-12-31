@@ -469,18 +469,20 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     LINK "${libsystem_tbd}"
     OUTPUT "${fixture_dir}/studio_copy_outlives")
   # One per way a Studio window's process can end. 1102 is BOOTSTRAP_UNKNOWN_SERVICE: the first one's names go.
-  foreach(close return exit _exit)
+  foreach(close return exit _exit kill)
     set(copy_run "${CMAKE_CURRENT_BINARY_DIR}/run_studio_copy_${close}")
     set(copy_program "${copy_run}/RobloxStudio.app/Contents/MacOS/RobloxStudio")
     set(copy_test nightcap_studio_copies_outlive_the_first_${close})
-    set(copy_after ".*first: cleaned up\\.")
-    if(close STREQUAL "_exit")
-      set(copy_after "")
+    # The first one's process is gone before the copy goes on; the take-over may come on either side of that.
+    set(copy_took "(takes its place.*first: cleaned up\\.|first: cleaned up\\..*takes its place)")
+    if(close STREQUAL "_exit" OR close STREQUAL "kill")
+      set(copy_took "takes its place")
     endif()
     add_test(NAME ${copy_test} COMMAND sh -c
-      "rm -rf -- '${copy_run}' && mkdir -p '${copy_run}/RobloxStudio.app/Contents/MacOS' && cp '${fixture_dir}/studio_copy_outlives' '${copy_program}' && exec '$<TARGET_FILE:nightcap>' --headless '${copy_program}'")
+      "rm -rf -- '${copy_run}' && mkdir -p '${copy_run}/RobloxStudio.app/Contents/MacOS' && cp '${fixture_dir}/studio_copy_outlives' '${copy_program}' && { { '$<TARGET_FILE:nightcap>' --headless '${copy_program}'; true; } | cat; sleep 2; for p in $(pgrep -f '[-]-studio-hub'); do grep -qzx 'XDG_STATE_HOME=${copy_run}/state' /proc/$p/environ 2>/dev/null && echo 'messaging left running'; done; true; }")
     set_tests_properties(${copy_test} PROPERTIES
-      PASS_REGULAR_EXPRESSION "first: menus=1\\..*second: menus=1\\..*takes its place.*second: still open\\..*second: finds first=1102\\..*second: checks in=0\\..*third: menus=1\\..*third: finds second=0\\.${copy_after}"
+      PASS_REGULAR_EXPRESSION "first: menus=1\\..*second: menus=1\\..*${copy_took}.*second: still open\\..*second: finds first=1102\\..*second: checks in=0\\..*third: menus=1\\..*third: finds second=0\\."
+      FAIL_REGULAR_EXPRESSION "messaging left running"
       TIMEOUT 60
       ENVIRONMENT "COPY_FIRST_CLOSES=${close};NIGHTCAP_KEYRING=0;HOME=${copy_run};XDG_CONFIG_HOME=${copy_run}/config;XDG_STATE_HOME=${copy_run}/state;XDG_DATA_HOME=${copy_run}/data;XDG_CACHE_HOME=${copy_run}/cache;NIGHTCAP_CONFIG_ROOT=${copy_run}/config/nightcap;NIGHTCAP_STATE_ROOT=${copy_run}/state/nightcap;NIGHTCAP_CACHE_ROOT=${copy_run}/cache/nightcap")
   endforeach()

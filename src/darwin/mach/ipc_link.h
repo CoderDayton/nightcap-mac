@@ -32,7 +32,6 @@ struct Reply {
 void configure(std::string instance_dir, bool child);
 const std::string& instance_dir();
 void start_hub();
-bool retire();  // retire_mach_session's part here
 bool ready();
 void forward(const std::shared_ptr<Port>& port, std::unique_ptr<Message> message);
 Reply check_in(const std::string& name, std::uint64_t id);
@@ -57,8 +56,6 @@ inline constexpr std::uint32_t kForwarded = 1;
 namespace hub {
 
 bool start(const std::string& socket_path);
-// Drops the top process's own ports and names, as if it had died; routing goes on. False with no hub.
-bool retire();
 void route(wire::Datagram datagram, pid_t from);
 link::Reply check_in(const std::string& name, std::uint64_t id);
 link::Reply look_up(const std::string& name, pid_t from);

@@ -84,6 +84,7 @@
 #include "nightcap/runtime/launch_options.h"
 #include "nightcap/runtime/macho_program.h"
 #include "cookie_storage.h"
+#include "studio_hub.h"
 #include "studio_mcp.h"
 #ifdef NIGHTCAP_HAS_VR
 #include "vr_flags.h"
@@ -414,7 +415,6 @@ void open_after_exit(std::string link) {
 }
 
 constexpr std::chrono::seconds kQuitGrace{15};
-std::atomic<bool> g_hosting_studios{false};
 
 void quit_app() {
     static std::atomic<bool> asked{false};
@@ -422,7 +422,6 @@ void quit_app() {
     nightcap::darwin::request_app_quit();
     std::thread([] {
         std::this_thread::sleep_for(kQuitGrace);
-        if (g_hosting_studios.load()) return;
         std::fprintf(stderr, "[nightcap] the client did not quit within %llds, so Nightcap ends it\n",
                      static_cast<long long>(kQuitGrace.count()));
         std::fflush(nullptr);
@@ -1277,36 +1276,6 @@ void answer_when_first_closes(const nightcap::instance::InstanceDir& dir) {
     }).detach();
 }
 
-struct FirstStudio {
-    pid_t pid = 0;
-    Session* session = nullptr;
-} g_first_studio;
-
-// Run as the first Studio ends, before anything of the client's is torn down: its process stays until the copies close.
-void host_other_studios() {
-    static std::atomic<bool> done{false};
-    // A forked child has this too. A restart's new Studio waits for this process to end.
-    if (::getpid() != g_first_studio.pid || g_restarting.load() || done.exchange(true)) return;
-    g_hosting_studios = true;
-    const bool hub = nightcap::darwin::retire_mach_session();
-    // A copy that is still open takes over links and raising.
-    g_channel.store({});
-    g_first_studio.session->channel.reset();
-    g_first_studio.session->front.reset();
-    const std::filesystem::path lock = g_first_studio.session->lock.path();
-    // Every copy was started holding this lock, so letting go of it here leaves it held while one is open.
-    {
-        const nightcap::instance::InstanceLock released = std::move(g_first_studio.session->lock);
-    }
-    if (!hub) return;
-    std::fflush(nullptr);
-    for (;;) {
-        const nightcap::Result<bool> open = nightcap::instance::lock_held(lock);
-        if (!open || !*open) return;
-        std::this_thread::sleep_for(std::chrono::milliseconds(500));
-    }
-}
-
 // Config, instance lock, network setup and session log, in that order, so a
 // second launch hands its link over without touching files the running one
 // uses, and leaves no log behind. Returns nothing when the launch must stop.
@@ -2061,6 +2030,11 @@ int main(int argc, char** argv, char** envp) {
     }
     take_launch_handoff(argc, argv);
     g_this_launch = nightcap::instance::this_launch(argc, argv);
+    if (const char* ready = std::getenv(nightcap::run::kStudioHubVariable); ready != nullptr) {
+        const int pipe = std::atoi(ready);
+        unsetenv(nightcap::run::kStudioHubVariable);
+        return nightcap::run::run_studio_hub(pipe);
+    }
     const std::string watch_variable(nightcap::diagnostics::kSupportWatchVariable);
     if (std::getenv(watch_variable.c_str()) != nullptr) {
         const std::string log_variable(nightcap::diagnostics::kSupportLogVariable);
@@ -2287,7 +2261,8 @@ int main(int argc, char** argv, char** envp) {
     }
     nightcap::darwin::set_spawn_runner(std::move(runner));
     if (const auto dir = nightcap::instance::InstanceDir::from_environment()) {
-        nightcap::darwin::set_mach_session(dir->sockets(), child);
+        const bool hosted_elsewhere = studio && !child && nightcap::run::start_studio_hub(self_program());
+        nightcap::darwin::set_mach_session(dir->sockets(), child || hosted_elsewhere);
     }
 
     use_roblox_temporary_directory(paths, studio, child);
@@ -2566,13 +2541,6 @@ int main(int argc, char** argv, char** envp) {
     const int count = static_cast<int>(args.size()) - 1;
     // start_session's setenv calls may have moved the block main was given.
     envp = environ;
-    if (studio && !child && session) {
-        g_first_studio = {::getpid(), &*session};
-        nightcap::darwin::set_exit_observer([](int status) {
-            on_client_exit(status);
-            host_other_studios();
-        });
-    }
     const nightcap::Result<void> initialized = linker.run_initializers(count, args.data(), envp);
     if (!initialized) {
         std::fprintf(stderr, "nightcap: %s\n", initialized.error().message.c_str());
@@ -2591,7 +2559,6 @@ int main(int argc, char** argv, char** envp) {
         nightcap::darwin::flush_user_defaults();
     }
     std::fflush(nullptr);
-    host_other_studios();
     exit_report.status = status;
     return status;
 }
