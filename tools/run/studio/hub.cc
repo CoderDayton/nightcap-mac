@@ -1,7 +1,7 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "studio_hub.h"
+#include "studio/hub.h"
 
 #include <fcntl.h>
 #include <poll.h>

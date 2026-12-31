@@ -7,7 +7,7 @@
 
 #include <gtest/gtest.h>
 
-#include "client_flags.h"
+#include "launch/client_flags.h"
 #include "nightcap/darwin/forcefeedback.h"
 #include "nightcap/graphics/vulkan_gpus.h"
 

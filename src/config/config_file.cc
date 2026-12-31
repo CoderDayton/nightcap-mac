@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cstdio>
 #include <cstdlib>
 #include <set>
 #include <utility>
@@ -211,6 +212,14 @@ TextEdit SaveConfigEdits(const fs::path& file, std::string_view original, std::s
         base = disk.text;
     }
     return {{}, Named(file, "the file kept changing on disk; try again")};
+}
+
+bool SaveSetting(const fs::path& file, std::string_view key, std::string value) {
+    const ConfigText read = ReadConfigText(file);
+    const Edit edit{std::string(key), std::move(value)};
+    const TextEdit edited = read ? SaveConfigEdits(file, read.text, std::span(&edit, 1)) : TextEdit{{}, read.error};
+    if (!edited) std::fprintf(stderr, "[nightcap] %s: %s\n", edit.key.c_str(), edited.error.c_str());
+    return static_cast<bool>(edited);
 }
 
 Result<bool> CreateFileOnce(const fs::path& file, std::string_view contents) {

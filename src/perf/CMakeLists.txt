@@ -9,6 +9,7 @@ add_library(nightcap_perf STATIC
   saved_graphics.cc
   game_mode.cc
   cpu_cores.cc
+  launch_performance.cc
   memory_watch.cc
   host_hardware.cc)
 add_library(Nightcap::Perf ALIAS nightcap_perf)

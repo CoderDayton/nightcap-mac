@@ -1,7 +1,7 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "vr_flags.h"
+#include "player/vr_flags.h"
 
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>

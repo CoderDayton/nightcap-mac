@@ -51,6 +51,9 @@ inline constexpr int kSaveAttempts = 3;
 
 TextEdit SaveConfigEdits(const std::filesystem::path& file, std::string_view original, std::span<const Edit> edits);
 
+// One key, read and saved in one go. A failure is said in the log.
+bool SaveSetting(const std::filesystem::path& file, std::string_view key, std::string value);
+
 Result<bool> CreateFileOnce(const std::filesystem::path& file, std::string_view contents);
 
 }
