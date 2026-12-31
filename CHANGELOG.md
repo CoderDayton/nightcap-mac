@@ -25,6 +25,7 @@ This file lists Nightcap Mac's releases.
 
 ### Fixed
 
+- **Controllers plugged in while the game is open:** they now work when the game runs in a network namespace of its own.
 - **Cursor disappearing in gamescope 3.17.3 and newer:** it stays visible when you go into first person with right click
   held, and after 10 seconds of holding the camera.
 - **Text size:** changing it no longer resizes the launcher's window, or leaves its contents in one corner of a tiled
