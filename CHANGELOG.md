@@ -4,10 +4,8 @@ This file lists Nightcap Mac's releases.
 
 ## 0.3.4 - unreleased
 
-### Added
+### Overlay
 
-- **Anti-AFK:** a switch under Settings → Game → Input, so Roblox doesn't kick you after 20 idle minutes. It's off by
-  default.
 - **Move overlays:** press F8 in game to drag the frame rate, ping and server location anywhere on the screen. They stay
   where you put them, and Reset puts them back. They line up with each other, or with a grid while you hold Shift.
 - **Overlays page:** everything that shows over the game has its own page in the launcher, out of Game. The F8 key is
@@ -25,16 +23,24 @@ This file lists Nightcap Mac's releases.
   button, trigger and stick, and back when you use the keyboard or mouse. Device on its card, or in Settings > Overlays,
   keeps it on one of them. Controller picture in Settings > Overlays picks Xbox or PlayStation yourself.
 
-### Fixed
+### Game
 
+- **Anti-AFK:** a switch under Settings → Game → Input, so Roblox doesn't kick you after 20 idle minutes. It's off by
+  default.
 - **Controllers plugged in while the game is open:** they now work when the game runs in a network namespace of its own.
 - **Cursor disappearing in gamescope 3.17.3 and newer:** it stays visible when you go into first person with right click
   held, and after 10 seconds of holding the camera.
-- **Text size:** changing it no longer resizes the launcher's window, or leaves its contents in one corner of a tiled
-  window.
-- **Black edges around Studio's menus on X11:** menus show only their own rounded shape, with or without a compositor.
 - **Local proxy tools:** one set as the fixed proxy on `127.0.0.1` can read the game no matter how you opened it. In every
   package but the Flatpak, it had to start the game itself.
+
+### Launcher
+
+- **Text size:** changing it no longer resizes the launcher's window, or leaves its contents in one corner of a tiled
+  window.
+
+### Roblox Studio
+
+- **Black edges around Studio's menus on X11:** menus show only their own rounded shape, with or without a compositor.
 - **Studio's Manage audience window:** it no longer opens empty.
 - **Copying between two Studio windows:** an instance now brings its children with it.
 - **Ctrl+Shift+V in Studio:** it pastes text while you type, in the command bar for example, instead of showing a JSON
@@ -43,15 +49,18 @@ This file lists Nightcap Mac's releases.
 
 ## 0.3.3 - 2026-12-29
 
-### Added
+### Launcher
 
 - **Edit on roblox.com:** the button now opens the place in Studio.
 - **Links and files:** Settings > Launcher has a switch each for Roblox links, Roblox Studio links and place files, on
   both the Player's and Studio's side.
 - **Game shortcuts:** the ⋯ button next to a game on the Servers page puts it on your desktop or in the app menu, with
   its icon. The shortcut opens straight into the game. Not in the Flatpak.
+- **Servers page:** copying a server's link and removing it from the list moved into the ⋯ menu.
+- **Opening the launcher on Studio's side:** it no longer updates and test-launches the Player. That waits until you
+  switch to the Player's side.
 
-### Changed
+### Settings
 
 - **Settings are sorted by what they change:** Roblox (Game, Graphics, Mods, FFlags), Online (Network, Discord) and
   Nightcap (Appearance, Launcher, System).
@@ -60,25 +69,19 @@ This file lists Nightcap Mac's releases.
   - The new Launcher page has starting, the server list, links, files and the app menu.
   - System keeps updates, sign-in, storage and logs.
   - Studio's side has the same headings and order, and no longer shows After Play settings, which only the Player uses.
-- **Servers page:** copying a server's link and removing it from the list moved into the ⋯ menu.
-- **Test launches after a Roblox update:** they run without a window. One only opens if the hidden run fails.
 
-### Fixed
+### Game
 
 - **Joining games after Roblox takes an update back:** Nightcap now goes back to the version Roblox serves. Before, it
   stayed on the newer one, and every game closed with "Error while sending data, please reconnect".
-- **Opening the launcher on Studio's side:** it no longer updates and test-launches the Player. That waits until you
-  switch to the Player's side.
+- **Test launches after a Roblox update:** they run without a window. One only opens if the hidden run fails.
 
 ## 0.3.2 - 2026-12-28
 
-### Added
+### Roblox Studio
 
 - **Mac title bar for Studio:** a switch in Studio's settings hides your desktop's window frame and puts close, minimize
   and zoom buttons in the File, Edit and View row, on the left or the right. Off by default.
-
-### Fixed
-
 - **Studio plugins:** they load now if your home folder is a symlink, like on Fedora Atomic or Bazzite.
 - **Studio after it restarts itself:** File, Edit, View and the other menus no longer go missing.
   - Studio no longer closes by itself soon after.
@@ -92,7 +95,7 @@ This file lists Nightcap Mac's releases.
 
 ## 0.3.1 - 2026-12-28
 
-### Fixed
+### Roblox Studio
 
 - **Studio's menu bar:** File, Edit, View and the other menus no longer go missing for some people.
 - **Sign-in window on some systems:** it no longer fails to load when the desktop session or the system's `bwrap`
@@ -109,6 +112,9 @@ This file lists Nightcap Mac's releases.
 - **Studio in the Flatpak:** it now opens with a long user name. With about 16 letters or more, nothing happened.
 - **Studio not opening:** when it can't start, or isn't installed yet, you now get a message instead of nothing.
 - **Opening Studio twice:** the app icon now brings the open Studio to the front.
+
+### Game
+
 - **The Player's preferences:** 0.3.0 began saving them in `~/Library/Preferences`. It no longer does.
 
 ## 0.3.0 - 2026-12-28
