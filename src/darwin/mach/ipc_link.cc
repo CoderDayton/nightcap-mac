@@ -354,4 +354,9 @@ void set_mach_session(const std::filesystem::path& instance_dir, bool child) {
     ipc::link::configure(instance_dir.string(), child);
 }
 
+bool host_mach_session(const std::filesystem::path& instance_dir) {
+    set_mach_session(instance_dir, false);
+    return ipc::hub::start((instance_dir / "mach.sock").string());
+}
+
 }  // namespace nightcap::darwin

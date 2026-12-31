@@ -84,6 +84,7 @@
 #include "nightcap/runtime/launch_options.h"
 #include "nightcap/runtime/macho_program.h"
 #include "cookie_storage.h"
+#include "studio_hub.h"
 #include "studio_mcp.h"
 #ifdef NIGHTCAP_HAS_VR
 #include "vr_flags.h"
@@ -2029,6 +2030,11 @@ int main(int argc, char** argv, char** envp) {
     }
     take_launch_handoff(argc, argv);
     g_this_launch = nightcap::instance::this_launch(argc, argv);
+    if (const char* ready = std::getenv(nightcap::run::kStudioHubVariable); ready != nullptr) {
+        const int pipe = std::atoi(ready);
+        unsetenv(nightcap::run::kStudioHubVariable);
+        return nightcap::run::run_studio_hub(pipe);
+    }
     const std::string watch_variable(nightcap::diagnostics::kSupportWatchVariable);
     if (std::getenv(watch_variable.c_str()) != nullptr) {
         const std::string log_variable(nightcap::diagnostics::kSupportLogVariable);
@@ -2255,7 +2261,8 @@ int main(int argc, char** argv, char** envp) {
     }
     nightcap::darwin::set_spawn_runner(std::move(runner));
     if (const auto dir = nightcap::instance::InstanceDir::from_environment()) {
-        nightcap::darwin::set_mach_session(dir->sockets(), child);
+        const bool hosted_elsewhere = studio && !child && nightcap::run::start_studio_hub(self_program());
+        nightcap::darwin::set_mach_session(dir->sockets(), child || hosted_elsewhere);
     }
 
     use_roblox_temporary_directory(paths, studio, child);
