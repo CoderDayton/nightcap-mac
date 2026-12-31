@@ -146,6 +146,8 @@ add_library(nightcap_darwin STATIC
   appkit/ak_title_row.h
   appkit/ak_nib.cc
   appkit/ak_window.cc
+  appkit/anti_afk/anti_afk.cc
+  appkit/anti_afk/anti_afk.h
   graphics/coregraphics.cc
   graphics/cg.h
   graphics/cg_geometry.cc

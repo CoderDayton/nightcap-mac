@@ -193,6 +193,7 @@ void Visit(S& s, F&& key) {
     key("audio.input_device", "NIGHTCAP_AUDIO_INPUT_DEVICE", s.audio.input_device, kDeviceName);
     key("input.system_cursor", "NIGHTCAP_SYSTEM_CURSOR", s.input.system_cursor, Flag{});
     key("input.controller_deadzone", "NIGHTCAP_CONTROLLER_DEADZONE", s.input.controller_deadzone, kControllerDeadzone);
+    key("input.anti_afk", "NIGHTCAP_ANTI_AFK", s.input.anti_afk, Flag{});
     key("overlay.location", "NIGHTCAP_OVERLAY_LOCATION", s.overlay.location, Flag{});
     key("overlay.location_flag", "NIGHTCAP_OVERLAY_LOCATION_FLAG", s.overlay.location_flag, Flag{});
     key("overlay.location_offset", "NIGHTCAP_OVERLAY_LOCATION_OFFSET", s.overlay.location_offset, kLocationOffset);
@@ -407,6 +408,8 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"input.controller_deadzone", "0", false,
      "How far a controller stick moves, 0 to 50 percent, before it counts. For\nsticks that drift; Roblox's own "
      "deadzone still applies (default: 0)."},
+    {"input.anti_afk", "false", false,
+     "Tap Scroll Lock after 10 minutes without input, so Roblox doesn't kick you for\nbeing idle (default: false)."},
     {"overlay.location", "false", false,
      "After joining, show where the server is. This downloads lists of Roblox\nservers and asks ipinfo.io "
      "about servers on neither (default: false)."},

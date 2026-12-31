@@ -48,6 +48,7 @@ using DiscordImages = decltype(Discord::images);
 const LiveKey kLive[] = {
     Field<&Settings::input, &config::InputSettings::system_cursor>("input.system_cursor"),
     Field<&Settings::input, &config::InputSettings::controller_deadzone>("input.controller_deadzone"),
+    Field<&Settings::input, &config::InputSettings::anti_afk>("input.anti_afk"),
     Field<&Settings::performance, &config::PerformanceSettings::memory_limit_mb>("performance.memory_limit_mb"),
     Field<&Settings::graphics, &config::GraphicsSettings::sharpness>("graphics.sharpness"),
     Field<&Settings::vr, &config::VrSettings::frame_rate_limit>("vr.frame_rate_limit"),

@@ -396,6 +396,7 @@ TEST(SchemaTest, TheseSettingsApplyWithoutARestart) {
                         "window.close_on_leave",
                         "input.system_cursor",
                         "input.controller_deadzone",
+                        "input.anti_afk",
                         "performance.memory_limit_mb",
                         "graphics.sharpness",
                         "vr.frame_rate_limit",

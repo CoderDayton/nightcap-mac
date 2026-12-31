@@ -34,7 +34,7 @@ Every `config.yaml` key, environment variable, command and flag of Nightcap's Ma
 - After loading, Nightcap exports the settings it resolved as `NIGHTCAP_*`
   variables for the session, so helper programs see the same values.
 - A running game follows saves to `config.yaml` for `overlay.*`,
-  `input.controller_deadzone`, `performance.memory_limit_mb`, `graphics.sharpness`,
+  `input.anti_afk`, `input.controller_deadzone`, `performance.memory_limit_mb`, `graphics.sharpness`,
   `vr.frame_rate_limit`, `vr.hand_pose`,
   `vr.hand_pitch`, `vr.world_scale`, `window.title`, `window.close_on_leave` and the Discord text, image,
   join and display keys. It takes only the keys the save changed, so a value set
@@ -133,6 +133,7 @@ Dotted names are nested keys. Defaults are what a missing key means.
 | `audio.output_device` | `default` | `NIGHTCAP_AUDIO_OUTPUT_DEVICE` | an exact SDL device name printed at startup |
 | `audio.input_device` | `default` | `NIGHTCAP_AUDIO_INPUT_DEVICE` | a device name, `id:<number>` (may change between boots), or `disabled` to leave no microphone |
 | `input.system_cursor` | `false` | `NIGHTCAP_SYSTEM_CURSOR` | desktop arrow and text cursors in place of Roblox's, and of cursors picked in Settings |
+| `input.anti_afk` | `false` | `NIGHTCAP_ANTI_AFK` | taps Scroll Lock after 10 minutes without input, so Roblox doesn't kick you after 20 idle minutes |
 | `input.controller_deadzone` | `0` | `NIGHTCAP_CONTROLLER_DEADZONE` | 0 to 50 percent of a stick's travel ignored before it moves, with the rest scaled to the full range. 0 is off. Roblox's own deadzone still applies on top |
 | `overlay.location` | `false` | `NIGHTCAP_OVERLAY_LOCATION` | popup with the server's location after each join. Looks the server up in Nightcap's measured [server list](https://gist.github.com/CoderDayton/74581a0fcf4ef7c20823161e1d7a43ef), downloaded daily to `nightcap-server-locations.json`, then the community [server list](https://github.com/Maneetbal/roblox-server-locations), downloaded weekly to `server-locations.json`, else queries `ipinfo.io`; both go through the configured proxy. Places are cut to 48 characters, and `ipinfo.io` answers are cached by /24 network (/48 for IPv6) for 7 days in `geo.json` |
 | `overlay.location_flag` | `false` | `NIGHTCAP_OVERLAY_LOCATION_FLAG` | the country's flag in that popup in place of its code, from Roblox's emoji font. The code stays where there is no flag |

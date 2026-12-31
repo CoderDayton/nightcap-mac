@@ -6,6 +6,8 @@ This file lists Nightcap Mac's releases.
 
 ### Added
 
+- **Anti-AFK:** a switch under Settings → Game → Input, so Roblox doesn't kick you after 20 idle minutes. It's off by
+  default.
 - **Move overlays:** press F8 in game to drag the frame rate, ping and server location anywhere on the screen. They stay
   where you put them, and Reset puts them back. They line up with each other, or with a grid while you hold Shift.
 - **Overlays page:** everything that shows over the game has its own page in the launcher, out of Game. The F8 key is
