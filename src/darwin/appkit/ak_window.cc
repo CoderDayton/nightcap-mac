@@ -43,6 +43,7 @@
 #include "nightcap/graphics/window_drag.h"
 #include "nightcap/graphics/window_looks.h"
 #endif
+#include "nightcap/overlay/input/pad_input.h"
 #include "nightcap/platform/sdl/clipboard.h"
 #include "nightcap/platform/display_refresh.h"
 #include "nightcap/platform/input/gamepad.h"
@@ -165,8 +166,10 @@ public:
             [](void* self, const platform::PlatformEvent& event) { static_cast<SdlBackend*>(self)->translate(event); },
             this});
         window::host::HookBeforeVisibilityChange(&mtl::settle_frames);
-        const Result<void> pads =
-            pad_.initialize(nullptr, [](void*, const platform::GamepadEvent& event) { gc::push(event); });
+        const Result<void> pads = pad_.initialize(this, [](void* self, const platform::GamepadEvent& event) {
+            gc::push(event);
+            static_cast<SdlBackend*>(self)->pad_shown_.Handle(event, gc::stick_deadzone());
+        });
         if (!pads)
             std::fprintf(stderr, "[nightcap] %s\n", pads.error().message.c_str());
         else
@@ -976,6 +979,7 @@ private:
     int dragged_over_ = 0;
     std::vector<int> dragged_buttons_;
     platform::SdlGamepadManager pad_;
+    overlay::PadReader pad_shown_;
     platform::SlashKeys slash_keys_;
     window::CursorImagePtr last_custom_;
     window::CursorShape cursor_shape_ = window::CursorShape::kArrow;

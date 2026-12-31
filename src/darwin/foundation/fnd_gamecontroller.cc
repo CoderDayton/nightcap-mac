@@ -189,17 +189,6 @@ double axis_value(std::int16_t raw) { return std::clamp(raw / 32767.0, -1.0, 1.0
 
 std::atomic<double> g_stick_deadzone{0.0};
 
-std::pair<double, double> past_deadzone(double x, double y) {
-    const double deadzone = g_stick_deadzone.load(std::memory_order_relaxed);
-    if (deadzone <= 0) return {x, y};
-    const double length = std::hypot(x, y);
-    if (length <= deadzone) return {0.0, 0.0};
-    // A square-gated stick reaches past radius 1 in the corners; capping the
-    // radius would cut a full diagonal to 71% on each axis.
-    const double scale = (length - deadzone) / ((1.0 - deadzone) * length);
-    return {std::clamp(x * scale, -1.0, 1.0), std::clamp(y * scale, -1.0, 1.0)};
-}
-
 // Switch pads print A east, B south, X north, Y west; the client wants the printed letter.
 const char* button_name(int button, platform::GamepadFamily family) {
     if (family == platform::GamepadFamily::kNintendoSwitch) {
@@ -638,7 +627,7 @@ void apply_axis(const platform::GamepadAxisEvent& event) {
     } else {
         state.raw_y = -value;
     }
-    const auto [x, y] = past_deadzone(state.raw_x, state.raw_y);
+    const auto [x, y] = platform::PastDeadzone({state.raw_x, state.raw_y}, gc::stick_deadzone());
     if (x == state.x && y == state.y) return;
     set_pad(stick, x, y);
     call_gamepad_handler(pad, stick);
@@ -771,6 +760,8 @@ void set_stick_deadzone(double fraction) {
 }
 
 namespace gc {
+
+double stick_deadzone() { return g_stick_deadzone.load(std::memory_order_relaxed); }
 
 void push(const platform::GamepadEvent& event) {
     const std::lock_guard guard(g_lock);

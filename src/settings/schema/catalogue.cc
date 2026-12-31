@@ -74,6 +74,7 @@ constexpr Choice kUpdateIntervals[] = {
     {"250", "0.25 s"}, {"500", "0.5 s"}, {"1000", "1 s"}, {"2000", "2 s"}, {"4000", "4 s"}};
 constexpr Choice kKeysStyles[] = {{"keycaps", "Keycaps"}, {"outline", "Outline"}, {"pill", "Pill"}};
 constexpr Choice kKeysPresets[] = {{"movement", "Movement"}, {"action", "Action"}, {"full", "Full"}};
+constexpr Choice kKeysDevices[] = {{"auto", "Auto"}, {"keys", "Keys and mouse"}, {"controller", "Controller"}};
 constexpr Choice kKeysMice[] = {{"off", "Off"}, {"clicks", "Clicks"}, {"movement", "Clicks and movement"}};
 constexpr Choice kGameMode[] = {{"auto", "Automatic"}, {"off", "Off"}};
 constexpr Choice kEncodeThread[] = {{"auto", "Automatic"}, {"on", "On"}, {"off", "Off"}};
@@ -321,6 +322,13 @@ std::vector<Setting> Rows() {
          .control = Control::kToggle,
          .label = "Show keys and mouse",
          .help = "Nothing lights up while you type in the chat."},
+        {.key = "overlay.keys_device",
+         .control = Control::kChoice,
+         .label = "Device",
+         .help = "Auto shows whichever you used last. Xbox and PlayStation controllers each have their own picture.",
+         .choices = kKeysDevices,
+         .active_when_any = kNeedsKeys,
+         .inactive_reason = "Needs keys and mouse shown"},
         {.key = "overlay.keys_style",
          .control = Control::kChoice,
          .label = "Style",

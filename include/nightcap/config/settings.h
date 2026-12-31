@@ -26,6 +26,7 @@ enum class OverlayPosition { kTopCenter, kTopRight, kBottomLeft, kBottomCenter, 
 enum class KeysStyle { kKeycaps, kOutline, kPill };
 enum class KeysPreset { kMovement, kAction, kFull };
 enum class KeysMouse { kOff, kClicks, kMovement };
+enum class KeysDevice { kAuto, kKeys, kController };
 enum class VrMode { kOff, kOn, kAuto };
 enum class VrHandPose { kAim, kGrip };
 enum class VrSrgb { kAuto, kOn, kOff };
@@ -205,6 +206,7 @@ struct OverlaySettings {
     KeysStyle keys_style = KeysStyle::kKeycaps;
     KeysPreset keys_preset = KeysPreset::kAction;
     KeysMouse keys_mouse = KeysMouse::kMovement;
+    KeysDevice keys_device = KeysDevice::kAuto;
 };
 
 struct WindowSettings {

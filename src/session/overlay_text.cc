@@ -45,6 +45,11 @@ overlay::KeysSettings KeysFrom(const config::OverlaySettings& settings) {
     case config::KeysMouse::kClicks: keys.mouse = MouseParts::kClicks; break;
     case config::KeysMouse::kMovement: keys.mouse = MouseParts::kMovement; break;
     }
+    switch (settings.keys_device) {
+    case config::KeysDevice::kAuto: keys.device = overlay::Device::kAuto; break;
+    case config::KeysDevice::kKeys: keys.device = overlay::Device::kKeys; break;
+    case config::KeysDevice::kController: keys.device = overlay::Device::kController; break;
+    }
     return keys;
 }
 
