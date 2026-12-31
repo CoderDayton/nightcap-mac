@@ -40,6 +40,8 @@ This file lists Nightcap Mac's releases.
 
 ### Roblox Studio
 
+- **FFlags for Studio:** Studio reads its own `fflags.json`, in `~/.config/nightcap/studio/`. The game's flags stay
+  separate.
 - **Black edges around Studio's menus on X11:** menus show only their own rounded shape, with or without a compositor.
 - **Studio's Manage audience window:** it no longer opens empty.
 - **Closing the first of several Studio windows:** the ones left open can open places again, also when that window

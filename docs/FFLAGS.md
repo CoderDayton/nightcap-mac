@@ -3,6 +3,7 @@
 The fast flags Roblox's Mac client applies, and how Nightcap passes them on.
 
 - [Set a flag](#set-a-flag)
+- [Studio](#studio)
 - [Flags](#flags)
 - [File rules](#file-rules)
 - [What Nightcap adds](#what-nightcap-adds)
@@ -23,9 +24,16 @@ Open the FFlags tab in Settings, or edit `~/.config/nightcap/fflags.json`:
 Flags apply on the next launch. The editor keeps integer flags (`FInt`, `DFInt`, `SFInt`) within 32 bits,
 -2147483648 to 2147483647.
 
+## Studio
+
+Studio has its own file, `~/.config/nightcap/studio/fflags.json`, in the same format and under the same
+[file rules](#file-rules). The game does not read it, and Studio does not read the game's. Your values take
+precedence over the flags Nightcap sets for Studio, and the list below is the game's: Studio also takes others.
+Flags apply the next time Studio starts.
+
 ## Flags
 
-These are the flags the client applies.
+These are the flags the game applies.
 
 ### Performance
 

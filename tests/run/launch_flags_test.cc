@@ -96,5 +96,13 @@ TEST(LaunchFlagsTest, StudiosOwnLimitBeatsItsSavedCapAndTheScreen) {
     EXPECT_EQ(nlohmann::json::parse(StudioLaunchFlags(0, std::nullopt, 9999)).value(kTarget, ""), "9999");
 }
 
+TEST(LaunchFlagsTest, StudiosOwnFileBeatsEveryLaunchDefault) {
+    const nlohmann::json studio = nlohmann::json::parse(StudioLaunchFlags(
+        144, -1, 30, false, R"({"DFIntTaskSchedulerTargetFps":"60","FFlagEnableLuauSystemMenu2":"False"})"));
+    EXPECT_EQ(studio.value("DFIntTaskSchedulerTargetFps", ""), "60");
+    EXPECT_EQ(studio.value("FFlagEnableLuauSystemMenu2", ""), "False");
+    EXPECT_EQ(studio.value("FIntMmapForMemProfStorageThrottle", ""), "0");
+}
+
 }  // namespace
 }  // namespace nightcap::run
