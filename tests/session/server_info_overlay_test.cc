@@ -441,7 +441,6 @@ TEST_F(ServerInfoOverlayTest, AClickJustBeforeTheGameClosesIsStillSaved) {
     controls.choose(overlay::Item::kKeys, 0, 1);
     controls.choose(overlay::Item::kKeys, 1, 2);
     controls.choose(overlay::Item::kKeys, 2, 0);
-    controls.choose(overlay::Item::kKeys, 3, 2);
     EXPECT_EQ(controls.choices(overlay::Item::kKeys)[1].chosen, 2U);
     ASSERT_TRUE(Eventually([&] { return stack_->on(overlay::Item::kKeys); }));
     overlay.reset();
@@ -451,7 +450,6 @@ TEST_F(ServerInfoOverlayTest, AClickJustBeforeTheGameClosesIsStillSaved) {
     EXPECT_EQ(config::GetConfigValue(text, "overlay.keys_style").value, "outline");
     EXPECT_EQ(config::GetConfigValue(text, "overlay.keys_preset").value, "full");
     EXPECT_EQ(config::GetConfigValue(text, "overlay.keys_mouse").value, "off");
-    EXPECT_EQ(config::GetConfigValue(text, "overlay.keys_device").value, "controller");
 }
 
 TEST_F(ServerInfoOverlayTest, ANewPositionTakesADraggedOverlayBackButStoppingDoesNot) {

@@ -103,13 +103,15 @@ constexpr Row kStatsRows[] = {
     {.keys = At(kStatsKeys, 3)}};
 
 constexpr std::string_view kPressKeys[] = {
-    "overlay.keys_device", "overlay.keys_style", "overlay.keys_preset", "overlay.keys_mouse"};
+    "overlay.keys_device", "overlay.keys_controller", "overlay.keys_style", "overlay.keys_preset",
+    "overlay.keys_mouse"};
 constexpr Row kPressRows[] = {
     {.keys = At(kPressKeys, 0), .hint = "Auto shows whichever you used last"},
-    {.keys = At(kPressKeys, 1)},
-    {.keys = At(kPressKeys, 2),
+    {.keys = At(kPressKeys, 1), .hint = "Pick one if Auto gets yours wrong"},
+    {.keys = At(kPressKeys, 2)},
+    {.keys = At(kPressKeys, 3),
      .hint = "Movement: WASD, Space. Action: + Q, E, Shift, Ctrl. Full: + 1 to 4, Tab, R, F"},
-    {.keys = At(kPressKeys, 3), .hint = "Movement is a dot that goes the way you move the mouse"}};
+    {.keys = At(kPressKeys, 4), .hint = "Movement is a dot that goes the way you move the mouse"}};
 
 constexpr std::string_view kMoveKeys[] = {"overlay.edit_key"};
 constexpr Row kMoveRows[] = {{.keys = kMoveKeys, .hint = "Any key, or a middle or side mouse button"}};

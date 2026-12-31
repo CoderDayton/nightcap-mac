@@ -26,6 +26,7 @@ struct KeysSettings {
     KeyPreset preset = KeyPreset::kAction;
     MouseParts mouse = MouseParts::kMovement;
     Device device = Device::kAuto;
+    std::optional<PadKind> controller = std::nullopt;  // the one in use, unless set
     friend bool operator==(const KeysSettings&, const KeysSettings&) = default;
 };
 

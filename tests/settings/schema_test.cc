@@ -372,6 +372,7 @@ TEST(SchemaTest, TheseSettingsApplyWithoutARestart) {
                         "overlay.keys_preset",
                         "overlay.keys_mouse",
                         "overlay.keys_device",
+                        "overlay.keys_controller",
                         "launcher.open_game_directly",
                         "launcher.after_play",
                         "launcher.server_history",

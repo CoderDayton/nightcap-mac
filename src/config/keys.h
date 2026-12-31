@@ -79,6 +79,8 @@ inline constexpr Named<KeysMouse> kKeysMice[] = {
     {KeysMouse::kOff, "off"}, {KeysMouse::kClicks, "clicks"}, {KeysMouse::kMovement, "movement"}};
 inline constexpr Named<KeysDevice> kKeysDevices[] = {
     {KeysDevice::kAuto, "auto"}, {KeysDevice::kKeys, "keys"}, {KeysDevice::kController, "controller"}};
+inline constexpr Named<KeysController> kKeysControllers[] = {
+    {KeysController::kAuto, "auto"}, {KeysController::kXbox, "xbox"}, {KeysController::kPlayStation, "playstation"}};
 
 inline constexpr Named<LauncherBackground> kLauncherBackgrounds[] = {
     {LauncherBackground::kNone, "none"},
@@ -205,6 +207,8 @@ void Visit(S& s, F&& key) {
     key("overlay.keys_preset", "NIGHTCAP_OVERLAY_KEYS_PRESET", s.overlay.keys_preset, Names<KeysPreset>{kKeysPresets});
     key("overlay.keys_mouse", "NIGHTCAP_OVERLAY_KEYS_MOUSE", s.overlay.keys_mouse, Names<KeysMouse>{kKeysMice});
     key("overlay.keys_device", "NIGHTCAP_OVERLAY_KEYS_DEVICE", s.overlay.keys_device, Names<KeysDevice>{kKeysDevices});
+    key("overlay.keys_controller", "NIGHTCAP_OVERLAY_KEYS_CONTROLLER", s.overlay.keys_controller,
+        Names<KeysController>{kKeysControllers});
     key("window.width", "NIGHTCAP_WIN_WIDTH", s.window.width, kPositive);
     key("window.height", "NIGHTCAP_WIN_HEIGHT", s.window.height, kPositive);
     key("window.title", "NIGHTCAP_WIN_TITLE", s.window.title, NonEmpty{});
@@ -429,6 +433,8 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"overlay.keys_device", "auto", false,
      "Which device it shows: keys (keyboard and mouse), controller, or auto for\nwhichever was used last (default: "
      "auto)."},
+    {"overlay.keys_controller", "auto", false,
+     "Which controller it draws: xbox, playstation, or auto for the one you use\n(default: auto)."},
     {"window.width", "1280", false, "Window width in pixels (default: 1280)."},
     {"window.height", "720", false, "Window height in pixels (default: 720)."},
     {"window.title", "Roblox", false, "Window title (default: Roblox)."},

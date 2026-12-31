@@ -50,6 +50,11 @@ overlay::KeysSettings KeysFrom(const config::OverlaySettings& settings) {
     case config::KeysDevice::kKeys: keys.device = overlay::Device::kKeys; break;
     case config::KeysDevice::kController: keys.device = overlay::Device::kController; break;
     }
+    switch (settings.keys_controller) {
+    case config::KeysController::kAuto: break;
+    case config::KeysController::kXbox: keys.controller = overlay::PadKind::kXbox; break;
+    case config::KeysController::kPlayStation: keys.controller = overlay::PadKind::kPlayStation; break;
+    }
     return keys;
 }
 

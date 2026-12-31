@@ -134,7 +134,8 @@ void KeysOverlay::Refresh(const KeysSettings& settings, bool in_game) {
             drawn.look = look;
         };
         if (pad) {
-            draw(PadLook{settings.style, CurrentPadKind(), scale * style.size, style.opacity});
+            const PadKind kind = settings.controller.value_or(CurrentPadKind());
+            draw(PadLook{settings.style, kind, scale * style.size, style.opacity});
         } else {
             draw(KeysLook{settings.style, settings.preset, settings.mouse, scale * style.size, style.opacity});
         }

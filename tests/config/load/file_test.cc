@@ -297,15 +297,17 @@ TEST(ConfigLoadTest, TheOverlayIsOffByDefaultAtTheBottomLeft) {
     EXPECT_EQ(defaults.keys_preset, KeysPreset::kAction);
     EXPECT_EQ(defaults.keys_mouse, KeysMouse::kMovement);
     EXPECT_EQ(defaults.keys_device, KeysDevice::kAuto);
+    EXPECT_EQ(defaults.keys_controller, KeysController::kAuto);
     const LoadResult keys = Text(
         "overlay:\n  keys: true\n  keys_style: pill\n  keys_preset: full\n  keys_mouse: clicks\n"
-        "  keys_device: controller\n");
+        "  keys_device: controller\n  keys_controller: playstation\n");
     ASSERT_TRUE(Clean(keys)) << Why(keys);
     EXPECT_TRUE(keys.settings.overlay.keys);
     EXPECT_EQ(keys.settings.overlay.keys_style, KeysStyle::kPill);
     EXPECT_EQ(keys.settings.overlay.keys_preset, KeysPreset::kFull);
     EXPECT_EQ(keys.settings.overlay.keys_mouse, KeysMouse::kClicks);
     EXPECT_EQ(keys.settings.overlay.keys_device, KeysDevice::kController);
+    EXPECT_EQ(keys.settings.overlay.keys_controller, KeysController::kPlayStation);
 
     const LoadResult set = Text(
         "overlay:\n  location: true\n  fps: true\n  position: top_right\n  location_offset: 40\n"

@@ -266,5 +266,21 @@ TEST_F(PadOverlayTest, SwapsInTheSameCornerAndDrawsEachPictureOnce) {
     EXPECT_TRUE(Until([&] { return Shown() == pad; }));
 }
 
+TEST_F(PadOverlayTest, APickedPictureStaysWhateverIsConnected) {
+    keys_.SetInGame(true);
+    keys_.Apply({.on = true, .device = Device::kController});
+    ASSERT_TRUE(Until([&] { return Shown() != nullptr; }));
+    const auto xbox = Shown();
+    keys_.Apply({.on = true, .device = Device::kController, .controller = PadKind::kPlayStation});
+    ASSERT_TRUE(Until([&] { return Shown() != xbox; }));
+    const auto picked = Shown();
+    EXPECT_EQ(picked->rgba, PaintPad({.kind = PadKind::kPlayStation}, 1).bitmap->rgba);
+    Connect(1, GamepadFamily::kXbox);
+    Press(kSouth, true);
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    stack_->NoteView(1920, 1080, 1.0F);
+    EXPECT_EQ(Shown(), picked);
+}
+
 }
 }
