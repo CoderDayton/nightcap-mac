@@ -400,6 +400,8 @@ std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path& window_st
 bool add_stock_cursor(const std::filesystem::path& guest_png, bool text);
 // Desktop cursors in place of the standard ones. From any thread.
 void set_system_cursors(bool on);
+// Taps a key the game ignores after 10 minutes without input. From any thread.
+void set_anti_afk(bool on);
 // How the open and closed hands find the desktop's cursor theme.
 void read_cursor_theme_with(CursorTheme (*read)());
 // How Studio learns the desktop's double-click time in milliseconds, the first time it asks.
