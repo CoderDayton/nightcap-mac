@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // The Carbon Pasteboard API, which Qt's clipboard is built on. Each named
-// pasteboard is one shared object; the clipboard's text flavors also go to
-// and come from the host clipboard, and its pictures go there.
+// pasteboard is one shared object; the clipboard shares text and Roblox's own
+// formats with the host's, and sends it pictures.
 
 #include <algorithm>
 #include <atomic>
@@ -11,7 +11,9 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "ak.h"
@@ -45,6 +47,11 @@ constexpr std::string_view kClipboardName = "com.apple.pasteboard.clipboard";
 constexpr std::string_view kUtf8Text = "public.utf8-plain-text";
 constexpr std::string_view kUtf16Text = "public.utf16-plain-text";
 constexpr std::string_view kPicture = "public.tiff";  // a PNG inside: see image_io.cc
+constexpr std::string_view kPngStart = "\x89PNG";
+// Qt's name for a MIME type the Mac has none for, with "--" for the slash.
+constexpr std::string_view kQtFlavor = "com.trolltech.anymime.application--";
+constexpr std::string_view kHostType = "application/";
+constexpr std::string_view kRobloxFormat = "x-roblox";
 
 using PromiseKeeper = std::int32_t (*)(Id board, void* item, Id flavor, void* context);
 
@@ -52,6 +59,7 @@ struct Flavor {
     std::string type;
     Id data = nullptr;  // retained; null while promised
     std::uint32_t flags = 0;
+    bool on_host = false;
 };
 struct Item {
     void* id;
@@ -64,17 +72,24 @@ struct Board {
     std::vector<Item> items;
     bool owner = false;
     std::string host_text;  // the host clipboard as last seen or written
+    std::optional<std::uint64_t> host_changes;
     // What the last clear removed from the host. Clipboard managers put it back; that is not a new copy.
     std::string cleared_text;
     PromiseKeeper keeper = nullptr;
     void* keeper_context = nullptr;
     bool resolve_queued = false;
+    bool resolving = false;
 
     void clear() {
         for (Item& item : items) {
             for (Flavor& flavor : item.flavors) objc::release(flavor.data);
         }
         items.clear();
+    }
+    bool holds_host_formats() const {
+        return std::ranges::any_of(items, [](const Item& item) {
+            return std::ranges::any_of(item.flavors, [](const Flavor& flavor) { return flavor.on_host; });
+        });
     }
     Item* find(void* id) {
         for (Item& item : items) {
@@ -98,6 +113,20 @@ void board_dealloc(Id self, objc::Sel) {
 
 bool is_text(std::string_view type) { return type == kUtf8Text || type == kUtf16Text; }
 
+std::string host_type_of(std::string_view flavor) {
+    if (!flavor.starts_with(kQtFlavor)) return {};
+    flavor.remove_prefix(kQtFlavor.size());
+    return flavor.starts_with(kRobloxFormat) ? std::string(kHostType) + std::string(flavor) : std::string();
+}
+
+std::vector<std::string> roblox_types_on_host() {
+    std::vector<std::string> types = appkit_backend().clipboard_types();
+    std::erase_if(types, [](std::string_view type) {
+        return !type.starts_with(kHostType) || !type.substr(kHostType.size()).starts_with(kRobloxFormat);
+    });
+    return types;
+}
+
 std::string text_of(std::string_view type, Id data) {
     const std::string_view bytes = fnd::data_view(data);
     if (type == kUtf8Text) return std::string(bytes);
@@ -112,16 +141,22 @@ Id data_for(std::string_view type, const std::string& text) {
     return fnd::new_data_from(wide.data(), wide.size() * 2);
 }
 
-// The caller holds the lock. Replaces the items with the host's text.
-void adopt_host_text(Board& board, std::string text) {
+// The caller holds the lock.
+void adopt_host(Board& board, std::string text, const std::vector<std::string>& types) {
     board.clear();
     board.owner = false;
     board.cleared_text.clear();
     board.host_text = std::move(text);
-    if (board.host_text.empty()) return;
+    if (board.host_text.empty() && types.empty()) return;
     Item item{reinterpret_cast<void*>(std::uintptr_t{1}), {}};
-    for (std::string_view type : {kUtf8Text, kUtf16Text}) {
-        item.flavors.push_back({std::string(type), data_for(type, board.host_text), 0});
+    for (const std::string& type : types) {
+        item.flavors.push_back(
+            {.type = std::string(kQtFlavor) + type.substr(kHostType.size()), .data = nullptr, .on_host = true});
+    }
+    if (!board.host_text.empty()) {
+        for (std::string_view type : {kUtf8Text, kUtf16Text}) {
+            item.flavors.push_back({.type = std::string(type), .data = data_for(type, board.host_text)});
+        }
     }
     board.items.push_back(std::move(item));
 }
@@ -131,12 +166,48 @@ void write_host_text(Board& board, const std::string& text) {
     appkit_backend().set_clipboard(text);
 }
 
-// The host holds one or the other, and text wins.
+// The caller holds the lock. The host takes a copy whole, so its text and formats go together.
+void write_host_copy(Board& board) {
+    std::string text, picture;
+    std::vector<ClipboardFormat> formats;
+    for (const Item& item : board.items) {
+        for (const Flavor& flavor : item.flavors) {
+            if (flavor.data == nullptr) continue;
+            if (is_text(flavor.type)) {
+                text = text_of(flavor.type, flavor.data);
+            } else if (flavor.type == kPicture) {
+                picture = fnd::data_view(flavor.data);
+            } else if (std::string type = host_type_of(flavor.type); !type.empty()) {
+                formats.push_back({std::move(type), std::string(fnd::data_view(flavor.data))});
+            }
+        }
+    }
+    if (text.empty() && formats.empty()) return;
+    board.cleared_text.clear();
+    if (formats.empty()) {
+        write_host_text(board, text);
+        return;
+    }
+    if (text.empty() && picture.starts_with(kPngStart)) formats.push_back({"image/png", std::move(picture)});
+    board.host_text = text;
+    appkit_backend().set_clipboard_formats(text, std::move(formats));
+    board.host_changes = appkit_backend().clipboard_changes();
+}
+
+// The host holds text or a picture, and text wins.
 void write_host_picture(Board& board, Id data) {
     const std::string_view png = fnd::data_view(data);
-    if (!png.starts_with("\x89PNG")) return;
+    if (!png.starts_with(kPngStart)) return;
     for (const Item& item : board.items) {
         if (std::ranges::any_of(item.flavors, [](const Flavor& flavor) { return is_text(flavor.type); })) return;
+    }
+    for (const Item& item : board.items) {
+        if (std::ranges::any_of(item.flavors, [](const Flavor& flavor) {
+                return flavor.data != nullptr && !host_type_of(flavor.type).empty();
+            })) {
+            if (!board.resolving) write_host_copy(board);
+            return;
+        }
     }
     board.cleared_text.clear();
     appkit_backend().set_clipboard_image(std::string(png));
@@ -177,10 +248,18 @@ std::uint32_t pasteboard_synchronize(Id self) {
     Board& board = board_of(self);
     const std::lock_guard lock(board.mutex);
     if (board.clipboard) {
+        const std::uint64_t changes = appkit_backend().clipboard_changes();
+        std::vector<std::string> types;
+        bool formats_gone = false;
+        if (std::exchange(board.host_changes, changes) != changes) {
+            types = roblox_types_on_host();
+            formats_gone = types.empty() && board.holds_host_formats();
+        }
         std::string text = appkit_backend().clipboard();
         const bool put_back = board.owner && !text.empty() && text == board.cleared_text;
-        if (text != board.host_text && !put_back) {
-            adopt_host_text(board, std::move(text));
+        // Two copies of different instances can have the same text, or none.
+        if (!put_back && (!types.empty() || formats_gone || text != board.host_text)) {
+            adopt_host(board, std::move(text), types);
             return kModified;
         }
     }
@@ -196,6 +275,8 @@ std::int32_t pasteboard_clear(Id self) {
     if (board.clipboard) {
         if (std::string text = appkit_backend().clipboard(); !text.empty()) board.cleared_text = std::move(text);
         write_host_text(board, "");
+        // Else synchronize takes the client's next copy for another program's.
+        board.host_changes = appkit_backend().clipboard_changes();
     }
     return kNoErr;
 }
@@ -270,12 +351,18 @@ std::int32_t pasteboard_copy_flavor_data(Id self, void* id, Id type, Id* out) {
     const std::string name = fnd::utf8_of(type);
     for (int attempt = 0; attempt < 2; ++attempt) {
         bool promised = false;
+        // Fetched only now: another program sends it, and Qt asks what there is far more often than it pastes.
         {
             const std::lock_guard lock(board.mutex);
             Item* item = board.find(id);
             if (item == nullptr) return kBadItem;
-            for (const Flavor& flavor : item->flavors) {
+            for (Flavor& flavor : item->flavors) {
                 if (flavor.type != name) continue;
+                if (flavor.on_host && flavor.data == nullptr) {
+                    const std::string bytes = appkit_backend().clipboard_data(host_type_of(name));
+                    if (bytes.empty()) return kBadFlavor;
+                    flavor.data = fnd::new_data_from(bytes.data(), bytes.size());
+                }
                 if (flavor.data != nullptr) {
                     *out = objc::retain(flavor.data);
                     return kNoErr;
@@ -291,6 +378,8 @@ std::int32_t pasteboard_copy_flavor_data(Id self, void* id, Id type, Id* out) {
     return kBadFlavor;
 }
 
+bool goes_to_host(std::string_view type) { return is_text(type) || type == kPicture || !host_type_of(type).empty(); }
+
 void resolve_host_promises(void* raw) {
     Id self = static_cast<Id>(raw);
     Board& board = board_of(self);
@@ -300,12 +389,18 @@ void resolve_host_promises(void* raw) {
         board.resolve_queued = false;
         for (const Item& item : board.items) {
             for (const Flavor& flavor : item.flavors) {
-                if (flavor.data == nullptr && (is_text(flavor.type) || flavor.type == kPicture))
+                if (flavor.data == nullptr && !flavor.on_host && goes_to_host(flavor.type))
                     pending.emplace_back(item.id, flavor.type);
             }
         }
+        board.resolving = true;
     }
     for (const auto& [id, type] : pending) keep_promise(self, board, id, type);
+    {
+        const std::lock_guard lock(board.mutex);
+        board.resolving = false;
+        if (board.owner) write_host_copy(board);
+    }
     objc::release(self);
 }
 
@@ -322,14 +417,13 @@ std::int32_t pasteboard_put_flavor(Id self, void* id, Id type, Id data, std::uin
         if (existing.type == name) flavor = &existing;
     }
     if (flavor != nullptr && (flavor->data != nullptr || data == nullptr)) return kDuplicateFlavor;
-    if (flavor == nullptr) flavor = &item->flavors.emplace_back(Flavor{name, nullptr, flags});
+    if (flavor == nullptr) flavor = &item->flavors.emplace_back(Flavor{.type = name, .flags = flags});
     flavor->data = data != nullptr ? objc::retain(data) : nullptr;
-    if (!board.clipboard || (!is_text(name) && name != kPicture)) return kNoErr;
+    if (!board.clipboard || !goes_to_host(name)) return kNoErr;
     if (data != nullptr && name == kPicture) {
         write_host_picture(board, data);
     } else if (data != nullptr) {
-        board.cleared_text.clear();
-        write_host_text(board, text_of(name, data));
+        if (!board.resolving) write_host_copy(board);
     } else if (!board.resolve_queued) {
         // Qt records its promise after this call returns; resolve once it has.
         board.resolve_queued = true;
@@ -356,7 +450,7 @@ std::int32_t pasteboard_resolve_promises(Id self) {
         const std::lock_guard lock(board.mutex);
         for (const Item& item : board.items) {
             for (const Flavor& flavor : item.flavors) {
-                if (flavor.data == nullptr) pending.emplace_back(item.id, flavor.type);
+                if (flavor.data == nullptr && !flavor.on_host) pending.emplace_back(item.id, flavor.type);
             }
         }
     }
