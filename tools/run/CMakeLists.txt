@@ -9,7 +9,29 @@ add_library(nightcap_client_patches STATIC
 target_include_directories(nightcap_client_patches PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(nightcap_client_patches PRIVATE nlohmann_json::nlohmann_json Nightcap::CompileOptions)
 
-add_executable(nightcap main.cc account_switch.cc client_flags.cc cookie_storage.cc studio_hub.cc studio_mcp.cc)
+add_executable(nightcap
+  main.cc
+  account_switch.cc
+  client_flags.cc
+  cookie_storage.cc
+  mac_libraries.cc
+  studio_hub.cc
+  studio_mcp.cc
+  launch/desktop.cc
+  launch/dialogs.cc
+  launch/links.cc
+  launch/performance.cc
+  launch/relaunch.cc
+  launch/screen.cc
+  launch/session.cc
+  launch/trust.cc
+  launch/wrapper.cc
+  player/client_files.cc
+  player/live.cc
+  player/scene.cc
+  studio/client_files.cc
+  studio/instances.cc
+  studio/links.cc)
 target_link_libraries(nightcap PRIVATE
   nightcap_client_patches
   Nightcap::Darwin
@@ -33,6 +55,7 @@ if(TARGET Nightcap::Platform)
 endif()
 # With the updater built, nightcap alone runs the installed client.
 if(TARGET Nightcap::UpdateClient AND TARGET Nightcap::Update)
+  target_sources(nightcap PRIVATE launch/installed.cc)
   target_link_libraries(nightcap PRIVATE Nightcap::UpdateClient)
   target_compile_definitions(nightcap PRIVATE
     NIGHTCAP_HAS_UPDATER
