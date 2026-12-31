@@ -2444,8 +2444,17 @@ int main(int argc, char** argv, char** envp) {
         const double hz = headless ? 0 : primary_screen_hz();
         const std::optional<int> chosen = nightcap::perf::saved_settings_cap(
             nightcap::config::ToFrameRate(session->settings.studio.frame_rate_limit), hz);
+        const std::filesystem::path own_file = paths.config_root() / "studio" / "fflags.json";
+        const nightcap::config::ClientSettingsJson own = nightcap::config::BuildClientSettings(own_file);
+        if (!own) {
+            std::fprintf(stderr, "nightcap: %s\n", own.error.c_str());
+            (void)nightcap::desktop::ShowFailureDialog(environment,
+                                                       "Nightcap could not apply your FFlags.\n\n" + own.error);
+            return 1;
+        }
+        if (own.from_file > 0) std::fprintf(stderr, "[nightcap] %zu FFlags from %s\n", own.from_file, own_file.c_str());
         const std::string flags =
-            nightcap::run::StudioLaunchFlags(hz, saved_cap, chosen, session->settings.studio.mac_title_bar);
+            nightcap::run::StudioLaunchFlags(hz, saved_cap, chosen, session->settings.studio.mac_title_bar, own.json);
         std::string error;
         if (nightcap::config::WriteClientSettingsFile(studio_flags, flags, &error)) {
             nightcap::darwin::overlay_file(studio_flags_seen, studio_flags);

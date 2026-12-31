@@ -498,6 +498,20 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     PASS_REGULAR_EXPRESSION "helper=${helper_run}/data/nightcap/studio/StudioMCP found=1\nother=${helper_run}/content\n.*exec '$<TARGET_FILE:nightcap>' --studio-mcp"
     ENVIRONMENT "NIGHTCAP_KEYRING=0;HOME=${helper_run};XDG_CONFIG_HOME=${helper_run}/config;XDG_STATE_HOME=${helper_run}/state;XDG_DATA_HOME=${helper_run}/data;XDG_CACHE_HOME=${helper_run}/cache;NIGHTCAP_CONFIG_ROOT=${helper_run}/config/nightcap;NIGHTCAP_STATE_ROOT=${helper_run}/state/nightcap;NIGHTCAP_CACHE_ROOT=${helper_run}/cache/nightcap")
   add_dependencies(darwin_test darwin_fixture_studio_helper_path)
+  nightcap_macho_fixture(darwin_fixture_studio_fflags
+    SOURCES darwin/fixtures/studio_fflags.c
+    LINK "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/studio_fflags")
+  set(fflags_run "${CMAKE_CURRENT_BINARY_DIR}/run_studio_fflags")
+  set(fflags_program "${fflags_run}/RobloxStudio.app/Contents/MacOS/RobloxStudio")
+  add_test(NAME nightcap_studio_reads_its_own_fflags COMMAND sh -c
+    "rm -rf -- '${fflags_run}' && mkdir -p '${fflags_run}/RobloxStudio.app/Contents/MacOS' '${fflags_run}/config/nightcap/studio' && cp '${fixture_dir}/studio_fflags' '${fflags_program}' && printf '{\"FIntPlayerOnly\": 1}' > '${fflags_run}/config/nightcap/fflags.json' && printf '{\"FIntStudioOwn\": 7, \"FIntRbxStorageFCLocation\": 1}' > '${fflags_run}/config/nightcap/studio/fflags.json' && '$<TARGET_FILE:nightcap>' --headless '${fflags_program}'")
+  set_tests_properties(nightcap_studio_reads_its_own_fflags PROPERTIES
+    PASS_REGULAR_EXPRESSION "flags=.*\"FIntRbxStorageFCLocation\":\"?1\"?[,}].*\"FIntStudioOwn\":\"?7"
+    FAIL_REGULAR_EXPRESSION "FIntPlayerOnly"
+    TIMEOUT 60
+    ENVIRONMENT "NIGHTCAP_KEYRING=0;HOME=${fflags_run};XDG_CONFIG_HOME=${fflags_run}/config;XDG_STATE_HOME=${fflags_run}/state;XDG_DATA_HOME=${fflags_run}/data;XDG_CACHE_HOME=${fflags_run}/cache;NIGHTCAP_CONFIG_ROOT=${fflags_run}/config/nightcap;NIGHTCAP_STATE_ROOT=${fflags_run}/state/nightcap;NIGHTCAP_CACHE_ROOT=${fflags_run}/cache/nightcap")
+  add_dependencies(darwin_test darwin_fixture_studio_fflags)
   add_library(locale_preload MODULE darwin/locale_preload.cc)
   add_test(NAME nightcap_starts_in_c_locale COMMAND nightcap "${fixture_dir}/hello")
   set_tests_properties(nightcap_starts_in_c_locale PROPERTIES

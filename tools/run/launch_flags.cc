@@ -39,7 +39,7 @@ std::string AddLaunchFlags(std::string_view json, bool high_dpi) {
 }
 
 std::string StudioLaunchFlags(double display_hz, std::optional<long long> saved_cap, std::optional<int> chosen_cap,
-                              bool mac_title_bar) {
+                              bool mac_title_bar, std::string_view user) {
     nlohmann::json flags = nlohmann::json::object();
     for (const auto& [name, value] : kStudioFlags) flags[name] = value;
     // The flag beats the saved cap, whose default is -1.
@@ -48,6 +48,8 @@ std::string StudioLaunchFlags(double display_hz, std::optional<long long> saved_
     if (chosen_cap) flags["DFIntTaskSchedulerTargetFps"] = std::to_string(*chosen_cap);
     // Roblox's servers set this for each user.
     if (mac_title_bar) flags["FFlagStudioCustomWindowChrome5"] = "True";
+    const nlohmann::json own = nlohmann::json::parse(user, nullptr, false);
+    if (own.is_object()) flags.update(own);
     return flags.dump();
 }
 
