@@ -26,6 +26,11 @@ inline constexpr std::string_view kAppKitInstallName = "/System/Library/Framewor
 inline constexpr std::string_view kQuartzCoreInstallName =
     "/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore";
 
+struct ClipboardFormat {
+    std::string type;  // MIME
+    std::string bytes;
+};
+
 // What the window system underneath AppKit has to provide. Coordinates are
 // top-left origin pixels of the host desktop, as the host sees them.
 namespace appkit {
@@ -186,6 +191,15 @@ public:
     virtual std::string clipboard() = 0;
     virtual void set_clipboard(const std::string& text) = 0;
     virtual void set_clipboard_image(const std::string& png) { (void)png; }
+    virtual void set_clipboard_formats(const std::string& text, std::vector<ClipboardFormat> formats) {
+        (void)formats;
+        set_clipboard(text);
+    }
+    // The MIME types the clipboard holds now.
+    virtual std::vector<std::string> clipboard_types() { return {}; }
+    virtual std::string clipboard_data(const std::string& type) { return (void)type, std::string(); }
+    // Differs after another program copies.
+    virtual std::uint64_t clipboard_changes() { return 0; }
     virtual void set_cursor_visible(bool visible) = 0;
     // Shape 0 arrow, 1 text, 2 pointing hand, 3 custom (rgba is w*h*4 bytes, hot spot in pixels), 4 crosshair,
     // 5 left-right resize, 6 up-down, 7 NE-SW, 8 NW-SE, 9 not allowed, 10 move, 11 open hand,
@@ -276,8 +290,31 @@ public:
     void poll(int, std::vector<RawEvent>& out) override;
     void wake() override;
     std::string clipboard() override { return clipboard_; }
-    void set_clipboard(const std::string& text) override { clipboard_ = text, clipboard_image_.clear(); }
-    void set_clipboard_image(const std::string& png) override { clipboard_image_ = png, clipboard_.clear(); }
+    void set_clipboard(const std::string& text) override { set_clipboard_formats(text, {}); }
+    void set_clipboard_image(const std::string& png) override {
+        set_clipboard_formats("", {});
+        clipboard_image_ = png;
+    }
+    void set_clipboard_formats(const std::string& text, std::vector<ClipboardFormat> formats) override {
+        clipboard_ = text;
+        clipboard_formats_ = std::move(formats);
+        clipboard_image_.clear();
+        ++clipboard_writes;
+    }
+    std::vector<std::string> clipboard_types() override {
+        std::vector<std::string> types;
+        for (const ClipboardFormat& format : clipboard_formats_) types.push_back(format.type);
+        return types;
+    }
+    std::string clipboard_data(const std::string& type) override {
+        for (const ClipboardFormat& format : clipboard_formats_) {
+            if (format.type == type) return format.bytes;
+        }
+        return {};
+    }
+    std::uint64_t clipboard_changes() override { return other_copies; }
+    std::uint64_t other_copies = 0;
+    int clipboard_writes = 0;
     const std::string& clipboard_image() const { return clipboard_image_; }
     void set_cursor_visible(bool) override {}
     struct CursorPicture {
@@ -348,6 +385,7 @@ private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
     std::string clipboard_, clipboard_image_;
+    std::vector<ClipboardFormat> clipboard_formats_;
     int cursor_shape_ = 0;
     CursorPicture cursor_picture_;
     double mouse_x_ = 0, mouse_y_ = 0;

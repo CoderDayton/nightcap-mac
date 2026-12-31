@@ -30,6 +30,7 @@ This file lists Nightcap Mac's releases.
 - **Local proxy tools:** one set as the fixed proxy on `127.0.0.1` can read the game no matter how you opened it. In every
   package but the Flatpak, it had to start the game itself.
 - **Studio's Manage audience window:** it no longer opens empty.
+- **Copying between two Studio windows:** an instance now brings its children with it.
 - **Studio freezing on X11:** letting go of a camera drag with the pointer over an open menu no longer locks it up.
 
 ## 0.3.3 - 2026-12-29

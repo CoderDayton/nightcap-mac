@@ -540,6 +540,21 @@ public:
             std::fprintf(stderr, "[nightcap] %s\n", written.error().message.c_str());
         }
     }
+    void set_clipboard_formats(const std::string& text, std::vector<ClipboardFormat> formats) override {
+        std::vector<std::pair<std::string, std::string>> written;
+        for (ClipboardFormat& format : formats) written.emplace_back(std::move(format.type), std::move(format.bytes));
+        if (const Result<void> done = platform::WriteClipboardFormats(text, std::move(written)); !done) {
+            std::fprintf(stderr, "[nightcap] %s\n", done.error().message.c_str());
+        }
+    }
+    std::vector<std::string> clipboard_types() override { return platform::ClipboardTypes(); }
+    std::string clipboard_data(const std::string& type) override {
+        Result<std::string> bytes = platform::ReadClipboardFormat(type);
+        if (bytes) return std::move(*bytes);
+        std::fprintf(stderr, "[nightcap] %s\n", bytes.error().message.c_str());
+        return {};
+    }
+    std::uint64_t clipboard_changes() override { return platform::ClipboardChanges(); }
     void set_cursor_visible(bool visible) override { cursor_hidden_ = !visible; }
     std::array<std::uint32_t, 4> key_characters(std::uint32_t mac_key) override {
         return platform::KeyLevelsOf(mac_key);

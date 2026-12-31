@@ -2224,6 +2224,141 @@ TEST_F(DarwinAppKit, ACopyWithoutTextSurvivesAClipboardManager) {
     host<std::int32_t (*)(void*)>(services, "_PasteboardClear")(board);
 }
 
+// Studio copies an instance as its own format, with JSON of it as text. Another Studio that gets only the text pastes
+// the instance without its children.
+class DarwinAppKitStudioCopy : public DarwinAppKit {
+protected:
+    using Keeper = std::int32_t (*)(void*, void*, objc::Id, void*);
+    using Put = std::int32_t (*)(void*, void*, void*, void*, std::uint32_t);
+    static constexpr const char* kType = "application/x-roblox-studio";
+    static constexpr const char* kFlavor = "com.trolltech.anymime.application--x-roblox-studio";
+    static constexpr const char* kText = "public.utf8-plain-text";
+
+    static objc::Id text(const char* utf8) {
+        return objc::send<objc::Id>(reinterpret_cast<objc::Id>(objc::class_named("NSString")),
+                                    objc::sel_register("stringWithUTF8String:"), utf8);
+    }
+    static objc::Id data(const char* utf8) {
+        return objc::send<objc::Id>(text(utf8), objc::sel_register("dataUsingEncoding:"), std::uint64_t{4});
+    }
+    static objc::Id png() {
+        return objc::send<objc::Id>(reinterpret_cast<objc::Id>(objc::class_named("NSData")),
+                                    objc::sel_register("dataWithBytes:length:"), "\x89PNG", std::uint64_t{4});
+    }
+    void SetUp() override {
+        DarwinAppKit::SetUp();
+        put_ = host<Put>(services_, "_PasteboardPutItemFlavor");
+        ASSERT_EQ(host<std::int32_t (*)(void*, void**)>(services_, "_PasteboardCreate")(
+                      text("com.apple.pasteboard.clipboard"), &board_),
+                  0);
+        clear();
+        synchronize();
+    }
+    void TearDown() override {
+        host<std::int32_t (*)(void*, Keeper, void*)>(services_, "_PasteboardSetPromiseKeeper")(board_, nullptr,
+                                                                                               nullptr);
+        clear();
+        DarwinAppKit::TearDown();
+    }
+    void clear() { EXPECT_EQ(host<std::int32_t (*)(void*)>(services_, "_PasteboardClear")(board_), 0); }
+    std::uint32_t synchronize() { return host<std::uint32_t (*)(void*)>(services_, "_PasteboardSynchronize")(board_); }
+    void copy_elsewhere(const std::string& words, const std::string& model) {
+        backend()->set_clipboard_formats(words, {{kType, model}});
+        ++backend()->other_copies;
+    }
+    std::string pasted(const char* flavor) {
+        void* item = nullptr;
+        if (host<std::int32_t (*)(void*, long, void**)>(services_, "_PasteboardGetItemIdentifier")(board_, 1, &item) !=
+            0)
+            return "no item";
+        objc::Id bytes = nullptr;
+        if (host<std::int32_t (*)(void*, void*, void*, objc::Id*)>(services_, "_PasteboardCopyItemFlavorData")(
+                board_, item, text(flavor), &bytes) != 0)
+            return "no flavor";
+        const auto size = objc::send<std::uint64_t>(bytes, objc::sel_register("length"));
+        std::string out(objc::send<const char*>(bytes, objc::sel_register("bytes")), size);
+        objc::release(bytes);
+        return out;
+    }
+
+    const loader::HostLibrary services_ = make_applicationservices();
+    void* board_ = nullptr;
+    static inline Put put_ = nullptr;
+};
+
+TEST_F(DarwinAppKitStudioCopy, ReachesTheDesktopWholeAndInOneWrite) {
+    const Keeper keeper = [](void* board, void* item, objc::Id type, void*) -> std::int32_t {
+        const std::string_view name = objc::send<const char*>(type, objc::sel_register("UTF8String"));
+        return put_(board, item, type, data(name == kFlavor ? "model with children" : "json"), 0);
+    };
+    host<std::int32_t (*)(void*, Keeper, void*)>(services_, "_PasteboardSetPromiseKeeper")(board_, keeper, nullptr);
+    const int before = backend()->clipboard_writes;
+    ASSERT_EQ(put_(board_, &board_, text(kFlavor), nullptr, 0), 0);
+    ASSERT_EQ(put_(board_, &board_, text(kText), nullptr, 0), 0);
+    call("_probe_pump");
+    EXPECT_EQ(backend()->clipboard(), "json");
+    EXPECT_EQ(backend()->clipboard_data(kType), "model with children");
+    EXPECT_EQ(backend()->clipboard_writes, before + 1);
+    EXPECT_EQ(synchronize(), 2U) << "still the client's";
+}
+
+TEST_F(DarwinAppKitStudioCopy, FromAnotherStudioIsPastedWhole) {
+    copy_elsewhere("json", "model with children");
+    EXPECT_EQ(synchronize(), 1U);
+    EXPECT_EQ(pasted(kFlavor), "model with children");
+    EXPECT_EQ(pasted(kText), "json");
+    EXPECT_EQ(synchronize(), 0U);
+
+    copy_elsewhere("json", "a second model");
+    EXPECT_EQ(synchronize(), 1U) << "the text alone doesn't tell them apart";
+    EXPECT_EQ(pasted(kFlavor), "a second model");
+}
+
+TEST_F(DarwinAppKitStudioCopy, WithoutTextReplacesTheClientsOwn) {
+    ASSERT_EQ(put_(board_, &board_, text(kFlavor), data("own model"), 0), 0);
+    EXPECT_EQ(backend()->clipboard_data(kType), "own model");
+    copy_elsewhere("", "their model");
+    EXPECT_EQ(synchronize(), 1U);
+    EXPECT_EQ(pasted(kFlavor), "their model");
+    EXPECT_EQ(pasted(kText), "no flavor");
+
+    backend()->set_clipboard("");
+    ++backend()->other_copies;
+    EXPECT_EQ(synchronize(), 1U) << "the other Studio closed";
+    EXPECT_EQ(pasted(kFlavor), "no item");
+}
+
+TEST_F(DarwinAppKitStudioCopy, StaysTheClientsAfterAnUnseenCopyElsewhere) {
+    copy_elsewhere("theirs", "their model");
+    clear();
+    ASSERT_EQ(put_(board_, &board_, text(kFlavor), data("own model"), 0), 0);
+    ASSERT_EQ(put_(board_, &board_, text("com.example.model"), data("part"), 0), 0);
+    EXPECT_EQ(synchronize(), 2U);
+    EXPECT_EQ(pasted("com.example.model"), "part");
+}
+
+TEST_F(DarwinAppKitStudioCopy, PutBackByAClipboardManagerDoesNotReplaceANewCopy) {
+    copy_elsewhere("json", "their model");
+    EXPECT_EQ(synchronize(), 1U);
+    clear();
+    ASSERT_EQ(put_(board_, &board_, text("com.example.model"), data("part"), 0), 0);
+    copy_elsewhere("json", "their model");
+    EXPECT_EQ(synchronize(), 2U);
+    EXPECT_EQ(pasted("com.example.model"), "part");
+}
+
+TEST_F(DarwinAppKitStudioCopy, KeepsItsPicture) {
+    for (const bool picture_first : {true, false}) {
+        clear();
+        const std::pair<const char*, objc::Id> model{kFlavor, data("own model")}, picture{"public.tiff", png()};
+        for (const auto& [flavor, bytes] : {picture_first ? picture : model, picture_first ? model : picture}) {
+            ASSERT_EQ(put_(board_, &board_, text(flavor), bytes, 0), 0);
+        }
+        EXPECT_EQ(backend()->clipboard_data(kType), "own model");
+        EXPECT_EQ(backend()->clipboard_data("image/png"), "\x89PNG");
+    }
+}
+
 #ifdef NIGHTCAP_TEST_CG_DRAWS
 // Qt's way of copying a picture: it promises a TIFF and encodes it with ImageIO when asked for it.
 TEST_F(DarwinAppKit, ACopiedPictureReachesTheDesktopAsAPng) {
