@@ -4,6 +4,7 @@
 #include "launch/links.h"
 
 #include <atomic>
+#include <chrono>
 #include <utility>
 
 namespace nightcap::run {
@@ -11,6 +12,7 @@ namespace {
 
 std::atomic<std::weak_ptr<instance::Channel>> g_channel;
 std::vector<std::string> g_unbrokered_links;
+session::JoinLog g_join_log;
 
 }
 
@@ -25,5 +27,9 @@ std::vector<std::string> take_launch_links() {
     }
     return links;
 }
+
+session::JoinLog& join_log() { return g_join_log; }
+
+void note_opened_link(std::string_view origin) { g_join_log.NoteLink(origin, std::chrono::steady_clock::now()); }
 
 }

@@ -1,7 +1,7 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "account_switch.h"
+#include "player/account_switch.h"
 
 #include <cstdio>
 #include <fstream>

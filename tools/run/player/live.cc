@@ -3,11 +3,11 @@
 
 #include "player/live.h"
 
-#include <chrono>
 #include <cstdio>
 #include <string>
 #include <utility>
 
+#include "launch/links.h"
 #include "launch/relaunch.h"
 #include "launch/trust.h"
 #include "nightcap/darwin/appkit.h"
@@ -16,16 +16,8 @@
 #include "nightcap/darwin/libsystem.h"
 #include "nightcap/graphics/pacing.h"
 #include "nightcap/metal/layer.h"
-#include "nightcap/session/join_log.h"
 
 namespace nightcap::run {
-namespace {
-
-nightcap::session::JoinLog g_join_log;
-
-}
-
-void note_opened_link(std::string_view origin) { g_join_log.NoteLink(origin, std::chrono::steady_clock::now()); }
 
 void apply_live_settings(const nightcap::config::Settings& before, const nightcap::config::Settings& after,
                          nightcap::perf::LaunchPerformance& performance, nightcap::session::GameWatch& watch) {
@@ -65,7 +57,7 @@ std::unique_ptr<nightcap::session::GameWatch> watch_game(const nightcap::config:
     options.font_folder = bundle / "Contents/Resources/content/fonts";
     options.overlays = !headless;
     options.http = http_options(settings, paths);
-    options.joins = &g_join_log;
+    options.joins = &join_log();
     options.hooks.open_link = [](std::string link) { nightcap::darwin::open_link_in_app(std::move(link), "fallback"); };
     options.hooks.in_game = nightcap::darwin::appkit::set_game_session_active;
     options.hooks.playing = [] {

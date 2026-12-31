@@ -11,9 +11,9 @@
 #include <utility>
 #include <vector>
 
+#include "launch/launch_flags.h"
 #include "launch/screen.h"
 #include "launch/trust.h"
-#include "launch_flags.h"
 #include "nightcap/config/client_settings.h"
 #include "nightcap/config/theme_sync.h"
 #include "nightcap/darwin/appkit.h"
@@ -34,7 +34,7 @@
 #include "nightcap/runtime/text_file.h"
 #include "nightcap/settings/replacements.h"
 #ifdef NIGHTCAP_HAS_VR
-#include "vr_flags.h"
+#include "player/vr_flags.h"
 #endif
 
 namespace nightcap::run {

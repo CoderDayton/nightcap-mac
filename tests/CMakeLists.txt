@@ -1119,7 +1119,7 @@ add_executable(cookie_storage_test
   run/cookie_storage_test.cc
   run/account_switch_test.cc
   ${CMAKE_SOURCE_DIR}/tools/run/cookie_storage.cc
-  ${CMAKE_SOURCE_DIR}/tools/run/account_switch.cc)
+  ${CMAKE_SOURCE_DIR}/tools/run/player/account_switch.cc)
 target_include_directories(cookie_storage_test PRIVATE ${CMAKE_SOURCE_DIR}/tools/run)
 target_link_libraries(cookie_storage_test PRIVATE
   Nightcap::Darwin Nightcap::Auth Nightcap::RuntimeSupport Nightcap::Desktop nlohmann_json::nlohmann_json
@@ -1129,7 +1129,7 @@ gtest_discover_tests(cookie_storage_test)
 if(TARGET Nightcap::VulkanGpus)
   add_executable(renderer_test
     run/renderer_test.cc
-    ${CMAKE_SOURCE_DIR}/tools/run/client_flags.cc)
+    ${CMAKE_SOURCE_DIR}/tools/run/launch/client_flags.cc)
   target_include_directories(renderer_test PRIVATE ${CMAKE_SOURCE_DIR}/tools/run)
   target_compile_definitions(renderer_test PRIVATE NIGHTCAP_HAS_VULKAN_GPUS)
   target_link_libraries(renderer_test PRIVATE

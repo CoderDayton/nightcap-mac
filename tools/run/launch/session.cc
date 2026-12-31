@@ -9,7 +9,7 @@
 #include <filesystem>
 #include <utility>
 
-#include "client_flags.h"
+#include "launch/client_flags.h"
 #include "launch/links.h"
 #include "launch/relaunch.h"
 #include "launch/screen.h"

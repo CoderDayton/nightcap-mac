@@ -5,7 +5,6 @@
 
 #include <filesystem>
 #include <memory>
-#include <string_view>
 
 #include "nightcap/config/settings.h"
 #include "nightcap/perf/launch_performance.h"
@@ -13,8 +12,6 @@
 #include "nightcap/session/game_watch.h"
 
 namespace nightcap::run {
-
-void note_opened_link(std::string_view origin);
 
 std::unique_ptr<session::GameWatch> watch_game(const config::Settings& settings, const runtime::Paths& paths,
                                                const std::filesystem::path& bundle, bool headless);

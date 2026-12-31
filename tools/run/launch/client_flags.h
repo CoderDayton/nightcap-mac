@@ -3,8 +3,6 @@
 
 #pragma once
 
-#include <string_view>
-
 #include "nightcap/config/settings.h"
 #include "nightcap/runtime/env.h"
 #include "nightcap/runtime/paths.h"

@@ -9,9 +9,9 @@
 #include <string_view>
 #include <vector>
 
+#include "launch/launch_flags.h"
 #include "launch/relaunch.h"
 #include "launch/screen.h"
-#include "launch_flags.h"
 #include "nightcap/config/client_settings.h"
 #include "nightcap/darwin/appkit.h"
 #include "nightcap/darwin/libsystem.h"
@@ -20,7 +20,7 @@
 #include "nightcap/perf/frame_rate.h"
 #include "nightcap/perf/saved_graphics.h"
 #include "nightcap/runtime/text_file.h"
-#include "studio_mcp.h"
+#include "studio/mcp.h"
 
 namespace nightcap::run {
 namespace {

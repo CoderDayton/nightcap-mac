@@ -4,34 +4,39 @@
 find_package(nlohmann_json REQUIRED)
 
 add_library(nightcap_client_patches STATIC
-  launch_flags.cc
-  vr_flags.cc)
+  launch/launch_flags.cc
+  player/vr_flags.cc)
 target_include_directories(nightcap_client_patches PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(nightcap_client_patches PRIVATE nlohmann_json::nlohmann_json Nightcap::CompileOptions)
 
 add_executable(nightcap
   main.cc
-  account_switch.cc
-  client_flags.cc
   cookie_storage.cc
   mac_libraries.cc
-  studio_hub.cc
-  studio_mcp.cc
+  launch/client.cc
+  launch/client_flags.cc
   launch/desktop.cc
   launch/dialogs.cc
   launch/links.cc
   launch/performance.cc
   launch/relaunch.cc
+  launch/running.cc
   launch/screen.cc
   launch/session.cc
+  launch/start.cc
   launch/trust.cc
   launch/wrapper.cc
+  player/account_switch.cc
   player/client_files.cc
   player/live.cc
   player/scene.cc
+  player/setup.cc
   studio/client_files.cc
+  studio/hub.cc
   studio/instances.cc
-  studio/links.cc)
+  studio/links.cc
+  studio/mcp.cc
+  studio/setup.cc)
 target_link_libraries(nightcap PRIVATE
   nightcap_client_patches
   Nightcap::Darwin
