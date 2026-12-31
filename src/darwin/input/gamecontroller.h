@@ -13,6 +13,8 @@ namespace nightcap::darwin::gc {
 void push(const platform::GamepadEvent& event);
 void flush();
 
+double stick_deadzone();
+
 using RumbleSink = bool (*)(std::int64_t instance_id, const platform::GamepadRumble& motors, std::string* error);
 void set_rumble_sink(RumbleSink sink);
 void refresh_rumble(std::chrono::steady_clock::time_point now);

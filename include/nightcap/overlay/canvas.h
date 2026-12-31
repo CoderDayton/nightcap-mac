@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "nightcap/graphics/overlay_source.h"
+#include "nightcap/overlay/path.h"
 #include "nightcap/overlay/spot.h"
 
 namespace nightcap::overlay {
@@ -42,6 +43,15 @@ public:
     void Carve(Point from, Point to, float radius);
     void Disc(Point center, float radius, Color color);
     void Line(Point from, Point to, float thickness, Color color);
+    void Paint(const Path& path, Color color, const Path* only_inside = nullptr);
+    // Another canvas on top, with a soft black shadow around what's drawn on it.
+    void Stack(const Canvas& layer, float blur, float opacity);
+    void Stack(const Canvas& layer);
+    // Replaces what is there; `from` has to fit.
+    void Copy(const Canvas& from, std::uint32_t left, std::uint32_t top);
+
+    std::uint32_t width() const { return bitmap_->width; }
+    std::uint32_t height() const { return bitmap_->height; }
     void Text(const TextMask& text, float left, float middle, Color color);
 
     std::shared_ptr<const graphics::OverlayBitmap> Take(std::uint64_t id);

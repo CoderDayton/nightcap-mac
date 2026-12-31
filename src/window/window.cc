@@ -418,7 +418,7 @@ void LetGoOfShownInput() {
 void ShowInput(const Host& host, const SDL_Event& event) {
     if (!IsSteamInput(event.type)) return;
     const std::shared_ptr<overlay::Feed> feed = overlay::CurrentFeed();
-    if (feed == nullptr || !feed->watching()) return;
+    if (feed == nullptr) return;
     switch (event.type) {
     case SDL_EVENT_KEY_DOWN:
     case SDL_EVENT_KEY_UP:

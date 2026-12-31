@@ -77,6 +77,10 @@ inline constexpr Named<KeysPreset> kKeysPresets[] = {
     {KeysPreset::kMovement, "movement"}, {KeysPreset::kAction, "action"}, {KeysPreset::kFull, "full"}};
 inline constexpr Named<KeysMouse> kKeysMice[] = {
     {KeysMouse::kOff, "off"}, {KeysMouse::kClicks, "clicks"}, {KeysMouse::kMovement, "movement"}};
+inline constexpr Named<KeysDevice> kKeysDevices[] = {
+    {KeysDevice::kAuto, "auto"}, {KeysDevice::kKeys, "keys"}, {KeysDevice::kController, "controller"}};
+inline constexpr Named<KeysController> kKeysControllers[] = {
+    {KeysController::kAuto, "auto"}, {KeysController::kXbox, "xbox"}, {KeysController::kPlayStation, "playstation"}};
 
 inline constexpr Named<LauncherBackground> kLauncherBackgrounds[] = {
     {LauncherBackground::kNone, "none"},
@@ -203,6 +207,9 @@ void Visit(S& s, F&& key) {
     key("overlay.keys_style", "NIGHTCAP_OVERLAY_KEYS_STYLE", s.overlay.keys_style, Names<KeysStyle>{kKeysStyles});
     key("overlay.keys_preset", "NIGHTCAP_OVERLAY_KEYS_PRESET", s.overlay.keys_preset, Names<KeysPreset>{kKeysPresets});
     key("overlay.keys_mouse", "NIGHTCAP_OVERLAY_KEYS_MOUSE", s.overlay.keys_mouse, Names<KeysMouse>{kKeysMice});
+    key("overlay.keys_device", "NIGHTCAP_OVERLAY_KEYS_DEVICE", s.overlay.keys_device, Names<KeysDevice>{kKeysDevices});
+    key("overlay.keys_controller", "NIGHTCAP_OVERLAY_KEYS_CONTROLLER", s.overlay.keys_controller,
+        Names<KeysController>{kKeysControllers});
     key("window.width", "NIGHTCAP_WIN_WIDTH", s.window.width, kPositive);
     key("window.height", "NIGHTCAP_WIN_HEIGHT", s.window.height, kPositive);
     key("window.title", "NIGHTCAP_WIN_TITLE", s.window.title, NonEmpty{});
@@ -419,13 +426,18 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"overlay.edit_key", "f8", false,
      "Key or mouse button that lets you move and resize the overlays, such as f8,\nleft_alt or mouse_4, or off "
      "(default: f8)."},
-    {"overlay.keys", "false", false, "Show the keys and mouse buttons you press (default: false)."},
+    {"overlay.keys", "false", false, "Show the keys, mouse and controller buttons you press (default: false)."},
     {"overlay.keys_style", "keycaps", false, "How they look: keycaps, outline or pill (default: keycaps)."},
     {"overlay.keys_preset", "action", false,
      "Which keys: movement (WASD, Space), action (also Q, E, Shift, Ctrl) or full\n(also 1 to 4, Tab, R, F) "
      "(default: action)."},
     {"overlay.keys_mouse", "movement", false,
      "What the mouse shows beside them: off, clicks, or movement for clicks and\nmovement (default: movement)."},
+    {"overlay.keys_device", "auto", false,
+     "Which device it shows: keys (keyboard and mouse), controller, or auto for\nwhichever was used last (default: "
+     "auto)."},
+    {"overlay.keys_controller", "auto", false,
+     "Which controller it draws: xbox, playstation, or auto for the one you use\n(default: auto)."},
     {"window.width", "1280", false, "Window width in pixels (default: 1280)."},
     {"window.height", "720", false, "Window height in pixels (default: 720)."},
     {"window.title", "Roblox", false, "Window title (default: Roblox)."},

@@ -46,6 +46,8 @@ SdlGamepadManager::~SdlGamepadManager() { shutdown(); }
 
 Result<void> SdlGamepadManager::initialize(void* context, EventFn sink) {
     if (initialized_ || sink == nullptr) return fail("gamepad owner is already initialized or has no sink");
+    // udev's announcements don't reach other network namespaces; watching /dev/input works in all.
+    SDL_SetHint("SDL_JOYSTICK_DISABLE_UDEV", "1");
     if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD)) return fail("SDL gamepad initialization failed: " + SdlMessage());
     context_ = context;
     emit_ = sink;

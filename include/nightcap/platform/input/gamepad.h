@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -59,6 +61,22 @@ struct GamepadEvent {
     std::uint64_t timestamp_ns = 0;
     GamepadPayload payload;
 };
+
+struct StickAt {
+    double x = 0.0;
+    double y = 0.0;
+};
+
+// Radial, with the rest of the travel stretched back to the full range.
+inline StickAt PastDeadzone(StickAt at, double deadzone) {
+    if (deadzone <= 0) return at;
+    const double length = std::hypot(at.x, at.y);
+    if (length <= deadzone) return {};
+    // A square-gated stick reaches past radius 1 in the corners; capping the
+    // radius would cut a full diagonal to 71% on each axis.
+    const double scale = (length - deadzone) / ((1.0 - deadzone) * length);
+    return {std::clamp(at.x * scale, -1.0, 1.0), std::clamp(at.y * scale, -1.0, 1.0)};
+}
 
 bool RumbleGamepad(std::int64_t instance_id, const GamepadRumble& motors, std::string* error);
 

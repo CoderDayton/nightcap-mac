@@ -3,12 +3,14 @@
 
 #pragma once
 
+#include <array>
 #include <condition_variable>
 #include <cstdint>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <thread>
+#include <variant>
 
 #include "nightcap/overlay/input/feed.h"
 #include "nightcap/overlay/input/motion.h"
@@ -23,10 +25,12 @@ struct KeysSettings {
     KeyStyle style = KeyStyle::kKeycaps;
     KeyPreset preset = KeyPreset::kAction;
     MouseParts mouse = MouseParts::kMovement;
+    Device device = Device::kAuto;
+    std::optional<PadKind> controller = std::nullopt;  // the one in use, unless set
     friend bool operator==(const KeysSettings&, const KeysSettings&) = default;
 };
 
-// The keys and mouse the player presses. A thread of its own draws the picture, and sleeps until that has to change.
+// The keys and mouse the player presses, or their controller. A thread of its own draws the picture, and sleeps until that has to change.
 class KeysOverlay {
 public:
     KeysOverlay(std::shared_ptr<Stack> stack, TextDrawer text);
@@ -40,7 +44,15 @@ public:
 
 private:
     void Run();
+    // Kept for each device, so going back and forth between them draws nothing again.
+    struct Drawn {
+        std::optional<std::variant<KeysLook, PadLook>> look;
+        ItemLayer layer{Item::kKeys, {}};
+    };
+
     void Refresh(const KeysSettings& settings, bool in_game);
+    void Draw(Drawn& drawn, const KeysLook& look);
+    void Draw(Drawn& drawn, const PadLook& look);
     void Wake();
     void Stop();
 
@@ -60,9 +72,7 @@ private:
     std::thread worker_;
 
     // Only the worker's.
-    std::optional<KeysLook> drawn_;
-    std::shared_ptr<LiveKeys> live_;
-    ItemLayer layer_{Item::kKeys, {}};
+    std::array<Drawn, 2> drawn_;  // the keys, then the controller
     Slot slot_;
     std::uint64_t last_id_ = 0;
 };

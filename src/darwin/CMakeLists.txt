@@ -195,7 +195,7 @@ if(TARGET Nightcap::Platform)
   target_compile_definitions(nightcap_darwin PRIVATE NIGHTCAP_HAVE_SDL3=1)
 endif()
 if(TARGET Nightcap::Window)
-  target_link_libraries(nightcap_darwin PRIVATE Nightcap::Window)
+  target_link_libraries(nightcap_darwin PRIVATE Nightcap::Window Nightcap::Overlay)
   target_compile_definitions(nightcap_darwin PRIVATE NIGHTCAP_HAVE_WINDOW=1)
 endif()
 # Without the Vulkan path the client is never offered a Metal device.
