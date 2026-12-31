@@ -865,7 +865,8 @@ private:
             r.modifiers = MacModifierFlags(SDL_GetModState());
         } else if (const auto* pressed = std::get_if<platform::KeyEvent>(&event.payload)) {
             if (host_displays() && pressed->scancode == SDL_SCANCODE_F11 && pressed->repeat) return;
-            const platform::KeyEvent sent = host_displays() ? StudioKey(*pressed) : *pressed;
+            platform::KeyEvent sent = host_displays() ? StudioKey(*pressed) : *pressed;
+            if (pastes_plain_text(r.window, sent)) sent.modifiers &= ~static_cast<std::uint32_t>(SDL_KMOD_SHIFT);
             const platform::KeyEvent* const key = &sent;
             const std::uint32_t scancode =
                 host_displays() ? platform::LinuxShortcutScancode(key->scancode, key->modifiers) : key->scancode;
@@ -947,6 +948,15 @@ private:
         SDL_Window* const typed_in = host_displays() ? find(window) : nullptr;
         return typed_in != nullptr && SDL_TextInputActive(typed_in) &&
                (modifiers & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) == 0;
+    }
+    // Ctrl+Shift+V is Studio's Paste Into, which takes only Roblox objects; for text it means paste, as on Linux.
+    static bool pastes_plain_text(int window, const platform::KeyEvent& key) {
+        if (!host_displays() || (key.modifiers & SDL_KMOD_SHIFT) == 0) return false;
+        SDL_Window* const typed_in = find(window);
+        const bool typing = typed_in != nullptr && SDL_TextInputActive(typed_in);
+        return platform::PastesIntoTextBox(key.scancode, key.modifiers, typing) &&
+               std::ranges::none_of(platform::ClipboardTypes(),
+                                    [](const std::string& type) { return type.starts_with("application/x-roblox"); });
     }
     // Puts typed text on the key press before it, as a Mac does, so Studio sees one key.
     bool join_key(const RawEvent& typed) {

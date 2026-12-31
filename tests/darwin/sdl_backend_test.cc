@@ -187,6 +187,21 @@ TEST_F(StudioWindowsTest, F11IsStudiosFullScreenShortcut) {
     EXPECT_EQ(SDL_GetWindowFlags(SDL_GetWindowFromID(static_cast<SDL_WindowID>(window_))) & SDL_WINDOW_FULLSCREEN, 0U);
 }
 
+TEST_F(StudioWindowsTest, CtrlShiftVPastesTextWhileTypingAndStaysPasteIntoForObjects) {
+    constexpr SDL_Keymod kHeld = SDL_KMOD_LCTRL | SDL_KMOD_LSHIFT;
+    constexpr std::uint32_t kPaste = platform::kMacFlagCommand;
+    constexpr std::uint32_t kPasteInto = platform::kMacFlagCommand | platform::kMacFlagShift;
+    backend_->set_clipboard("print(1)");
+    EXPECT_EQ(Press(SDL_SCANCODE_V, kHeld).modifiers, kPasteInto) << "nothing to type in";
+
+    backend_->start_text_input(window_, {10, 10, 1, 16});
+    EXPECT_EQ(Press(SDL_SCANCODE_V, kHeld).modifiers, kPaste);
+    EXPECT_EQ(Press(SDL_SCANCODE_Z, kHeld).modifiers, kPasteInto) << "another shortcut keeps its Shift";
+
+    backend_->set_clipboard_formats("{}", {{"application/x-roblox-studio", "objects"}});
+    EXPECT_EQ(Press(SDL_SCANCODE_V, kHeld).modifiers, kPasteInto);
+}
+
 TEST_F(SdlBackendTest, ThePlayerIgnoresDroppedFiles) {
     PushDrop(SDL_EVENT_DROP_FILE, "/tmp/one.fbx");
     PushDrop(SDL_EVENT_DROP_COMPLETE, nullptr);
