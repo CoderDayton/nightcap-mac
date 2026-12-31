@@ -1,0 +1,11 @@
+[Flatpak Ref]
+Title=Nightcap Mac
+Name=io.github.CoderDayton.nightcap-mac
+Branch=stable
+Url=https://coderdayton.github.io/nightcap-mac/repo/
+RuntimeRepo=https://dl.flathub.org/repo/flathub.flatpakrepo
+Homepage=https://github.com/CoderDayton/nightcap-mac
+Comment=Roblox's macOS client on Linux
+Icon=https://coderdayton.github.io/nightcap-mac/nightcap-mac.svg
+GPGKey=mDMEawak6RYJKwYBBAHaRw8BAQdA9a8QhiAQEI9e0jregsLcWP038tiuNCAiwD9ksndsAiK0HE5pZ2h0Y2FwIE1hYyBGbGF0cGFrIFNpZ25pbmeIkAQTFgoAOBYhBOnotFafWu0/LDwe2gy+UpBBgAcuBQJrBqTpAhsDBQsJCAcCBhUKCQgLAgQWAgMBAh4BAheAAAoJEAy+UpBBgAcuroABAKkLyC1jAy1cnCD2rMcJmJDyydIusjh5/obiA/yxWg/nAQDI69bKnjn5PtQ9+BLFkZe5JbyO7+RpJHT9m9GZdIxxDg==
+IsRuntime=false
