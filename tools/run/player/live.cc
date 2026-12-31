@@ -10,7 +10,6 @@
 
 #include "launch/relaunch.h"
 #include "launch/trust.h"
-#include "nightcap/config/load.h"
 #include "nightcap/darwin/appkit.h"
 #include "nightcap/darwin/forcefeedback.h"
 #include "nightcap/darwin/foundation.h"

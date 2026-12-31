@@ -10,7 +10,6 @@
 #include <vector>
 
 #include "nightcap/darwin/appkit.h"
-#include "nightcap/darwin/coreservices.h"
 #include "nightcap/darwin/foundation.h"
 #include "nightcap/desktop/dialog.h"
 #ifdef NIGHTCAP_HAS_DESKTOP_GIO

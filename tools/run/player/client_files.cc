@@ -15,7 +15,6 @@
 #include "launch/trust.h"
 #include "launch_flags.h"
 #include "nightcap/config/client_settings.h"
-#include "nightcap/config/load.h"
 #include "nightcap/config/theme_sync.h"
 #include "nightcap/darwin/appkit.h"
 #include "nightcap/darwin/foundation.h"

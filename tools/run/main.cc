@@ -18,7 +18,6 @@
 #include <vector>
 
 #include "account_switch.h"
-#include "client_flags.h"
 #include "cookie_storage.h"
 #include "launch/desktop.h"
 #include "launch/dialogs.h"
@@ -31,7 +30,7 @@
 #include "launch/session.h"
 #include "launch/wrapper.h"
 #include "mac_libraries.h"
-#include "nightcap/config/load.h"
+#include "nightcap/config/settings.h"
 #include "nightcap/darwin/appkit.h"
 #include "nightcap/darwin/core_pinning.h"
 #include "nightcap/darwin/coreaudio.h"
@@ -64,7 +63,6 @@
 #include "nightcap/runtime/cli/options.h"
 #include "nightcap/runtime/env.h"
 #include "nightcap/runtime/helper_program.h"
-#include "nightcap/runtime/launch_options.h"
 #include "nightcap/runtime/paths.h"
 #include "nightcap/runtime/process/launch_policy.h"
 #include "nightcap/runtime/process/quit.h"

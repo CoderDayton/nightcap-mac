@@ -6,7 +6,6 @@
 #include <cstdio>
 #include <string>
 
-#include "nightcap/config/load.h"
 #include "nightcap/desktop/dialog.h"
 #include "nightcap/network/ca_bundle.h"
 
