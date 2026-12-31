@@ -1,9 +1,7 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include <dlfcn.h>
 #include <fcntl.h>
-#include <malloc.h>
 #include <poll.h>
 #include <signal.h>
 #include <sys/socket.h>
@@ -58,6 +56,7 @@
 #include "nightcap/config/client_settings.h"
 #include "nightcap/config/config_file.h"
 #include "nightcap/config/load.h"
+#include "nightcap/config/theme_sync.h"
 #include "nightcap/instance/app_cache.h"
 #include "nightcap/instance/channel.h"
 #include "nightcap/instance/instance_dir.h"
@@ -72,6 +71,7 @@
 #ifdef NIGHTCAP_HAS_PLATFORM
 #include "nightcap/platform/application.h"
 #endif
+#include "nightcap/diagnostics/crash_report.h"
 #include "nightcap/diagnostics/session_log.h"
 #include "nightcap/diagnostics/support_bundle.h"
 #include "nightcap/graphics/custom_font.h"
@@ -89,14 +89,11 @@
 #ifdef NIGHTCAP_HAS_VR
 #include "vr_flags.h"
 #endif
-#include "nightcap/runtime/roblox_theme.h"
-#include "nightcap/perf/cpu_cores.h"
 #include "nightcap/perf/frame_rate.h"
 #include "nightcap/perf/vrr.h"
 #include "nightcap/perf/saved_graphics.h"
-#include "nightcap/perf/game_mode.h"
 #include "nightcap/perf/host_hardware.h"
-#include "nightcap/perf/memory_watch.h"
+#include "nightcap/perf/launch_performance.h"
 #ifdef NIGHTCAP_HAS_SDL
 #include <SDL3/SDL_video.h>
 
@@ -119,23 +116,11 @@
 #include "nightcap/update/client.h"
 #endif
 #include "nightcap/runtime/process/launch_policy.h"
+#include "nightcap/runtime/process/quit.h"
 #include "nightcap/runtime/text_file.h"
-#include "nightcap/session/client_log.h"
+#include "nightcap/session/game_watch.h"
 #include "nightcap/session/join_log.h"
 #include "nightcap/session/live_config.h"
-#include "nightcap/session/server_history.h"
-#ifdef NIGHTCAP_HAS_DISCORD_RPC
-#include "nightcap/session/discord_presence.h"
-#endif
-#ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
-#include "nightcap/overlay/editor.h"
-#include "nightcap/session/overlay_text.h"
-#include "nightcap/session/server_info_overlay.h"
-#endif
-#ifdef NIGHTCAP_HAS_ONLINE_LOOKUPS
-#include "nightcap/network/http_client.h"
-#endif
-#include "nightcap/session/game_server.h"
 
 namespace {
 
@@ -149,9 +134,6 @@ std::atomic<std::weak_ptr<nightcap::instance::Channel>> g_channel;
 std::vector<std::string> g_unbrokered_links;
 bool g_relaunch_pending = false;
 std::optional<nightcap::desktop::DialogHelper> g_alert_dialogs;
-// The CPU set before performance.cpu_cores, once the limit is on.
-cpu_set_t g_cpus_before_limit;
-std::atomic<bool> g_cpus_limited{false};
 
 bool g_launch_wrapped = false;
 int g_launch_supervisor = -1;
@@ -202,13 +184,10 @@ bool restart_outside_wrapper(const std::vector<std::string>& arguments) {
     return true;
 }
 
-// A Nightcap started from this one inherits the forking thread's CPU set, so it gets the set from before the limit
-// and applies its own settings to that.
+// A Nightcap started from this one applies its own CPU limit, so it gets the CPUs from before this one's.
 nightcap::Result<void> spawn_with_cpus_before_limit(const nightcap::instance::LaunchCommand& command) {
-    if (!g_cpus_limited.load(std::memory_order_acquire)) return nightcap::instance::spawn_after_exit(command);
     nightcap::Result<void> started;
-    nightcap::perf::WithThreadCpus(g_cpus_before_limit,
-                                   [&] { started = nightcap::instance::spawn_after_exit(command); });
+    nightcap::perf::WithCpusBeforeLimit([&] { started = nightcap::instance::spawn_after_exit(command); });
     return started;
 }
 
@@ -414,61 +393,9 @@ void open_after_exit(std::string link) {
     }
 }
 
-constexpr std::chrono::seconds kQuitGrace{15};
-
 void quit_app() {
-    static std::atomic<bool> asked{false};
-    if (asked.exchange(true)) return;
-    nightcap::darwin::request_app_quit();
-    std::thread([] {
-        std::this_thread::sleep_for(kQuitGrace);
-        std::fprintf(stderr, "[nightcap] the client did not quit within %llds, so Nightcap ends it\n",
-                     static_cast<long long>(kQuitGrace.count()));
-        std::fflush(nullptr);
-        ::_exit(0);
-    }).detach();
+    nightcap::runtime::QuitClient([] { nightcap::darwin::request_app_quit(); });
 }
-
-int g_quit_signal_write = -1;
-
-void on_quit_signal(int) {
-    const int saved = errno;
-    const char byte = 'q';
-    (void)!::write(g_quit_signal_write, &byte, 1);
-    errno = saved;
-}
-
-void install_quit_signals() {
-    int ends[2];
-    if (::pipe2(ends, O_CLOEXEC) != 0) return;
-    ::fcntl(ends[1], F_SETFL, O_NONBLOCK);
-    g_quit_signal_write = ends[1];
-    std::thread([read_end = ends[0]] {
-        for (int seen = 0;;) {
-            char byte;
-            const ssize_t n = ::read(read_end, &byte, 1);
-            if (n < 0 && errno == EINTR) continue;
-            if (n <= 0) return;
-            if (++seen == 1) {
-                std::fputs("[nightcap] quitting on a signal\n", stderr);
-                quit_app();
-            } else {
-                std::fputs("[nightcap] a second signal, so Nightcap ends now\n", stderr);
-                std::fflush(nullptr);
-                ::_exit(0);
-            }
-        }
-    }).detach();
-    struct sigaction action{};
-    action.sa_handler = on_quit_signal;
-    action.sa_flags = SA_RESTART;
-    sigemptyset(&action.sa_mask);
-    for (const int sig : {SIGTERM, SIGINT, SIGHUP}) {
-        ::sigaction(sig, &action, nullptr);
-        nightcap::darwin::chain_host_handler(sig);
-    }
-}
-
 std::atomic<bool> g_restarting{false};
 
 nightcap::Result<void> restart_self() {
@@ -510,126 +437,23 @@ bool keep_relaunch_link(const std::vector<std::string>& arguments) {
     return false;
 }
 
-void describe(const char* label, std::uintptr_t address) {
+std::optional<nightcap::diagnostics::CodePlace> locate_in_client(std::uintptr_t address) {
     const auto info = g_linker->describe_address(address);
-    if (!info) {
-        // Host code: its file and offset, for addr2line on an unstripped build.
-        Dl_info host{};
-        if (dladdr(reinterpret_cast<void*>(address), &host) == 0 || host.dli_fname == nullptr) return;
-        std::fprintf(stderr, "  %s 0x%lx  %s+0x%lx  %s\n", label, static_cast<unsigned long>(address), host.dli_fname,
-                     static_cast<unsigned long>(address - reinterpret_cast<std::uintptr_t>(host.dli_fbase)),
-                     host.dli_sname != nullptr ? host.dli_sname : "");
-        return;
-    }
-    std::fprintf(stderr, "  %s 0x%lx  %s+0x%lx  %s\n", label, static_cast<unsigned long>(address),
-                 info->library.c_str(), static_cast<unsigned long>(address - info->base), info->symbol.c_str());
+    if (!info) return std::nullopt;
+    return nightcap::diagnostics::CodePlace{info->library, address - info->base, info->symbol};
 }
-
-// Diagnostic only: not async-signal-safe. A signal raised while it runs (a
-// heap too broken to describe the stack) ends the report.
-void report_crash(int sig, siginfo_t* info, void* context) {
-    static std::atomic<bool> reporting{false};
-    if (reporting.exchange(true)) return;
-    if (nightcap::darwin::app_quit_asked()) nightcap::diagnostics::SupportWatch::ReportQuitting();
-    nightcap::diagnostics::SupportWatch::ReportSignal(sig);
-    const auto* regs = &static_cast<ucontext_t*>(context)->uc_mcontext;
-    const auto rip = static_cast<std::uintptr_t>(regs->gregs[REG_RIP]);
-    const auto rsp = static_cast<std::uintptr_t>(regs->gregs[REG_RSP]);
-    std::fprintf(stderr, "nightcap: signal %d, fault address %p, rip 0x%lx\n", sig, info->si_addr,
-                 static_cast<unsigned long>(rip));
-    std::fflush(stderr);
-    describe("rip", rip);
-    auto frame = static_cast<std::uintptr_t>(regs->gregs[REG_RBP]);
-    for (int i = 0; i < 32 && frame % 8 == 0 && frame >= rsp && frame - rsp < (8u << 20); ++i) {
-        const auto* words = reinterpret_cast<const std::uintptr_t*>(frame);
-        describe("frame", words[1]);
-        frame = words[0];
-    }
-    for (int i = 0; i < 64; ++i) describe("stack", reinterpret_cast<const std::uintptr_t*>(rsp)[i]);
-    std::fflush(stderr);
-}
-
-// Roblox's crash handler hears first: report_crash isn't async-signal-safe and can hang.
-void on_crash(int sig, siginfo_t* info, void* context) {
-    const int saved_errno = errno;
-    if (nightcap::darwin::raise_mach_exception(sig, info, context)) {
-        errno = saved_errno;
-        return;
-    }
-    nightcap::darwin::raise_mach_crash(sig, info, context);
-    report_crash(sig, info, context);
-    _exit(128 + sig);
-}
-
-// An abort, such as glibc's on a corrupt heap, is reported, then raised again
-// so it still ends the process as an abort.
-void on_abort(int sig, siginfo_t* info, void* context) {
-    nightcap::darwin::raise_mach_crash(sig, info, context);
-    report_crash(sig, info, context);
-    signal(sig, SIG_DFL);
-    raise(sig);
-}
-
-void install_crash_report() {
-    static char stack[64 * 1024];
-    stack_t alt{};
-    alt.ss_sp = stack;
-    alt.ss_size = sizeof stack;
-    sigaltstack(&alt, nullptr);
-    struct sigaction action{};
-    action.sa_sigaction = on_crash;
-    action.sa_flags = SA_SIGINFO | SA_ONSTACK;
-    for (int sig : {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP}) sigaction(sig, &action, nullptr);
-    struct sigaction aborted{};
-    aborted.sa_sigaction = on_abort;
-    aborted.sa_flags = SA_SIGINFO | SA_ONSTACK;
-    sigaction(SIGABRT, &aborted, nullptr);
-}
-
-struct ExitReport {
-    int status = 1;
-    ~ExitReport() { nightcap::diagnostics::SupportWatch::ReportExit(status); }
-};
-
-bool g_support_watch = false;
-
-void stop_play_clock();
 
 void on_client_exit(int status) {
     nightcap::run::flush_cookie_storage();
     nightcap::darwin::flush_user_defaults();
-    stop_play_clock();
-    // A crash in the client's exit handlers comes after the player quit.
-    if (g_support_watch) nightcap::diagnostics::SupportWatch::ReportQuitting();
-    if (g_support_watch) nightcap::diagnostics::SupportWatch::ReportExit(status);
+    nightcap::session::GameWatch::SavePlayTime();
+    nightcap::diagnostics::ReportClientExit(status);
 }
 
 void report_launch_policy(const nightcap::runtime::LaunchPolicyReport& report) {
     for (const std::string& note : report.notes) std::fprintf(stderr, "[nightcap] launch: %s\n", note.c_str());
     for (const std::string& problem : report.problems)
         std::fprintf(stderr, "[nightcap] launch problem: %s\n", problem.c_str());
-}
-
-std::optional<nightcap::diagnostics::SupportWatch> start_support_watch(const nightcap::diagnostics::SessionLog& log,
-                                                                       bool headless) {
-    if (!log.active()) return std::nullopt;
-    std::vector<std::string> environment;
-    bool headless_set = false;
-    for (char** entry = environ; entry != nullptr && *entry != nullptr; ++entry) {
-        environment.emplace_back(*entry);
-        headless_set = headless_set || environment.back().starts_with("NIGHTCAP_HEADLESS=");
-    }
-    // Headless from config.yaml alone: the watcher must not open a crash dialog.
-    if (headless && !headless_set) environment.emplace_back("NIGHTCAP_HEADLESS=1");
-    nightcap::Result<nightcap::diagnostics::SupportWatch> watch = nightcap::diagnostics::SupportWatch::Start(
-        {self_program(), std::move(environment), log.path(), log.terminal_stderr()});
-    if (!watch) {
-        std::fprintf(stderr, "[nightcap] support bundle: %s\n", watch.error().message.c_str());
-        return std::nullopt;
-    }
-    g_support_watch = true;
-    nightcap::darwin::set_exit_observer(on_client_exit);
-    return std::move(*watch);
 }
 
 struct Session {
@@ -648,74 +472,22 @@ struct Session {
     bool vr = false;
 };
 
-struct Performance {
-    std::optional<nightcap::perf::GameModeSession> game_mode;
-    std::unique_ptr<nightcap::perf::MemoryWatch> memory_limit;
-};
-
-// GameMode, the memory cap and MangoHud, before the client or Vulkan start.
-// libgamemode keeps its D-Bus connection, so it is asked from the game's own process.
-bool start_performance(const nightcap::config::Settings& settings, Performance& running) {
+bool start_performance(const nightcap::config::Settings& settings, nightcap::perf::LaunchPerformance& running) {
     const nightcap::config::PerformanceSettings& performance = settings.performance;
-    unsigned cpu_threads = std::thread::hardware_concurrency();
-    // First, so GameMode, core pinning and every thread the client starts stay inside the set.
-    if (performance.cpu_cores > 0) {
-        if (const auto limit = nightcap::perf::LimitProcessCpus(static_cast<int>(performance.cpu_cores)); limit) {
-            g_cpus_before_limit = limit->from;
-            g_cpus_limited.store(true, std::memory_order_release);
-            nightcap::darwin::SetReportedCpuLimit(limit->count);
-            cpu_threads = static_cast<unsigned>(limit->count);
-            std::fprintf(stderr, "[nightcap] CPU cores: %d of %d (%s)\n", limit->count, limit->of,
-                         nightcap::perf::CpuListText(limit->kept).c_str());
-        } else {
-            std::fprintf(stderr, "[nightcap] CPU cores: not limited: %s\n", limit.error().message.c_str());
-        }
-    }
-    using Policy = nightcap::perf::GameModePolicy;
-    const Policy policy = performance.gamemode == nightcap::config::GameMode::kOff ? Policy::kOff : Policy::kAuto;
-    running.game_mode.emplace(nightcap::perf::GameModeSession::start(policy));
-    using State = nightcap::perf::GameModeState;
-    switch (running.game_mode->state()) {
-    case State::kActive: std::fputs("[nightcap] GameMode: performance request active\n", stderr); break;
-    case State::kAlreadyActive: std::fputs("[nightcap] GameMode: already active for this process\n", stderr); break;
-    case State::kDeclinedCorePinning:
-        if (running.game_mode->owns_request()) {
-            std::fputs(
-                "[nightcap] GameMode: changed which CPUs Nightcap runs on and could not be released. Set "
-                "pin_cores=no in ~/.config/gamemode.ini to avoid the pinning\n",
-                stderr);
-            break;
-        }
-        std::fputs(
-            "[nightcap] GameMode: released, since it changed which CPUs Nightcap runs on. Set pin_cores=no in "
-            "~/.config/gamemode.ini to keep it\n",
-            stderr);
-        break;
-    case State::kRequestFailed:
-        std::fprintf(stderr, "[nightcap] GameMode: request failed: %s\n", running.game_mode->detail().c_str());
-        break;
-    default: break;
-    }
-    if (performance.memory_limit_mb > 0) {
-        running.memory_limit = std::make_unique<nightcap::perf::MemoryWatch>();
-        if (const auto started =
-                running.memory_limit->start(static_cast<std::uint64_t>(performance.memory_limit_mb) << 20);
-            !started) {
-            std::fprintf(stderr, "nightcap: memory limit: %s\n", started.error().message.c_str());
-            return false;
-        }
-        std::fprintf(stderr, "[nightcap] memory limit: RSS+swap watchdog at %lld MiB\n",
-                     static_cast<long long>(performance.memory_limit_mb));
-    }
-    // MangoHud's Vulkan layer is implicit, enabled by this variable; OpenGL needs
-    // its preload, which only a launch under `mangohud` gives.
-    if (performance.mangohud) setenv("MANGOHUD", "1", 0);
+    nightcap::perf::LaunchPerformanceOptions options;
+    options.cpu_cores = static_cast<int>(performance.cpu_cores);
+    if (performance.gamemode == nightcap::config::GameMode::kOff)
+        options.game_mode = nightcap::perf::GameModePolicy::kOff;
+    options.memory_limit_mb = performance.memory_limit_mb;
+    options.mangohud = performance.mangohud;
+    if (!running.Start(options)) return false;
+    if (running.cpus_limited()) nightcap::darwin::SetReportedCpuLimit(static_cast<int>(running.cpu_threads()));
     using Encode = nightcap::config::EncodeThread;
-    const bool encode_thread =
-        performance.encode_thread == Encode::kOn || (performance.encode_thread == Encode::kAuto && cpu_threads >= 4);
+    const bool encode_thread = performance.encode_thread == Encode::kOn ||
+                               (performance.encode_thread == Encode::kAuto && running.cpu_threads() >= 4);
     nightcap::darwin::set_metal_encode_thread(encode_thread);
     std::fprintf(stderr, "[nightcap] Metal encode thread: %s (%u CPU threads)\n", encode_thread ? "on" : "off",
-                 cpu_threads);
+                 running.cpu_threads());
     return true;
 }
 
@@ -723,55 +495,9 @@ nightcap::session::JoinLog g_join_log;
 
 void note_opened_link(std::string_view origin) { g_join_log.NoteLink(origin, std::chrono::steady_clock::now()); }
 
-struct GameWatch {
-#ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
-    std::unique_ptr<nightcap::overlay::KeysOverlay> keys;
-    std::unique_ptr<nightcap::session::ServerInfoOverlay> overlay;
-#endif
-#ifdef NIGHTCAP_HAS_DISCORD_RPC
-    std::unique_ptr<nightcap::session::discord::Presence> discord;
-    nightcap::session::discord::Launch launch;
-#endif
-    // The join request says how the client asked to get in; the join that follows names the server.
-    nightcap::session::GameEvent request;
-    nightcap::session::PastServer joined;
-    std::filesystem::path history_file;
-    std::size_t history_keep = 0;
-    std::filesystem::path play_time_file;
-    // Guards `joined`, `history_written`, `server_known` and `clock`, which the location lookup and the exit reach
-    // from other threads.
-    std::mutex history_lock;
-    bool history_written = false;
-    // The join's own server is known; until then a location found is the last server's.
-    bool server_known = false;
-    nightcap::session::PlayClock clock;
-    std::atomic<bool> clock_running{false};
-    // window.close_on_leave, which the config thread changes live.
-    std::atomic<bool> close_on_leave{false};
-    nightcap::session::ClientLogTail tail;
-    // Only the tail's thread reads lines.
-    nightcap::session::GameEventReader events;
-
-    GameWatch() = default;
-    GameWatch(const GameWatch&) = delete;
-    GameWatch& operator=(const GameWatch&) = delete;
-    ~GameWatch();
-
-    void Remember(const nightcap::session::GameEvent& event);
-    void OnRegion(const std::string& region);
-    // Saves the time played so far, every PlayClock::kSaveEvery; called per client log line.
-    void Tick();
-    void StopClock();
-    void SaveLap(const std::optional<nightcap::session::PlayClock::Lap>& lap);
-
-    void On(const nightcap::session::GameEvent& event);
-};
-
-std::atomic<GameWatch*> g_game_watch{nullptr};
-
 // Settings saved while the game runs, on the config thread; none of them touches a frame.
 void apply_live_settings(const nightcap::config::Settings& before, const nightcap::config::Settings& after,
-                         Performance& performance, GameWatch& watch) {
+                         nightcap::perf::LaunchPerformance& performance, nightcap::session::GameWatch& watch) {
     if (after.input.system_cursor != before.input.system_cursor) {
         nightcap::darwin::appkit::set_system_cursors(after.input.system_cursor);
         std::fprintf(stderr, "[input] system cursor %s\n", after.input.system_cursor ? "on" : "off");
@@ -785,22 +511,7 @@ void apply_live_settings(const nightcap::config::Settings& before, const nightca
         std::fprintf(stderr, "[gamepad] stick deadzone %d%%\n", after.input.controller_deadzone);
     }
     if (after.performance.memory_limit_mb != before.performance.memory_limit_mb) {
-        if (performance.memory_limit) performance.memory_limit->stop();
-        performance.memory_limit.reset();
-        if (after.performance.memory_limit_mb > 0) {
-            auto watch_memory = std::make_unique<nightcap::perf::MemoryWatch>();
-            if (const auto started =
-                    watch_memory->start(static_cast<std::uint64_t>(after.performance.memory_limit_mb) << 20);
-                started) {
-                performance.memory_limit = std::move(watch_memory);
-                std::fprintf(stderr, "[nightcap] memory limit: %lld MiB\n",
-                             static_cast<long long>(after.performance.memory_limit_mb));
-            } else {
-                std::fprintf(stderr, "[nightcap] memory limit: %s\n", started.error().message.c_str());
-            }
-        } else {
-            std::fputs("[nightcap] memory limit: off\n", stderr);
-        }
+        performance.SetMemoryLimit(after.performance.memory_limit_mb);
     }
     const nightcap::config::GraphicsSettings& graphics = after.graphics;
     // The upscaler and anti-aliasing in `after` are the launch's: they apply only then.
@@ -808,192 +519,7 @@ void apply_live_settings(const nightcap::config::Settings& before, const nightca
         nightcap::darwin::set_metal_scene_sharpness(nightcap::config::EffectiveSharpness(graphics));
     }
     if (after.window.title != before.window.title) nightcap::darwin::appkit::set_game_title(after.window.title);
-    watch.close_on_leave = after.window.close_on_leave;
-#ifdef NIGHTCAP_HAS_DISCORD_RPC
-    if (watch.discord != nullptr && !nightcap::config::SameDiscordDisplay(after.discord_rpc, before.discord_rpc)) {
-        watch.discord->update(after.discord_rpc);
-    }
-#else
-    (void)watch;
-#endif
-}
-
-GameWatch::~GameWatch() {
-    g_game_watch = nullptr;
-    tail.Stop();
-#ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
-    // Its lookup thread calls OnRegion, so it goes before the members that uses.
-    overlay.reset();
-    keys.reset();
-    nightcap::overlay::SetEditor(nullptr);
-#endif
-    StopClock();
-}
-
-void stop_play_clock() {
-    if (GameWatch* const watch = g_game_watch.load(); watch != nullptr) watch->StopClock();
-}
-
-void GameWatch::SaveLap(const std::optional<nightcap::session::PlayClock::Lap>& lap) {
-    if (!lap || play_time_file.empty()) return;
-    const std::int64_t now =
-        std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-    const nightcap::Result<void> added =
-        nightcap::session::AddPlayTime(play_time_file, lap->place_id, lap->seconds, now);
-    if (!added) std::fprintf(stderr, "[nightcap] play time: %s\n", added.error().message.c_str());
-}
-
-void GameWatch::Tick() {
-    if (!clock_running.load(std::memory_order_relaxed)) return;
-    const std::lock_guard guard(history_lock);
-    SaveLap(clock.Due(std::chrono::steady_clock::now()));
-}
-
-void GameWatch::StopClock() {
-    const std::lock_guard guard(history_lock);
-    SaveLap(clock.Stop(std::chrono::steady_clock::now()));
-    clock_running = false;
-}
-
-void GameWatch::OnRegion(const std::string& region) {
-    const std::lock_guard guard(history_lock);
-    if (!server_known) return;
-    joined.region = region;
-    if (!history_written) return;
-    const nightcap::Result<void> written =
-        nightcap::session::UpdateServerHistory(history_file, [&](nightcap::session::ServerList& list) {
-            for (nightcap::session::PastServer& server : list) {
-                if (server.place_id == joined.place_id && server.job_id == joined.job_id) server.region = region;
-            }
-        });
-    if (!written) std::fprintf(stderr, "[nightcap] server history: %s\n", written.error().message.c_str());
-}
-
-const char* event_name(nightcap::session::GameEvent::Kind kind) {
-    using Kind = nightcap::session::GameEvent::Kind;
-    switch (kind) {
-    case Kind::kJoinRequest: return "join request";
-    case Kind::kJoining: return "joining";
-    case Kind::kServer: return "server";
-    case Kind::kPlaying: return "playing";
-    case Kind::kLeft: return "left";
-    case Kind::kJoinFailed: return "join failed";
-    }
-    return "?";
-}
-
-void GameWatch::On(const nightcap::session::GameEvent& event) {
-    std::string detail;
-    if (event.place_id != 0) detail += " place " + std::to_string(event.place_id);
-    if (!event.address.empty()) {
-        detail += " " + nightcap::session::RedactAddress(event.address) +
-                  (event.port != 0 ? ":" + std::to_string(event.port) : "");
-    }
-    std::fprintf(stderr, "[nightcap] game %s%s\n", event_name(event.kind), detail.c_str());
-    if (event.kind == nightcap::session::GameEvent::Kind::kServer) {
-        std::fprintf(stderr, "%s\n", nightcap::session::DescribeServerJoin(event).c_str());
-    }
-    if (const std::optional<std::string> join = g_join_log.On(event, std::chrono::steady_clock::now())) {
-        std::fprintf(stderr, "%s\n", join->c_str());
-    }
-    using Kind = nightcap::session::GameEvent::Kind;
-    if (event.kind == Kind::kJoinFailed) {
-        std::optional<std::string> fallback;
-        {
-            const std::lock_guard guard(history_lock);
-            fallback = nightcap::session::PlaceLinkAfterFailedJoin(request);
-        }
-        if (fallback) {
-            std::fputs("[nightcap] that server is gone, so Nightcap joins the game on another server\n", stderr);
-            nightcap::darwin::open_link_in_app(std::move(*fallback), "fallback");
-        }
-    }
-    if (event.kind == Kind::kJoining || event.kind == Kind::kLeft) {
-        nightcap::darwin::appkit::set_game_session_active(event.kind == Kind::kJoining);
-        // glibc keeps what the last game freed in its arenas until trimmed.
-        malloc_trim(0);
-    }
-    if (event.kind == Kind::kPlaying) {
-        // Frame reports then cover play alone, not the load into the game.
-        nightcap::metal::RestartFrameReport();
-        nightcap::graphics::pacing::RestartWindow();
-    }
-    Remember(event);
-    if (close_on_leave && nightcap::session::PlayerLeft(event)) {
-        std::fputs("[nightcap] left the game, so Nightcap closes (window.close_on_leave)\n", stderr);
-        quit_app();
-    }
-#ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
-    if (overlay != nullptr) overlay->OnGameEvent(event);
-    if (keys != nullptr && (event.kind == Kind::kPlaying || event.kind == Kind::kLeft)) {
-        keys->SetInGame(event.kind == Kind::kPlaying);
-    }
-#endif
-#ifdef NIGHTCAP_HAS_DISCORD_RPC
-    if (discord == nullptr) return;
-    using Phase = nightcap::session::discord::Phase;
-    switch (event.kind) {
-    case Kind::kJoining:
-        launch = {};
-        launch.place_id = joined.place_id;
-        launch.server_id = joined.job_id;
-        launch.private_server = !joined.public_server;
-        discord->set(Phase::kJoining, &launch);
-        break;
-    case Kind::kPlaying: discord->set(Phase::kPlaying, &launch); break;
-    case Kind::kLeft: discord->set(Phase::kBrowsing, nullptr); break;
-    case Kind::kJoinRequest:
-    case Kind::kServer:
-    case Kind::kJoinFailed: break;
-    }
-#endif
-}
-
-void GameWatch::Remember(const nightcap::session::GameEvent& event) {
-    using Kind = nightcap::session::GameEvent::Kind;
-    const std::lock_guard guard(history_lock);
-    const auto now = std::chrono::steady_clock::now();
-    switch (event.kind) {
-    case Kind::kJoinRequest: request = event; return;
-    case Kind::kJoining:
-        // A teleport starts a join without leaving first.
-        SaveLap(clock.Stop(now));
-        clock_running = false;
-        history_written = false;
-        server_known = false;
-        joined = {
-            .place_id = event.place_id,
-            .job_id = event.job_id,
-            .public_server = request.public_server,
-            .join_type = request.join_type,
-            .access_code = request.access_code,
-            .link_code = request.link_code};
-        request = {};
-        return;
-    case Kind::kServer: server_known = true; return;
-    case Kind::kPlaying: break;
-    // A failed or ended join's codes must not reach the next join, which may log no request of its own.
-    // A failed join leaves the player where they were, so only leaving stops the clock.
-    case Kind::kJoinFailed: request = {}; return;
-    case Kind::kLeft:
-        request = {};
-        SaveLap(clock.Stop(now));
-        clock_running = false;
-        return;
-    default: return;
-    }
-    if (!play_time_file.empty()) {
-        SaveLap(clock.Start(joined.place_id, now));
-        clock_running = clock.running();
-    }
-    if (history_file.empty() || history_keep == 0 || joined.place_id <= 0) return;
-    history_written = true;
-    nightcap::session::PastServer server = joined;
-    server.last_played =
-        std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-    const nightcap::Result<void> saved = nightcap::session::UpdateServerHistory(
-        history_file, [&](nightcap::session::ServerList& list) { AddServer(list, server, history_keep); });
-    if (!saved) std::fprintf(stderr, "[nightcap] server history: %s\n", saved.error().message.c_str());
+    watch.Apply(before, after);
 }
 
 std::filesystem::path client_bundle(const nightcap::runtime::Paths& paths);
@@ -1005,7 +531,6 @@ std::optional<std::filesystem::path> roblox_ca_bundle(const nightcap::config::Se
     return std::nullopt;
 }
 
-#ifdef NIGHTCAP_HAS_ONLINE_LOOKUPS
 nightcap::network::HttpOptions http_options(const nightcap::config::Settings& settings,
                                             const nightcap::runtime::Paths& paths) {
     nightcap::network::HttpOptions options;
@@ -1013,93 +538,30 @@ nightcap::network::HttpOptions http_options(const nightcap::config::Settings& se
     options.ca_bundle = roblox_ca_bundle(settings, paths);
     return options;
 }
-#endif
 
-void watch_game(const nightcap::config::Settings& settings, const nightcap::runtime::Paths& paths,
-                const std::filesystem::path& bundle, bool headless, GameWatch& watch) {
-#ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
-    if (!headless) {
-        nightcap::session::OverlayOptions options;
-        options.stack = nightcap::overlay::Stack::Create(paths.state_root() / "overlay.json");
-        options.settings = settings.overlay;
-        options.config_file = paths.config_file();
-        options.font_folder = bundle / "Contents/Resources/content/fonts";
-        options.geo_cache_file = paths.cache_root() / "geo.json";
-        const nightcap::session::ServerList played =
-            nightcap::session::ReadServerHistory(nightcap::session::ServerHistoryFile(paths.state_root()));
-        const auto known = std::ranges::find_if(
-            played, [](const nightcap::session::PastServer& server) { return !server.region.empty(); });
-        if (known != played.end()) options.last_place = known->region;
-#ifdef NIGHTCAP_HAS_ONLINE_LOOKUPS
-        nightcap::network::HttpOptions geo_http = http_options(settings, paths);
-        geo_http.body_limit = nightcap::session::kLongestServerList;
-        auto http = std::make_shared<nightcap::network::HttpClient>(std::move(geo_http));
-        options.fetch = [http](const std::string& url,
-                               const std::atomic<bool>& cancel) -> nightcap::Result<std::string> {
-            nightcap::network::HttpResult got = http->Get(url, &cancel);
-            if (!got) return nightcap::fail(nightcap::network::DescribeHttpError(got.error()));
-            return std::move(got->body);
-        };
-#endif
-        options.install_datagram_hook = [](nightcap::session::DatagramHook hook) {
-            nightcap::darwin::set_datagram_observer(hook);
-        };
-        auto editor = std::make_shared<nightcap::overlay::Editor>(
-            options.stack, nightcap::session::MakeTextDrawer(options.font_folder), &nightcap::session::KeyName);
-        // A font of its own: its thread draws while edit mode does.
-        watch.keys = std::make_unique<nightcap::overlay::KeysOverlay>(
-            options.stack, nightcap::session::MakeTextDrawer(options.font_folder));
-        options.on_settings = [editor, &watch](const nightcap::config::OverlaySettings& now) {
-            editor->SetKey(static_cast<std::uint32_t>(now.edit_key));
-            watch.keys->Apply(nightcap::session::KeysFrom(now));
-        };
-        options.on_place = [&watch](const std::string& place) { watch.OnRegion(place); };
-        watch.overlay = std::make_unique<nightcap::session::ServerInfoOverlay>(std::move(options));
-        editor->SetControls(watch.overlay->Controls());
-        nightcap::overlay::SetEditor(std::move(editor));
-        watch.overlay->Start();
-    }
-#else
-    (void)bundle;
-    (void)headless;
-#endif
-    watch.history_file = nightcap::session::ServerHistoryFile(paths.state_root());
-    watch.history_keep = static_cast<std::size_t>(settings.launcher.server_history);
-    watch.close_on_leave = settings.window.close_on_leave;
-    if (settings.launcher.play_time && settings.launcher.server_history > 0)
-        watch.play_time_file = nightcap::session::PlayTimeFile(paths.state_root());
-    g_game_watch = &watch;
-    std::string error;
-#ifdef NIGHTCAP_HAS_DISCORD_RPC
-    if (settings.discord_rpc.enabled) {
-        nightcap::session::discord::PresenceOptions options;
-        options.settings = settings.discord_rpc;
-        options.http = http_options(settings, paths);
-        auto started = nightcap::session::discord::Presence::start(std::move(options));
-        if (started) {
-            watch.discord = std::move(*started);
-        } else {
-            std::fprintf(stderr, "[nightcap] Discord off: %s\n", started.error().message.c_str());
-        }
-    }
-#endif
-    const bool started = watch.tail.Start(
-        paths.home() / "Library/Logs/Roblox",
-        [&watch](std::string_view line) {
-            watch.Tick();
-            if (const std::optional<nightcap::session::GameEvent> event = watch.events.Read(line)) {
-                watch.On(*event);
-                return;
-            }
-#ifdef NIGHTCAP_HAS_DISCORD_RPC
-            if (watch.discord == nullptr) return;
-            if (const std::optional<nightcap::session::GameStatus> status = nightcap::session::ParseGameStatus(line)) {
-                watch.discord->apply(*status);
-            }
-#endif
-        },
-        &error);
-    if (!started) std::fprintf(stderr, "nightcap: %s\n", error.c_str());
+std::unique_ptr<nightcap::session::GameWatch> watch_game(const nightcap::config::Settings& settings,
+                                                         const nightcap::runtime::Paths& paths,
+                                                         const std::filesystem::path& bundle, bool headless) {
+    nightcap::session::GameWatchOptions options;
+    options.settings = settings;
+    options.config_file = paths.config_file();
+    options.state_root = paths.state_root();
+    options.cache_root = paths.cache_root();
+    options.log_folder = paths.home() / "Library/Logs/Roblox";
+    options.font_folder = bundle / "Contents/Resources/content/fonts";
+    options.overlays = !headless;
+    options.http = http_options(settings, paths);
+    options.joins = &g_join_log;
+    options.hooks.open_link = [](std::string link) { nightcap::darwin::open_link_in_app(std::move(link), "fallback"); };
+    options.hooks.in_game = nightcap::darwin::appkit::set_game_session_active;
+    options.hooks.playing = [] {
+        // Frame reports then cover play alone, not the load into the game.
+        nightcap::metal::RestartFrameReport();
+        nightcap::graphics::pacing::RestartWindow();
+    };
+    options.hooks.close_after_leaving = quit_app;
+    options.hooks.observe_datagrams = nightcap::darwin::set_datagram_observer;
+    return nightcap::session::GameWatch::Start(std::move(options));
 }
 
 // Replaces this process with the Settings window. Returns only on failure.
@@ -1526,52 +988,6 @@ bool desktop_prefers_dark() {
 #endif
 }
 
-std::optional<nightcap::runtime::GameTheme> theme_setting(nightcap::config::Theme theme) {
-    using nightcap::runtime::GameTheme;
-    switch (theme) {
-    case nightcap::config::Theme::kLight: return GameTheme::kLight;
-    case nightcap::config::Theme::kDark: return GameTheme::kDark;
-    case nightcap::config::Theme::kSystem: return GameTheme::kSystem;
-    case nightcap::config::Theme::kRoblox: break;
-    }
-    return std::nullopt;
-}
-
-bool save_setting(const nightcap::runtime::Paths& paths, std::string_view key, std::string value) {
-    const nightcap::config::ConfigText read = nightcap::config::ReadConfigText(paths.config_file());
-    const nightcap::config::Edit edit{std::string(key), std::move(value)};
-    const nightcap::config::TextEdit edited =
-        read ? nightcap::config::SaveConfigEdits(paths.config_file(), read.text, std::span(&edit, 1))
-             : nightcap::config::TextEdit{{}, read.error};
-    if (!edited) std::fprintf(stderr, "[nightcap] %s: %s\n", std::string(key).c_str(), edited.error.c_str());
-    return static_cast<bool>(edited);
-}
-
-void sync_theme(const nightcap::runtime::Paths& paths, nightcap::config::Theme setting) {
-    using nightcap::runtime::GameTheme;
-    const bool desktop_dark = desktop_prefers_dark();
-    const std::filesystem::path storage = nightcap::runtime::RobloxDataRoot(paths) / "LocalStorage/appStorage.json";
-    const std::filesystem::path synced = paths.state_root() / "theme-sync";
-    const std::optional<nightcap::runtime::ThemeSyncPlan> plan = nightcap::runtime::PlanThemeSync(
-        theme_setting(setting), nightcap::runtime::ReadGameTheme(storage), nightcap::runtime::ReadSyncedTheme(synced));
-    const GameTheme theme = plan ? plan->theme : GameTheme::kSystem;
-    bool saved = plan.has_value();
-    if (plan && plan->write_game) {
-        const nightcap::Result<void> written = nightcap::runtime::WriteGameTheme(storage, theme, desktop_dark);
-        if (!written) std::fprintf(stderr, "[nightcap] theme: %s\n", written.error().message.c_str());
-        saved = saved && written.has_value();
-    }
-    if (plan && plan->write_setting) {
-        saved = save_setting(paths, "appearance.theme", std::string(nightcap::runtime::GameThemeName(theme))) && saved;
-    }
-    if (saved) (void)nightcap::runtime::WriteSyncedTheme(synced, theme);
-    const bool dark = theme == GameTheme::kDark || (theme == GameTheme::kSystem && desktop_dark);
-    nightcap::darwin::set_appearance(dark ? nightcap::darwin::appkit::Appearance::kDark
-                                          : nightcap::darwin::appkit::Appearance::kLight);
-    std::fprintf(stderr, "[nightcap] theme: %s, %s\n", std::string(nightcap::runtime::GameThemeName(theme)).c_str(),
-                 dark ? "dark" : "light");
-}
-
 int set_up_desktop(const nightcap::runtime::Environment& environment, const nightcap::runtime::Paths& paths,
                    const nightcap::runtime::CommandLineOptions& command) {
     namespace desktop = nightcap::desktop;
@@ -1584,10 +1000,10 @@ int set_up_desktop(const nightcap::runtime::Environment& environment, const nigh
     }
     const desktop::AppMenuPlaces places = desktop::app_menu_places(environment, paths);
     const std::filesystem::path appimage = desktop::running_appimage(environment);
-    const auto done =
-        desktop::set_up_desktop(places, appimage, desktop::appimage_icon(environment),
-                                {.app_menu = command.add_to_app_menu, .roblox_links = command.open_roblox_links},
-                                [&] { return save_setting(paths, "runtime.app_menu_entry", "true"); });
+    const auto done = desktop::set_up_desktop(
+        places, appimage, desktop::appimage_icon(environment),
+        {.app_menu = command.add_to_app_menu, .roblox_links = command.open_roblox_links},
+        [&] { return nightcap::config::SaveSetting(paths.config_file(), "runtime.app_menu_entry", "true"); });
     if (!done) {
         std::fprintf(stderr, "nightcap: %s\n", done.error().message.c_str());
         return 1;
@@ -1616,7 +1032,8 @@ void sync_app_menu(const nightcap::runtime::Environment& environment, const nigh
                                    {"Not Now", "Add"})
                     : std::nullopt;
         // An "Add" that could not be saved asks again next time.
-        if (answer && *answer == 1 && save_setting(paths, "runtime.app_menu_entry", "true")) {
+        if (answer && *answer == 1 &&
+            nightcap::config::SaveSetting(paths.config_file(), "runtime.app_menu_entry", "true")) {
             settings.runtime.app_menu_entry = true;
         }
         if (answer && (*answer != 1 || settings.runtime.app_menu_entry)) {
@@ -1675,7 +1092,13 @@ bool prepare_client_files(const nightcap::runtime::Environment& environment, con
         json = nightcap::run::AddVrFlags(json, settings.vr.spatial_toolbar);
     }
 #endif
-    sync_theme(paths, settings.appearance.theme);
+    const bool dark = nightcap::config::SyncTheme(
+        {.config = paths.config_file(),
+         .app_storage = nightcap::runtime::RobloxDataRoot(paths) / "LocalStorage/appStorage.json",
+         .synced = paths.state_root() / "theme-sync"},
+        settings.appearance.theme, desktop_prefers_dark());
+    nightcap::darwin::set_appearance(dark ? nightcap::darwin::appkit::Appearance::kDark
+                                          : nightcap::darwin::appkit::Appearance::kLight);
     const std::filesystem::path file = paths.state_root() / "ClientAppSettings.json";
     if (built && !nightcap::config::WriteClientSettingsFile(file, json, &error)) error = "FFlags: " + error;
     if (!error.empty()) {
@@ -2183,9 +1606,9 @@ int main(int argc, char** argv, char** envp) {
 #endif
 
     std::optional<Session> session;
-    ExitReport exit_report;
-    Performance performance;
-    GameWatch game_watch;
+    nightcap::diagnostics::ExitReport exit_report;
+    nightcap::perf::LaunchPerformance performance;
+    std::unique_ptr<nightcap::session::GameWatch> game_watch;
     // After what it changes, so it stops first.
     std::unique_ptr<nightcap::session::LiveConfig> live_config;
     if (child) {
@@ -2225,7 +1648,8 @@ int main(int argc, char** argv, char** envp) {
         // While this process has one thread, and after the session log takes stderr.
         nightcap::darwin::prepare_metal_drivers();
         if (!studio) sync_app_menu(environment, paths, session->settings, headless);
-        session->support_watch = start_support_watch(session->log, headless);
+        session->support_watch = nightcap::diagnostics::WatchForFailure(self_program(), session->log, headless);
+        if (session->support_watch) nightcap::darwin::set_exit_observer(on_client_exit);
         report_launch_policy(launch_policy);
         if (!start_performance(session->settings, performance)) return 1;
         if (studio) nightcap::darwin::set_open_file_source(take_studio_places);
@@ -2364,8 +1788,12 @@ int main(int argc, char** argv, char** envp) {
     }
     nightcap::darwin::set_linker(&linker);
     g_linker = &linker;
-    install_crash_report();
-    install_quit_signals();
+    nightcap::diagnostics::InstallCrashReport(
+        {.handled = nightcap::darwin::raise_mach_exception,
+         .dying = nightcap::darwin::raise_mach_crash,
+         .locate = locate_in_client,
+         .quitting = nightcap::darwin::app_quit_asked});
+    nightcap::runtime::InstallQuitSignals(quit_app, nightcap::darwin::chain_host_handler);
     const std::filesystem::path bundle =
         std::filesystem::canonical(executable).parent_path().parent_path().parent_path();
     if (bundle.extension() == ".app") {
@@ -2514,13 +1942,13 @@ int main(int argc, char** argv, char** envp) {
                                               bundle / "Contents/Resources/shaders/shaders_metal_osx.pack");
         }
     }
-    if (session && !studio) watch_game(session->settings, paths, bundle, headless, game_watch);
+    if (session && !studio) game_watch = watch_game(session->settings, paths, bundle, headless);
     if (session && !studio) {
         auto started =
             nightcap::session::LiveConfig::Start(paths.config_file(), session->settings, session->file_settings,
                                                  [&performance, &game_watch](const nightcap::config::Settings& before,
                                                                              const nightcap::config::Settings& after) {
-                                                     apply_live_settings(before, after, performance, game_watch);
+                                                     apply_live_settings(before, after, performance, *game_watch);
                                                  });
         if (started) {
             live_config = std::move(*started);

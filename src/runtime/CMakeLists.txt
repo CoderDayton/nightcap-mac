@@ -14,6 +14,7 @@ add_library(nightcap_runtime_support STATIC
   process/allocator_env.cc
   process/launch_policy.cc
   process/limits.cc
+  process/quit.cc
   process/scheduling.cc
   paths.cc
   roblox_cache.cc

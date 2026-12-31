@@ -3,6 +3,7 @@
 
 find_package(nlohmann_json REQUIRED)
 add_library(nightcap_diagnostics STATIC
+  crash_report.cc
   log_sanitizer.cc
   log_writer.cc
   process.cc
