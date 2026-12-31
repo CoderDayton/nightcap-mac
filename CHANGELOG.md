@@ -42,6 +42,8 @@ This file lists Nightcap Mac's releases.
 
 - **Black edges around Studio's menus on X11:** menus show only their own rounded shape, with or without a compositor.
 - **Studio's Manage audience window:** it no longer opens empty.
+- **Closing the first of several Studio windows:** the ones left open can open places again. The next one crashed as it
+  started.
 - **Copying between two Studio windows:** an instance now brings its children with it.
 - **Ctrl+Shift+V in Studio:** it pastes text while you type, in the command bar for example, instead of showing a JSON
   error. Copied objects still go into what you have selected.

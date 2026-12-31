@@ -468,13 +468,22 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
     SOURCES darwin/fixtures/studio_copy_outlives.c
     LINK "${libsystem_tbd}"
     OUTPUT "${fixture_dir}/studio_copy_outlives")
-  set(copy_run "${CMAKE_CURRENT_BINARY_DIR}/run_studio_copy")
-  set(copy_program "${copy_run}/RobloxStudio.app/Contents/MacOS/RobloxStudio")
-  add_test(NAME nightcap_studio_copies_outlive_the_first COMMAND sh -c
-    "rm -rf -- '${copy_run}' && mkdir -p '${copy_run}/RobloxStudio.app/Contents/MacOS' && cp '${fixture_dir}/studio_copy_outlives' '${copy_program}' && exec '$<TARGET_FILE:nightcap>' --headless '${copy_program}'")
-  set_tests_properties(nightcap_studio_copies_outlive_the_first PROPERTIES
-    PASS_REGULAR_EXPRESSION "first: menus=1\\..*second: menus=1\\..*takes its place.*second: still open\\..*third: menus=1\\."
-    ENVIRONMENT "NIGHTCAP_KEYRING=0;HOME=${copy_run};XDG_CONFIG_HOME=${copy_run}/config;XDG_STATE_HOME=${copy_run}/state;XDG_DATA_HOME=${copy_run}/data;XDG_CACHE_HOME=${copy_run}/cache;NIGHTCAP_CONFIG_ROOT=${copy_run}/config/nightcap;NIGHTCAP_STATE_ROOT=${copy_run}/state/nightcap;NIGHTCAP_CACHE_ROOT=${copy_run}/cache/nightcap")
+  # One per way a Studio window's process can end. 1102 is BOOTSTRAP_UNKNOWN_SERVICE: the first one's names go.
+  foreach(close return exit _exit)
+    set(copy_run "${CMAKE_CURRENT_BINARY_DIR}/run_studio_copy_${close}")
+    set(copy_program "${copy_run}/RobloxStudio.app/Contents/MacOS/RobloxStudio")
+    set(copy_test nightcap_studio_copies_outlive_the_first_${close})
+    set(copy_after ".*first: cleaned up\\.")
+    if(close STREQUAL "_exit")
+      set(copy_after "")
+    endif()
+    add_test(NAME ${copy_test} COMMAND sh -c
+      "rm -rf -- '${copy_run}' && mkdir -p '${copy_run}/RobloxStudio.app/Contents/MacOS' && cp '${fixture_dir}/studio_copy_outlives' '${copy_program}' && exec '$<TARGET_FILE:nightcap>' --headless '${copy_program}'")
+    set_tests_properties(${copy_test} PROPERTIES
+      PASS_REGULAR_EXPRESSION "first: menus=1\\..*second: menus=1\\..*takes its place.*second: still open\\..*second: finds first=1102\\..*second: checks in=0\\..*third: menus=1\\..*third: finds second=0\\.${copy_after}"
+      TIMEOUT 60
+      ENVIRONMENT "COPY_FIRST_CLOSES=${close};NIGHTCAP_KEYRING=0;HOME=${copy_run};XDG_CONFIG_HOME=${copy_run}/config;XDG_STATE_HOME=${copy_run}/state;XDG_DATA_HOME=${copy_run}/data;XDG_CACHE_HOME=${copy_run}/cache;NIGHTCAP_CONFIG_ROOT=${copy_run}/config/nightcap;NIGHTCAP_STATE_ROOT=${copy_run}/state/nightcap;NIGHTCAP_CACHE_ROOT=${copy_run}/cache/nightcap")
+  endforeach()
   add_dependencies(darwin_test darwin_fixture_studio_copy_outlives)
   nightcap_macho_fixture(darwin_fixture_studio_helper_path
     SOURCES darwin/fixtures/studio_helper_path.c

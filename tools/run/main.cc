@@ -414,6 +414,7 @@ void open_after_exit(std::string link) {
 }
 
 constexpr std::chrono::seconds kQuitGrace{15};
+std::atomic<bool> g_hosting_studios{false};
 
 void quit_app() {
     static std::atomic<bool> asked{false};
@@ -421,6 +422,7 @@ void quit_app() {
     nightcap::darwin::request_app_quit();
     std::thread([] {
         std::this_thread::sleep_for(kQuitGrace);
+        if (g_hosting_studios.load()) return;
         std::fprintf(stderr, "[nightcap] the client did not quit within %llds, so Nightcap ends it\n",
                      static_cast<long long>(kQuitGrace.count()));
         std::fflush(nullptr);
@@ -1273,6 +1275,36 @@ void answer_when_first_closes(const nightcap::instance::InstanceDir& dir) {
         g_channel = channel;
         std::fputs("[nightcap] the first Studio closed; this one takes its place\n", stderr);
     }).detach();
+}
+
+struct FirstStudio {
+    pid_t pid = 0;
+    Session* session = nullptr;
+} g_first_studio;
+
+// Run as the first Studio ends, before anything of the client's is torn down: its process stays until the copies close.
+void host_other_studios() {
+    static std::atomic<bool> done{false};
+    // A forked child has this too. A restart's new Studio waits for this process to end.
+    if (::getpid() != g_first_studio.pid || g_restarting.load() || done.exchange(true)) return;
+    g_hosting_studios = true;
+    const bool hub = nightcap::darwin::retire_mach_session();
+    // A copy that is still open takes over links and raising.
+    g_channel.store({});
+    g_first_studio.session->channel.reset();
+    g_first_studio.session->front.reset();
+    const std::filesystem::path lock = g_first_studio.session->lock.path();
+    // Every copy was started holding this lock, so letting go of it here leaves it held while one is open.
+    {
+        const nightcap::instance::InstanceLock released = std::move(g_first_studio.session->lock);
+    }
+    if (!hub) return;
+    std::fflush(nullptr);
+    for (;;) {
+        const nightcap::Result<bool> open = nightcap::instance::lock_held(lock);
+        if (!open || !*open) return;
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    }
 }
 
 // Config, instance lock, network setup and session log, in that order, so a
@@ -2534,6 +2566,13 @@ int main(int argc, char** argv, char** envp) {
     const int count = static_cast<int>(args.size()) - 1;
     // start_session's setenv calls may have moved the block main was given.
     envp = environ;
+    if (studio && !child && session) {
+        g_first_studio = {::getpid(), &*session};
+        nightcap::darwin::set_exit_observer([](int status) {
+            on_client_exit(status);
+            host_other_studios();
+        });
+    }
     const nightcap::Result<void> initialized = linker.run_initializers(count, args.data(), envp);
     if (!initialized) {
         std::fprintf(stderr, "nightcap: %s\n", initialized.error().message.c_str());
@@ -2552,6 +2591,7 @@ int main(int argc, char** argv, char** envp) {
         nightcap::darwin::flush_user_defaults();
     }
     std::fflush(nullptr);
+    host_other_studios();
     exit_report.status = status;
     return status;
 }

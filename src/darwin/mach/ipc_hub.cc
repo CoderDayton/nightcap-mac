@@ -399,6 +399,13 @@ bool start(const std::string& socket_path) {
     return true;
 }
 
+bool retire() {
+    Lock lock(state().mutex);
+    if (!state().running) return false;
+    bury(::getpid());
+    return true;
+}
+
 void route(wire::Datagram datagram, pid_t from) {
     const std::optional<wire::Packet> packet = wire::unpack(datagram, false);
     if (!packet) return;

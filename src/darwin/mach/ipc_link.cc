@@ -304,6 +304,8 @@ void start_hub() {
     hub::start(state().dir + "/mach.sock");
 }
 
+bool retire() { return !state().child && hub::retire(); }
+
 bool ready() {
     if (!state().child) return true;
     // A forked child, or one whose link dropped, has proxies but no connection yet.
@@ -353,5 +355,7 @@ namespace nightcap::darwin {
 void set_mach_session(const std::filesystem::path& instance_dir, bool child) {
     ipc::link::configure(instance_dir.string(), child);
 }
+
+bool retire_mach_session() { return ipc::link::retire(); }
 
 }  // namespace nightcap::darwin
