@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "appkit/ak.h"
+#include "appkit/anti_afk/anti_afk.h"
 #include "input/gamecontroller.h"
 #include "nightcap/darwin/coreaudio.h"
 #include "nightcap/darwin/coregraphics.h"
@@ -58,6 +59,7 @@ namespace nightcap::darwin::appkit {
 namespace {
 
 std::atomic<bool> g_in_game{false};
+std::atomic<bool> g_anti_afk{false};
 std::atomic<bool> g_system_cursors{false};
 // Filled before the client starts, then only read.
 window::StockCursors g_stock_cursors;
@@ -519,6 +521,7 @@ public:
         for (const auto& [id, panel] : panels_) panel.window->Settle();
         follow_drag(out);
 #endif
+        tap_if_idle(out);
         const graphics::pacing::MainScope scope("gc flush");
         gc::flush();
     }
@@ -792,8 +795,18 @@ private:
     }
 #endif
 
+    void tap_if_idle(std::vector<RawEvent>& out) {
+        // Studio has no idle kick.
+        if (!g_anti_afk.load(std::memory_order_relaxed) || host_displays()) return;
+        const auto game = static_cast<int>(window::host::GameWindowId());
+        if (game != 0 && anti_afk_.Tap(SDL_GetTicksNS(), game, out)) {
+            std::fprintf(stderr, "[input] anti-AFK: tapped Scroll Lock after 10 minutes without input\n");
+        }
+    }
+
     void translate(const platform::PlatformEvent& event) {
         if (out_ == nullptr) return;
+        anti_afk_.Saw(event);
         RawEvent r;
         r.window = static_cast<int>(event.window_id);
         if (std::holds_alternative<platform::QuitEvent>(event.payload)) {
@@ -977,6 +990,7 @@ private:
     std::vector<int> dragged_buttons_;
     platform::SdlGamepadManager pad_;
     platform::SlashKeys slash_keys_;
+    AntiAfk anti_afk_;
     window::CursorImagePtr last_custom_;
     window::CursorShape cursor_shape_ = window::CursorShape::kArrow;
     window::CursorImagePtr cursor_image_;
@@ -1011,6 +1025,8 @@ void set_game_title(std::string title) { window::host::SetGameTitle(std::move(ti
 
 void set_system_cursors(bool on) { g_system_cursors.store(on, std::memory_order_relaxed); }
 
+void set_anti_afk(bool on) { g_anti_afk.store(on, std::memory_order_relaxed); }
+
 void read_cursor_theme_with(CursorTheme (*read)()) { window::ReadCursorThemeWith(read); }
 
 bool add_stock_cursor(const std::filesystem::path& guest_png, bool text) {
@@ -1035,6 +1051,7 @@ std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path&, const st
     return nullptr;
 }
 void set_system_cursors(bool) {}
+void set_anti_afk(bool) {}
 void read_cursor_theme_with(CursorTheme (*)()) {}
 bool add_stock_cursor(const std::filesystem::path&, bool) { return false; }
 void set_game_session_active(bool) {}

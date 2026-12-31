@@ -188,6 +188,7 @@ struct AudioSettings {
 struct InputSettings {
     bool system_cursor = false;
     int controller_deadzone = 0;  // percent of stick travel
+    bool anti_afk = false;
 };
 
 struct OverlaySettings {

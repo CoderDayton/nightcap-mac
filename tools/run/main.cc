@@ -775,6 +775,10 @@ void apply_live_settings(const nightcap::config::Settings& before, const nightca
         nightcap::darwin::appkit::set_system_cursors(after.input.system_cursor);
         std::fprintf(stderr, "[input] system cursor %s\n", after.input.system_cursor ? "on" : "off");
     }
+    if (after.input.anti_afk != before.input.anti_afk) {
+        nightcap::darwin::appkit::set_anti_afk(after.input.anti_afk);
+        std::fprintf(stderr, "[input] anti-AFK %s\n", after.input.anti_afk ? "on" : "off");
+    }
     if (after.input.controller_deadzone != before.input.controller_deadzone) {
         nightcap::darwin::set_stick_deadzone(after.input.controller_deadzone / 100.0);
         std::fprintf(stderr, "[gamepad] stick deadzone %d%%\n", after.input.controller_deadzone);
@@ -1730,6 +1734,7 @@ bool prepare_client_files(const nightcap::runtime::Environment& environment, con
     if (!replaced.empty()) std::fprintf(stderr, "[nightcap] your cursors and sounds: %zu files\n", replaced.size());
     know_stock_cursors(bundle);
     nightcap::darwin::appkit::set_system_cursors(settings.input.system_cursor);
+    nightcap::darwin::appkit::set_anti_afk(settings.input.anti_afk);
     nightcap::darwin::set_inert_ads(settings.runtime.do_not_disturb);
 #ifdef NIGHTCAP_HAS_TEXTURE_OVERRIDES
     const std::optional<std::string> dump = environment.Get("NIGHTCAP_TEXTURE_DUMP_DIR");
