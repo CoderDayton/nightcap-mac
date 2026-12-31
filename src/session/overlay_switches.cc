@@ -23,10 +23,11 @@ struct Option {
     std::string_view name;
 };
 
-// In the order of config::KeysStyle, KeysPreset and KeysMouse.
+// In the order of config::KeysStyle, KeysPreset, KeysMouse and KeysDevice.
 constexpr std::array<Option, 3> kStyles = {{{"keycaps", "Keycaps"}, {"outline", "Outline"}, {"pill", "Pill"}}};
 constexpr std::array<Option, 3> kPresets = {{{"movement", "Movement"}, {"action", "Action"}, {"full", "Full"}}};
 constexpr std::array<Option, 3> kMouse = {{{"off", "Off"}, {"clicks", "Clicks"}, {"movement", "Movement"}}};
+constexpr std::array<Option, 3> kDevices = {{{"auto", "Auto"}, {"keys", "Keys"}, {"controller", "Controller"}}};
 
 template <typename Value>
 overlay::Choice ChoiceOf(std::string_view label, const std::array<Option, 3>& options, Value chosen) {
@@ -126,7 +127,7 @@ std::vector<overlay::Choice> OverlaySwitches::Choices(Item item) const {
     if (item != Item::kKeys) return {};
     return {
         ChoiceOf("Style", kStyles, wanted_.keys_style), ChoiceOf("Keys", kPresets, wanted_.keys_preset),
-        ChoiceOf("Mouse", kMouse, wanted_.keys_mouse)};
+        ChoiceOf("Mouse", kMouse, wanted_.keys_mouse), ChoiceOf("Device", kDevices, wanted_.keys_device)};
 }
 
 void OverlaySwitches::Choose(Item item, std::size_t choice, std::size_t option) {
@@ -151,6 +152,7 @@ void OverlaySwitches::Choose(Item item, std::size_t choice, std::size_t option) 
         if (choice == 0) settings.keys_style = static_cast<config::KeysStyle>(option);
         if (choice == 1) settings.keys_preset = static_cast<config::KeysPreset>(option);
         if (choice == 2) settings.keys_mouse = static_cast<config::KeysMouse>(option);
+        if (choice == 3) settings.keys_device = static_cast<config::KeysDevice>(option);
     });
 }
 
@@ -170,6 +172,7 @@ std::vector<config::Edit> EditsBetween(const config::OverlaySettings& before, co
     name("overlay.keys_style", kStyles, before.keys_style, after.keys_style);
     name("overlay.keys_preset", kPresets, before.keys_preset, after.keys_preset);
     name("overlay.keys_mouse", kMouse, before.keys_mouse, after.keys_mouse);
+    name("overlay.keys_device", kDevices, before.keys_device, after.keys_device);
     return edits;
 }
 

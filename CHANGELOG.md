@@ -20,8 +20,8 @@ This file lists Nightcap Mac's releases.
   Keycaps, Outline or Pill, which keys it has and what it shows of the mouse, on its card or in Settings > Overlays.
   Nothing lights up while you type in chat.
 - **Controller overlay:** the same overlay turns into an Xbox or PlayStation controller when you use one, with every
-  button, trigger and stick, and back when you use the keyboard or mouse. In Settings > Overlays, Device keeps it on one
-  of them, and Controller picture picks Xbox or PlayStation yourself.
+  button, trigger and stick, and back when you use the keyboard or mouse. Device on its card, or in Settings > Overlays,
+  keeps it on one of them. Controller picture in Settings > Overlays picks Xbox or PlayStation yourself.
 
 ### Fixed
 
