@@ -10,8 +10,7 @@
 
 namespace nightcap::run {
 
-// Starts this process again where a proxy on this computer is set but wasn't in the environment it started with.
-// Local proxy tools read that one, and some kill and relaunch a game without it.
+// Local proxy tools read the environment a process started with, and some kill and relaunch a game without it.
 void restart_with_local_proxy(const runtime::ProcessEnvironment& environment, const runtime::Paths& paths, char** argv);
 
 // Starts the game again through launch.wrapper and with launch.environment. Returns this process's exit status when it

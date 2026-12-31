@@ -36,14 +36,13 @@ struct GameWatchOptions {
     std::filesystem::path cache_root;
     std::filesystem::path log_folder;
     std::filesystem::path font_folder;
-    bool overlays = true;  // off for a client without a window
+    bool overlays = true;
     network::HttpOptions http;
     // Hears of links from before the watch starts, so it outlives it.
     JoinLog* joins = nullptr;
     GameWatchHooks hooks;
 };
 
-// Follows the client's log: Discord status, the overlays' server info, the server history and the time played.
 class GameWatch {
 public:
     static std::unique_ptr<GameWatch> Start(GameWatchOptions options);

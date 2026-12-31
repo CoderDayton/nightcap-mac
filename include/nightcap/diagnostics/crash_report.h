@@ -32,7 +32,6 @@ struct CrashHooks {
     bool (*quitting)() = nullptr;
 };
 
-// Prints the signal, the registers and the stack to the session log, then ends the process as the signal would.
 void InstallCrashReport(const CrashHooks& hooks);
 
 // Starts the process that saves a support bundle when this one fails. Nullopt without a session log.
