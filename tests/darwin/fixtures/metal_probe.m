@@ -707,6 +707,7 @@ static volatile int g_paced_seen;
 // when the first was handed over: if it is shown late, the ones after it may make up that time.
 int probe_layer_paced(void) {
     double start = 0;
+    g_paced_seen = 0;
     for (int i = 0; i < kPacedFrames; i++) {
         void* pool = objc_autoreleasePoolPush();
         pump_events();
