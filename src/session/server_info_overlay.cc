@@ -51,40 +51,6 @@ std::int64_t NowUs() {
     return std::int64_t{now.tv_sec} * 1'000'000 + now.tv_nsec / 1000;
 }
 
-struct Sink {
-    std::atomic<std::uint64_t> target{0};
-    PacketRing ring{NowUs()};
-};
-
-std::atomic<Sink*> g_sink{nullptr};
-std::atomic<int> g_in_flight{0};
-
-class SinkUse {
-public:
-    SinkUse() {
-        g_in_flight.fetch_add(1, std::memory_order_seq_cst);
-        sink_ = g_sink.load(std::memory_order_seq_cst);
-    }
-    ~SinkUse() { g_in_flight.fetch_sub(1, std::memory_order_release); }
-    SinkUse(const SinkUse&) = delete;
-    SinkUse& operator=(const SinkUse&) = delete;
-    Sink* get() const { return sink_; }
-
-private:
-    Sink* sink_ = nullptr;
-};
-
-bool Bind(Sink* sink) {
-    Sink* expected = nullptr;
-    return g_sink.compare_exchange_strong(expected, sink, std::memory_order_seq_cst);
-}
-
-void Unbind(Sink* sink) {
-    Sink* expected = sink;
-    g_sink.compare_exchange_strong(expected, nullptr, std::memory_order_seq_cst);
-    while (g_in_flight.load(std::memory_order_acquire) != 0) std::this_thread::yield();
-}
-
 struct Signal {
     std::mutex lock;
     std::condition_variable changed;
@@ -157,9 +123,7 @@ struct ServerInfoOverlay::State {
     bool stopping = false;
     std::thread worker;
     std::unique_ptr<overlay::Stack::Attachment> attachment;
-    std::unique_ptr<Sink> sink;
     bool started = false;
-    std::atomic<bool> hooked{false};
     std::atomic<bool> running{false};
     std::unique_ptr<GeoLookup> geo;
     std::optional<Endpoint> stun_block;
@@ -230,7 +194,6 @@ bool ServerInfoOverlay::State::Render(Rasters& rasters, const StatsView& view, S
 void ServerInfoOverlay::State::Run() {
     Rasters rasters(options.font_folder);
     StunPinger stun;
-    std::vector<PacketEvent> events;
     std::uint64_t server_generation = 0;
     double popup_opacity = 0.0;
     double hud_opacity = 0.0;
@@ -257,13 +220,6 @@ void ServerInfoOverlay::State::Run() {
             }
             if (stun_block && stun_block_generation == server_generation) stun.Sibling(*stun_block);
             stun.Tick(now);
-            if (sink != nullptr) {
-                events.clear();
-                sink->ring.Drain(&events);
-                if (std::ranges::any_of(events, [](const PacketEvent& event) { return !event.outgoing; })) {
-                    stats.OnPacket();
-                }
-            }
             // Only a STUN round trip: without one the ping stays unknown rather than guessed.
             stats.OnPing(stun.EstimateMs(now));
         }
@@ -400,30 +356,6 @@ void ServerInfoOverlay::State::Apply(const config::OverlaySettings& next, bool l
         const std::lock_guard guard(lock);
         retired_geo = std::move(geo);
     }
-    if (next.ping && !hooked) {
-        auto made = std::make_unique<Sink>();
-        {
-            const std::lock_guard guard(lock);
-            if (stats.server()) made->target = stats.server()->Key();
-        }
-        if (Bind(made.get())) {
-            {
-                const std::lock_guard guard(lock);
-                sink = std::move(made);
-            }
-            if (options.install_datagram_hook) options.install_datagram_hook(&ServerInfoOverlay::ObserveDatagram);
-            hooked = true;
-        } else {
-            std::fprintf(stderr,
-                         "  [server-info] packet hooks off: another overlay owns them; ping comes from STUN alone\n");
-        }
-    } else if (!next.ping && hooked) {
-        if (options.install_datagram_hook) options.install_datagram_hook(nullptr);
-        Unbind(sink.get());
-        const std::lock_guard guard(lock);
-        sink.reset();
-        hooked = false;
-    }
     const bool wanted = AnyOverlay(next) || (options.stack->editing() && !closing);
     if (wanted && !worker.joinable()) {
         {
@@ -553,11 +485,8 @@ void ServerInfoOverlay::OnGameEvent(const GameEvent& event) {
     {
         const std::lock_guard guard(state_->lock);
         const std::optional<Join> join = state_->stats.OnGameEvent(event);
-        if (join) {
-            const std::uint64_t key = join->server.Key();
-            if (state_->sink != nullptr) state_->sink->target.store(key, std::memory_order_relaxed);
-            if (state_->geo != nullptr && state_->settings.location)
-                state_->geo->Request(join->generation, join->server);
+        if (join && state_->geo != nullptr && state_->settings.location) {
+            state_->geo->Request(join->generation, join->server);
         }
         if (event.kind == GameEvent::Kind::kLeft && state_->geo != nullptr) state_->geo->Drop();
         state_->signal->woken = true;
@@ -566,19 +495,5 @@ void ServerInfoOverlay::OnGameEvent(const GameEvent& event) {
 }
 
 bool ServerInfoOverlay::worker_running() const { return state_->running; }
-
-bool ServerInfoOverlay::hooks_installed() const { return state_->hooked; }
-
-void ServerInfoOverlay::ObserveDatagram(bool outgoing, const sockaddr* peer, socklen_t peer_length, ssize_t bytes) {
-    if (bytes < 0) return;
-    const SinkUse use;
-    Sink* const sink = use.get();
-    if (sink == nullptr) return;
-    const std::optional<Endpoint> endpoint = EndpointFromSockaddr(peer, peer_length);
-    if (!endpoint) return;
-    const std::uint64_t key = endpoint->Key();
-    if (key != sink->target.load(std::memory_order_relaxed)) return;
-    sink->ring.Push(NowUs(), outgoing, static_cast<std::size_t>(bytes));
-}
 
 }

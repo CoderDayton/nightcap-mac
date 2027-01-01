@@ -3,9 +3,6 @@
 
 #pragma once
 
-#include <sys/socket.h>
-#include <sys/types.h>
-
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -18,15 +15,12 @@
 
 namespace nightcap::session {
 
-// What a game's events change in the client that runs it. Any may be empty. All but `observe_datagrams` are called on
-// the log's thread.
+// What a game's events change in the client that runs it. Any may be empty. They are called on the log's thread.
 struct GameWatchHooks {
     std::function<void(std::string link)> open_link;
     std::function<void(bool in_game)> in_game;
     std::function<void()> playing;
     std::function<void()> close_after_leaving;
-    std::function<void(void (*observer)(bool outgoing, const sockaddr* peer, socklen_t length, ssize_t bytes))>
-        observe_datagrams;
 };
 
 struct GameWatchOptions {

@@ -2,6 +2,13 @@
 
 This file lists Nightcap Mac's releases.
 
+## 0.3.5 - unreleased
+
+### Overlay
+
+- **Frame rate and ping when your connection drops:** they stay on screen until you leave the game. The ping reads `--`
+  while it can't be measured, and comes back with the connection.
+
 ## 0.3.4 - 2026-12-31
 
 ### Overlay

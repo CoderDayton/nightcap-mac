@@ -84,23 +84,6 @@ std::string Endpoint::RedactedAddress() const {
     return out + ":x";
 }
 
-std::uint64_t Endpoint::Key() const {
-    if (family == Family::kV4) {
-        std::uint32_t v4 = 0;
-        for (std::size_t i = 0; i < 4; ++i) v4 = (v4 << 8) | address[i];
-        return (std::uint64_t{v4} << 16) | port;
-    }
-    std::uint64_t hash = 0xcbf29ce484222325ULL;
-    const auto mix = [&hash](std::uint8_t byte) {
-        hash ^= byte;
-        hash *= 0x100000001b3ULL;
-    };
-    for (const std::uint8_t byte : address) mix(byte);
-    mix(static_cast<std::uint8_t>(port >> 8));
-    mix(static_cast<std::uint8_t>(port & 0xff));
-    return hash | (1ULL << 63);
-}
-
 std::string RedactAddress(std::string_view address) {
     const std::optional<Endpoint> parsed = ParseEndpoint(address, 0);
     return parsed ? parsed->RedactedAddress() : std::string(address);

@@ -54,7 +54,7 @@ TEST(GameServer, MatchesASocketAddressOfEitherFamily) {
     inet_pton(AF_INET, "128.116.2.33", &v4.sin_addr);
     const auto from_v4 = EndpointFromSockaddr(reinterpret_cast<const sockaddr*>(&v4), sizeof v4);
     ASSERT_TRUE(from_v4);
-    EXPECT_EQ(from_v4->Key(), ParseEndpoint("128.116.2.33", 53358)->Key());
+    EXPECT_EQ(from_v4, ParseEndpoint("128.116.2.33", 53358));
 
     sockaddr_in6 v6{};
     v6.sin6_family = AF_INET6;
@@ -62,14 +62,14 @@ TEST(GameServer, MatchesASocketAddressOfEitherFamily) {
     inet_pton(AF_INET6, "2001:db8::1", &v6.sin6_addr);
     const auto from_v6 = EndpointFromSockaddr(reinterpret_cast<const sockaddr*>(&v6), sizeof v6);
     ASSERT_TRUE(from_v6);
-    EXPECT_EQ(from_v6->Key(), ParseEndpoint("2001:db8::1", 443)->Key());
-    EXPECT_NE(from_v6->Key(), ParseEndpoint("2001:db8::1", 444)->Key());
+    EXPECT_EQ(from_v6, ParseEndpoint("2001:db8::1", 443));
+    EXPECT_NE(from_v6, ParseEndpoint("2001:db8::1", 444));
 
     inet_pton(AF_INET6, "::ffff:128.116.2.33", &v6.sin6_addr);
     v6.sin6_port = htons(53358);
     const auto mapped = EndpointFromSockaddr(reinterpret_cast<const sockaddr*>(&v6), sizeof v6);
     ASSERT_TRUE(mapped);
-    EXPECT_EQ(mapped->Key(), from_v4->Key());
+    EXPECT_EQ(mapped, from_v4);
 
     EXPECT_FALSE(EndpointFromSockaddr(reinterpret_cast<const sockaddr*>(&v4), sizeof v4 - 1));
     EXPECT_FALSE(EndpointFromSockaddr(nullptr, 0));

@@ -66,9 +66,6 @@ void set_home_directory(const std::filesystem::path& home);
 // It, or else the host's HOME; null when neither is set.
 const char* home_directory();
 
-using DatagramObserver = void (*)(bool outgoing, const sockaddr* peer, socklen_t peer_length, ssize_t bytes);
-void set_datagram_observer(DatagramObserver observer);
-
 // While set, IPv4 and IPv6 sockets, loopback included, can't connect, bind or send (EPERM), names resolve
 // only as literal addresses, and URL loads fail as offline, as in a macOS sandbox without network. Local
 // sockets still work.

@@ -20,7 +20,6 @@ std::optional<Join> SessionStats::OnGameEvent(const GameEvent& event) {
         ++generation_;
         in_game_ = true;
         joined_at_ = now;
-        last_packet_ = 0;
         armed_ = true;
         place_.clear();
         popup_until_ = 0;
@@ -87,16 +86,10 @@ void SessionStats::SetLastPlace(const std::string& place) {
     if (generation_ == 0) place_ = place;
 }
 
-void SessionStats::OnPacket() { last_packet_ = clock_(); }
-
-bool SessionStats::InGame(std::int64_t now) const {
-    return in_game_ && (last_packet_ == 0 || now - last_packet_ < kSilentUs);
-}
-
 StatsView SessionStats::View(const config::OverlaySettings& settings, bool editing) {
     const std::int64_t now = clock_();
     StatsView view;
-    view.in_game = InGame(now);
+    view.in_game = in_game_;
     if (armed_ && now - joined_at_ > kLatePlaceUs) armed_ = false;
     view.popup = settings.location && (editing || (view.in_game && now < popup_until_));
     if (view.popup) view.place = place_.empty() && editing ? "Server location" : place_;

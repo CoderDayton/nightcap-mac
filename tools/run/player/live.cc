@@ -66,7 +66,6 @@ std::unique_ptr<nightcap::session::GameWatch> watch_game(const nightcap::config:
         nightcap::graphics::pacing::RestartWindow();
     };
     options.hooks.close_after_leaving = quit_app;
-    options.hooks.observe_datagrams = nightcap::darwin::set_datagram_observer;
     return nightcap::session::GameWatch::Start(std::move(options));
 }
 
