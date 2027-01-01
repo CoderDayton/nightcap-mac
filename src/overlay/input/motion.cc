@@ -21,6 +21,10 @@ constexpr float kFollowSeconds = 0.028F;
 constexpr float kFullPull = 60.0F;
 constexpr float kFarthestPull = 2.5F;
 constexpr float kAtRest = 0.01F;
+// A trigger is drawn closing on where it is; it opens a little slower than it squeezes.
+constexpr float kSqueezeSeconds = 0.025F;
+constexpr float kReleaseSeconds = 0.055F;
+constexpr std::uint32_t kTriggerBits = 3U << static_cast<unsigned>(PadKey::kLeftTrigger);
 
 // How lit each one is. True while any fades.
 bool Light(std::span<float> all, std::uint32_t held, std::uint32_t tapped, float seconds) {
@@ -36,6 +40,27 @@ bool Light(std::span<float> all, std::uint32_t held, std::uint32_t tapped, float
         }
     }
     return moving;
+}
+
+// True while it still moves.
+bool Squeeze(float& pulled, float target, float seconds) {
+    const float time = target > pulled ? kSqueezeSeconds : kReleaseSeconds;
+    pulled += (target - pulled) * (1.0F - std::exp(-seconds / time));
+    if (std::abs(target - pulled) > kAtRest) return true;
+    pulled = target;
+    return false;
+}
+
+// The lit trigger from its foot up to as far as it is pulled.
+graphics::OverlayPiece Raised(const PadPicture::Trigger& trigger, float pulled) {
+    graphics::OverlayPiece piece = trigger.full;
+    if (pulled >= 1.0F) return piece;
+    const auto row = static_cast<std::int32_t>(std::lround(std::lerp(trigger.foot, trigger.head, pulled)));
+    const std::int32_t cut = std::clamp(row - piece.y, 0, static_cast<std::int32_t>(piece.height) - 1);
+    piece.y += cut;
+    piece.from_y += cut;
+    piece.height -= static_cast<std::uint32_t>(cut);
+    return piece;
 }
 
 bool Show(KeysPose& pose, float seconds) {
@@ -77,6 +102,7 @@ bool LiveKeys::Step(float seconds, graphics::OverlayPieces& pieces) {
     KeysPose& pose = *pose_;
     const Feed::Taken taken = feed_->Take();
     pose.pad.fill(0.0F);
+    pose.pulled = {};
     bool moving = Show(pose, seconds);
     moving |= Light(pose.lit, taken.held, taken.tapped, seconds);
     moving |= MoveDot(seconds, taken.x, taken.y);
@@ -109,7 +135,15 @@ bool LivePad::Step(float seconds, graphics::OverlayPieces& pieces) {
     pose.lit.fill(0.0F);
     pose.pull = pose.dot = {};
     bool moving = Show(pose, seconds);
-    moving |= Light(pose.pad, taken.now.held, taken.tapped, seconds);
+    moving |= Light(pose.pad, taken.now.held & ~kTriggerBits, taken.tapped & ~kTriggerBits, seconds);
+    for (std::size_t side = 0; side < 2; ++side) {
+        const std::uint32_t bit = 1U << (static_cast<unsigned>(PadKey::kLeftTrigger) + side);
+        // A pull let go before this frame still shows.
+        const float target = (taken.now.held & bit) != 0 ? static_cast<float>(taken.now.triggers[side]) / 32767.0F
+                             : (taken.tapped & bit) != 0 ? 1.0F
+                                                         : 0.0F;
+        moving |= Squeeze(pose.pulled[side], target, seconds);
+    }
 
     std::array<graphics::OverlayPiece, 2 * kPadKeyCount + 1> next;
     std::size_t count = 0;
@@ -123,6 +157,9 @@ bool LivePad::Step(float seconds, graphics::OverlayPieces& pieces) {
         const auto lit = [&](PadKey key) { return Eased(pose.pad[static_cast<std::size_t>(key)]); };
         add({0, 0, picture_.size.width, picture_.size.height, 0, 0}, 1.0F);
         for (const PadPicture::Part& part : picture_.loose) add(part.piece, 1.0F - lit(part.key));
+        for (std::size_t side = 0; side < 2; ++side) {
+            if (pose.pulled[side] > 0.0F) add(Raised(picture_.triggers[side], pose.pulled[side]), 1.0F);
+        }
         for (const PadPicture::Part& part : picture_.lit) add(part.piece, lit(part.key));
         for (std::size_t i = 0; i < picture_.sticks.size(); ++i) {
             PadPicture::Stick stick = picture_.sticks[i];

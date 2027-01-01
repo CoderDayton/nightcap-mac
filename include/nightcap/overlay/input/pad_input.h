@@ -43,8 +43,9 @@ bool SetPadKind(PadKind kind);  // true if it changed
 PadKind CurrentPadKind();
 
 struct PadState {
-    std::uint32_t held = 0;                // a bit per PadKey
-    std::array<std::int16_t, 4> sticks{};  // left x and y, right x and y; down is positive
+    std::uint32_t held = 0;                  // a bit per PadKey
+    std::array<std::int16_t, 4> sticks{};    // left x and y, right x and y; down is positive
+    std::array<std::int16_t, 2> triggers{};  // how far the left and right are pulled; 0 while not held
 };
 
 // Follows every controller and tells the current feed about the one in use. Only for the input thread.

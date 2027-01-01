@@ -75,6 +75,7 @@ private:
     std::atomic<std::uint32_t> pad_held_{0};
     std::atomic<std::uint32_t> pad_tapped_{0};
     std::atomic<std::uint64_t> sticks_{0};
+    std::atomic<std::uint32_t> triggers_{0};
     float travel_ = 0.0F;  // the mouse's since the controller was used; the input thread's
 };
 

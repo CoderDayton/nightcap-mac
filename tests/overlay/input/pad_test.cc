@@ -41,6 +41,12 @@ TEST(PadPictureTest, EveryPieceIsInsideTheBitmapAndTheOverlay) {
                 std::vector<OverlayPiece> pieces;
                 for (const PadPicture::Part& part : picture.lit) pieces.push_back(part.piece);
                 for (const PadPicture::Part& part : picture.loose) pieces.push_back(part.piece);
+                for (const PadPicture::Trigger& trigger : picture.triggers) {
+                    EXPECT_LT(trigger.head, trigger.foot);
+                    EXPECT_GE(trigger.head, static_cast<float>(trigger.full.y));
+                    EXPECT_LE(trigger.foot, static_cast<float>(trigger.full.y + static_cast<int>(trigger.full.height)));
+                    pieces.push_back(trigger.full);
+                }
                 for (const PadPicture::Stick& stick : picture.sticks) {
                     pieces.insert(pieces.end(), {stick.rest, stick.pressed});
                 }
@@ -217,7 +223,7 @@ TEST_F(PadFeedTest, APressedPartTakesThePlaceOfItsLooseOneAndTheStickMoves) {
     ASSERT_EQ(pieces->size(), rest);
     const OverlayPiece stick = (*pieces)[rest - 2];
 
-    Push(kLeftTrigger, 1.0);
+    Press(9, true);
     Push(kLeftX, 1.0);
     EXPECT_FALSE(live.Step(0.01F, pieces));
     EXPECT_EQ(pieces->size(), rest);
@@ -225,6 +231,49 @@ TEST_F(PadFeedTest, APressedPartTakesThePlaceOfItsLooseOneAndTheStickMoves) {
     const OverlayPieces held = pieces;
     live.Step(0.01F, pieces);
     EXPECT_EQ(pieces, held);
+}
+
+TEST_F(PadFeedTest, ATriggerFillsAsFarAsItIsPulled) {
+    const auto pose = std::make_shared<KeysPose>();
+    pose->wanted = true;
+    pose->shown = 1.0F;
+    const PadPicture picture = PaintPad({}, 1);
+    const PadPicture::Trigger& left = picture.triggers[0];
+    LivePad live{picture, pose, feed_};
+    OverlayPieces pieces;
+    // The lit part's top row, or nothing when none of it shows.
+    const auto top = [&]() -> std::optional<std::int32_t> {
+        for (const OverlayPiece& piece : *pieces) {
+            const std::int32_t cut = piece.from_y - left.full.from_y;
+            if (piece.from_x == left.full.from_x && cut >= 0 && piece.y == left.full.y + cut) return piece.y;
+        }
+        return std::nullopt;
+    };
+
+    Push(kLeftTrigger, 0.5);
+    live.Step(1.0F, pieces);
+    ASSERT_TRUE(top());
+    EXPECT_NEAR(static_cast<float>(*top()), (left.head + left.foot) / 2.0F, 1.0F);
+    const OverlayPieces held = pieces;
+    EXPECT_FALSE(live.Step(0.01F, pieces));
+    EXPECT_EQ(pieces, held) << "a still trigger redraws nothing";
+
+    Push(kLeftTrigger, 1.0);
+    EXPECT_TRUE(live.Step(0.01F, pieces)) << "it eases there";
+    EXPECT_GT(*top(), left.full.y);
+    live.Step(1.0F, pieces);
+    EXPECT_EQ(*top(), left.full.y);
+
+    Push(kLeftTrigger, 0.0);
+    EXPECT_TRUE(live.Step(0.01F, pieces));
+    ASSERT_TRUE(top()) << "it eases back";
+    live.Step(1.0F, pieces);
+    EXPECT_FALSE(top());
+
+    Push(kLeftTrigger, 1.0);
+    Push(kLeftTrigger, 0.0);
+    live.Step(0.01F, pieces);
+    EXPECT_TRUE(top()) << "a pull let go within one frame";
 }
 
 class PadOverlayTest : public PadTest {
