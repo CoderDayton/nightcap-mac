@@ -396,8 +396,9 @@ private:
 // keeps none. Title bar colors need `looks`, a folder the window system can read files from.
 std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path& window_state = {},
                                           const std::filesystem::path& looks = {});
-// A standard cursor file as the client will read it; call before the client starts.
-bool add_stock_cursor(const std::filesystem::path& guest_png, bool text);
+enum class StockCursor : std::uint8_t { kArrow, kPointer, kText };
+// A standard cursor file as the client will read it; call before the client starts. Of two alike, the first counts.
+bool add_stock_cursor(const std::filesystem::path& guest_png, StockCursor cursor);
 // Desktop cursors in place of the standard ones. From any thread.
 void set_system_cursors(bool on);
 // Taps a key the game ignores after 10 minutes without input. From any thread.

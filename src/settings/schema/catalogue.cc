@@ -364,7 +364,7 @@ std::vector<Setting> Rows() {
                "Closes Roblox once you leave a game, instead of going back to Roblox's home. A teleport to another "
                "place doesn't count."),
         Toggle("input.system_cursor", "System cursor",
-               "Use your desktop's arrow and text cursors instead of Roblox's or the ones picked in Visuals."),
+               "Use your desktop's arrow, hand and text cursors instead of Roblox's or the ones picked in Visuals."),
         Toggle("input.anti_afk", "Anti-AFK",
                "Taps Scroll Lock after 10 minutes without input, so Roblox doesn't kick you for being idle."),
         {.key = "input.controller_deadzone",

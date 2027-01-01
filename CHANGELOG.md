@@ -9,6 +9,10 @@ This file lists Nightcap Mac's releases.
 - **Frame rate and ping when your connection drops:** they stay on screen until you leave the game. The ping reads `--`
   while it can't be measured, and comes back with the connection.
 
+### Game
+
+- **System cursor:** shows your desktop's hand over things you can click. It used to stay an arrow.
+
 ## 0.3.4 - 2026-12-31
 
 ### Overlay

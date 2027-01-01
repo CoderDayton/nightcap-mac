@@ -43,14 +43,19 @@ namespace {
 // The files "System cursor" stands in for; call after every overlay so each is read as the client will read it.
 void know_stock_cursors(const std::filesystem::path& bundle) {
     const std::filesystem::path resources = bundle / "Contents/Resources";
+    using nightcap::darwin::appkit::StockCursor;
+    // The arrow first, so one picture picked for every cursor stays an arrow.
+    constexpr std::pair<const char*, StockCursor> kFiles[] = {
+        {"ArrowFarCursor.png", StockCursor::kArrow},
+        {"ArrowCursor.png", StockCursor::kPointer},
+        {"IBeamCursor.png", StockCursor::kText}};
     int known = 0;
     for (const char* root : {"content/textures", "ExtraContent/textures", "PlatformContent/pc/textures"}) {
         for (const char* folder : {"", "Cursors/KeyboardMouse/"}) {
             const std::filesystem::path stock = resources / root / folder;
-            for (const char* name : {"ArrowCursor.png", "ArrowFarCursor.png"}) {
-                known += nightcap::darwin::appkit::add_stock_cursor(stock / name, false) ? 1 : 0;
+            for (const auto& [name, cursor] : kFiles) {
+                known += nightcap::darwin::appkit::add_stock_cursor(stock / name, cursor) ? 1 : 0;
             }
-            known += nightcap::darwin::appkit::add_stock_cursor(stock / "IBeamCursor.png", true) ? 1 : 0;
         }
     }
     std::fprintf(stderr, "[nightcap] system cursor: %d standard cursor files known\n", known);
