@@ -116,6 +116,7 @@ void PadReader::Tell(std::int64_t id, Pad& pad, double deadzone) {
         const double pull = pad.axes[4 + side] / kFull;
         pad.held = Past(kPulled, pull, (pad.held & trigger) != 0) ? pad.held | trigger : pad.held & ~trigger;
         if (Past(kUsed, pull, (pad.engaged & trigger) != 0)) engaged |= trigger;
+        state.triggers[side] = (pad.held & trigger) != 0 ? pad.axes[4 + side] : std::int16_t{0};
 
         const platform::StickAt at = platform::PastDeadzone(
             {pad.axes[side * 2] / kFull, pad.axes[side * 2 + 1] / kFull}, std::max(deadzone, kLeastDeadzone));

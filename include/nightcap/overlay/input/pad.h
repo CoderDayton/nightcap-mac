@@ -33,6 +33,13 @@ struct PadPicture {
         Point reach;  // from the middle, pushed all the way
     };
 
+    // Lit from its foot as far as it is pulled, over the part at rest.
+    struct Trigger {
+        graphics::OverlayPiece full;
+        float head = 0.0F;  // the rows of the overlay the pull runs between
+        float foot = 0.0F;
+    };
+
     std::shared_ptr<const graphics::OverlayBitmap> bitmap;
     std::shared_ptr<const graphics::OverlayBitmap> solid;
     Size size;
@@ -40,6 +47,7 @@ struct PadPicture {
     std::vector<Part> lit;
     std::vector<Part> loose;  // these move when pressed, so they show only until then
     std::array<Stick, 2> sticks;
+    std::array<Trigger, 2> triggers;  // left, right
 };
 
 // `id` is the bitmap's; the solid one takes the next.

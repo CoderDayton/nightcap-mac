@@ -6,6 +6,8 @@ This file lists Nightcap Mac's releases.
 
 ### Overlay
 
+- **Controller overlay triggers:** they fill as far as you pull them, and ease back when you let go. They used to light
+  all at once.
 - **Frame rate and ping when your connection drops:** they stay on screen until you leave the game. The ping reads `--`
   while it can't be measured, and comes back with the connection.
 

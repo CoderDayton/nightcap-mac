@@ -151,6 +151,18 @@ Box Around(const Path& path) {
     return all;
 }
 
+// A trigger shows only above its hinge, so its pull runs down to the hinge's lowest point under it.
+float FootOf(const Path& trigger, const Path& hinge) {
+    const Box at = Around(trigger);
+    float foot = at.from.y;
+    for (const Contour& contour : hinge) {
+        for (const Point& p : contour.points) {
+            if (p.x >= at.from.x && p.x <= at.to.x) foot = std::max(foot, p.y);
+        }
+    }
+    return std::min(foot, at.to.y);
+}
+
 class Painter {
 public:
     explicit Painter(const PadLook& look)
@@ -261,11 +273,15 @@ private:
 
     // Their shadows and places change when pressed, so none of them is in the picture at rest.
     void PaintShoulders(Canvas& solid) {
-        const auto add = [this](PadKey key, const Path& shape, const Matrix& pressed, auto draw) {
+        const auto add = [this](PadKey key, const Path& shape, const Matrix& pressed, auto draw,
+                                decltype(Sprite::keep) keep_lit) {
             const float room = kLineWidth + 3.0F * kShadowBlur;
-            AddLit(key, Moved(shape, pressed), room, [this, draw, pressed](Canvas& canvas, const Matrix& to) {
-                Shadowed(canvas, [&](Canvas& on) { draw(on, to * pressed, kWhite, kLine); });
-            });
+            Add(
+                Moved(shape, pressed), room,
+                [this, draw, pressed](Canvas& canvas, const Matrix& to) {
+                    Shadowed(canvas, [&](Canvas& on) { draw(on, to * pressed, kWhite, kLine); });
+                },
+                std::move(keep_lit));
             Add(
                 shape, room,
                 [this, draw](Canvas& canvas, const Matrix& to) {
@@ -288,8 +304,14 @@ private:
             };
             Fill(solid, units(), trigger, kSolid);
             Fill(solid, units(), bumper, kSolid);
-            add(right ? PadKey::kRightTrigger : PadKey::kLeftTrigger, trigger, Matrix{}, draw_trigger);
-            add(right ? PadKey::kRightBumper : PadKey::kLeftBumper, bumper, Move(0.0F, 3.0F), draw_bumper);
+            const float head = Around(trigger).from.y * unit(), foot = FootOf(trigger, hinge) * unit();
+            add(right ? PadKey::kRightTrigger : PadKey::kLeftTrigger, trigger, Matrix{}, draw_trigger,
+                [right, head, foot](PadPicture& out, const graphics::OverlayPiece& piece) {
+                    out.triggers[right ? 1 : 0] = {piece, head, foot};
+                });
+            const PadKey key = right ? PadKey::kRightBumper : PadKey::kLeftBumper;
+            add(key, bumper, Move(0.0F, 3.0F), draw_bumper,
+                [key](PadPicture& out, const graphics::OverlayPiece& piece) { out.lit.push_back({key, piece}); });
         }
     }
 

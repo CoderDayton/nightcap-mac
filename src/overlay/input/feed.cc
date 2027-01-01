@@ -118,6 +118,7 @@ void Feed::ReleaseAll() {
     pad_tapped_.store(0, std::memory_order_relaxed);
     pad_held_.store(0, std::memory_order_relaxed);
     sticks_.store(0, std::memory_order_relaxed);
+    triggers_.store(0, std::memory_order_relaxed);
     stir_();
 }
 
@@ -127,7 +128,9 @@ void Feed::Pad(const PadState& now, bool used) {
     if (!watching()) return;
     const auto sticks = std::bit_cast<std::uint64_t>(now.sticks);
     const std::uint32_t before = pad_held_.exchange(now.held, std::memory_order_relaxed);
-    const bool moved = sticks_.exchange(sticks, std::memory_order_relaxed) != sticks;
+    const auto triggers = std::bit_cast<std::uint32_t>(now.triggers);
+    bool moved = sticks_.exchange(sticks, std::memory_order_relaxed) != sticks;
+    moved |= triggers_.exchange(triggers, std::memory_order_relaxed) != triggers;
     if ((before == now.held && !moved) || !shows_pad()) return;
     pad_tapped_.fetch_or(now.held & ~before, std::memory_order_relaxed);
     stir_();
@@ -150,7 +153,8 @@ Feed::Taken Feed::Take() {
 Feed::TakenPad Feed::TakePad() {
     return {
         {pad_held_.load(std::memory_order_relaxed),
-         std::bit_cast<std::array<std::int16_t, 4>>(sticks_.load(std::memory_order_relaxed))},
+         std::bit_cast<std::array<std::int16_t, 4>>(sticks_.load(std::memory_order_relaxed)),
+         std::bit_cast<std::array<std::int16_t, 2>>(triggers_.load(std::memory_order_relaxed))},
         pad_tapped_.exchange(0, std::memory_order_relaxed)};
 }
 

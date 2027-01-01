@@ -21,8 +21,9 @@ struct KeysPose {
     float shown = 0.0F;
     std::array<float, kKeyCount> lit{};
     std::array<float, kPadKeyCount> pad{};
-    Point pull;  // what the mouse did lately, dying down
-    Point dot;   // from its rest, 0 to 1 of its reach
+    std::array<float, 2> pulled{};  // the triggers, 0 to 1
+    Point pull;                     // what the mouse did lately, dying down
+    Point dot;                      // from its rest, 0 to 1 of its reach
 };
 
 class LiveKeys final : public Live {
