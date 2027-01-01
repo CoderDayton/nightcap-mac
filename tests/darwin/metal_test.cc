@@ -43,12 +43,14 @@
 
 namespace {
 std::atomic<int> g_present_call_us{0};
+std::atomic<int> g_next_present_call_us{0};
 }
 
 // Stands in for a driver whose present call is slow, as on some laptops.
 extern "C" VKAPI_ATTR VkResult VKAPI_CALL vkQueuePresentKHR(VkQueue queue, const VkPresentInfoKHR* info) {
     static const auto real = reinterpret_cast<PFN_vkQueuePresentKHR>(::dlsym(RTLD_NEXT, "vkQueuePresentKHR"));
-    std::this_thread::sleep_for(std::chrono::microseconds(g_present_call_us.load()));
+    const int once_us = g_next_present_call_us.exchange(0);
+    std::this_thread::sleep_for(std::chrono::microseconds(once_us > 0 ? once_us : g_present_call_us.load()));
     return real(queue, info);
 }
 
@@ -317,6 +319,14 @@ TEST_F(DarwinMetal, MinimumDurationPresentsNeverComeSoonerThanAsked) {
     const int interval_us = call("_probe_layer_paced");
     std::printf("  1/60 s minimum: %d us between frames\n", interval_us);
     EXPECT_GE(interval_us, 16600);
+}
+
+TEST_F(DarwinMetal, OneSlowPresentCallDoesNotBringTheNextFrameEarly) {
+    LoadWithGpu();
+    if (IsSkipped()) return;
+    ASSERT_EQ(call("_probe_layer_setup"), 1);
+    g_next_present_call_us = 20000;
+    EXPECT_EQ(call("_probe_layer_timed"), 1);
 }
 
 TEST_F(DarwinMetal, ASlowPresentCallDoesNotLowerTheMinimumDurationRate) {

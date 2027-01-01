@@ -212,8 +212,11 @@ private:
             std::uint64_t handed_ns = started_ns;
             Result<void> shown = drawable->layer->Present(*drawable, &handed_ns);
             const std::uint64_t shown_ns = graphics::pacing::Now();
-            // Not when the call returned: a slow driver's present call would be added to every paced frame.
-            last_present_ns_ = handed_ns;
+            // Leave out only what the present call costs every time: counting that lowers the paced rate, and leaving
+            // out a one-off slow call lets the next frame come early.
+            const std::uint64_t call_ns = shown_ns - handed_ns;
+            last_present_ns_ = shown_ns - std::min(call_ns, last_call_ns_);
+            last_call_ns_ = call_ns;
             graphics::pacing::Presented(queued_ns, started_ns, shown_ns);
             for (const std::function<void(bool)>& handler : std::exchange(drawable->presented, {}))
                 handler(static_cast<bool>(shown));
@@ -234,6 +237,7 @@ private:
     std::shared_ptr<Layer::Drawable> pending_;
     std::uint64_t queued_ns_ = 0;
     std::uint64_t last_present_ns_ = 0;
+    std::uint64_t last_call_ns_ = 0;
     PresentPacer pacer_;
     Result<void> failure_;
     bool busy_ = false;
