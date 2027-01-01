@@ -12,6 +12,8 @@ This file lists Nightcap Mac's releases.
 ### Game
 
 - **System cursor:** shows your desktop's hand over things you can click. It used to stay an arrow.
+- **Roblox's frame rate limit:** you get the rate you pick on PCs that take longer to put a frame on screen. A limit of
+  144 could run at 135, and 240 at 210.
 
 ## 0.3.4 - 2026-12-31
 

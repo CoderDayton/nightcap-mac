@@ -209,9 +209,14 @@ private:
                 }
             }
             const std::uint64_t started_ns = graphics::pacing::Now();
-            Result<void> shown = drawable->layer->Present(*drawable);
+            std::uint64_t handed_ns = started_ns;
+            Result<void> shown = drawable->layer->Present(*drawable, &handed_ns);
             const std::uint64_t shown_ns = graphics::pacing::Now();
-            last_present_ns_ = shown_ns;
+            // Leave out only what the present call costs every time: counting that lowers the paced rate, and leaving
+            // out a one-off slow call lets the next frame come early.
+            const std::uint64_t call_ns = shown_ns - handed_ns;
+            last_present_ns_ = shown_ns - std::min(call_ns, last_call_ns_);
+            last_call_ns_ = call_ns;
             graphics::pacing::Presented(queued_ns, started_ns, shown_ns);
             for (const std::function<void(bool)>& handler : std::exchange(drawable->presented, {}))
                 handler(static_cast<bool>(shown));
@@ -232,6 +237,7 @@ private:
     std::shared_ptr<Layer::Drawable> pending_;
     std::uint64_t queued_ns_ = 0;
     std::uint64_t last_present_ns_ = 0;
+    std::uint64_t last_call_ns_ = 0;
     PresentPacer pacer_;
     Result<void> failure_;
     bool busy_ = false;
@@ -420,7 +426,7 @@ void Layer::Waited(VkSemaphore acquired, VkSemaphore timeline, std::uint64_t val
     if (swapchain_ != nullptr) swapchain_->NoteWaited(acquired, timeline, value, std::move(owner));
 }
 
-Result<void> Layer::Present(const Drawable& drawable) {
+Result<void> Layer::Present(const Drawable& drawable, std::uint64_t* handed_ns) {
     perf::TraceWriter* const trace = perf::ActiveProfileTrace();
     const std::uint64_t presented_ns = perf::TraceClockNanos();
     SummarizeFrame(presented_ns);
@@ -456,6 +462,7 @@ Result<void> Layer::Present(const Drawable& drawable) {
         // Back at the window's size: free the scaler's images. Waits for the queue once.
         scaler_.reset();
     }
+    if (handed_ns != nullptr) *handed_ns = graphics::pacing::Now();
     return swapchain_->Present(frame);
 }
 

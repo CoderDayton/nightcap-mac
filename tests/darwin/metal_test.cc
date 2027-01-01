@@ -2,12 +2,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <SDL3/SDL_video.h>
+#include <dlfcn.h>
 #include <gtest/gtest.h>
+#include <vulkan/vulkan.h>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <memory>
 #include <string_view>
+#include <thread>
 
 #include "nightcap/darwin/appkit.h"
 #include "nightcap/darwin/coregraphics.h"
@@ -20,9 +25,6 @@
 #if NIGHTCAP_TEST_TEXTURE_OVERRIDES
 #include <unistd.h>
 
-#include <atomic>
-#include <chrono>
-#include <thread>
 #include <vector>
 
 #include "catalog.h"
@@ -38,6 +40,19 @@
 #include "../air/assembly.h"
 #include "../metal/test_shaders.h"
 #endif
+
+namespace {
+std::atomic<int> g_present_call_us{0};
+std::atomic<int> g_next_present_call_us{0};
+}
+
+// Stands in for a driver whose present call is slow, as on some laptops.
+extern "C" VKAPI_ATTR VkResult VKAPI_CALL vkQueuePresentKHR(VkQueue queue, const VkPresentInfoKHR* info) {
+    static const auto real = reinterpret_cast<PFN_vkQueuePresentKHR>(::dlsym(RTLD_NEXT, "vkQueuePresentKHR"));
+    const int once_us = g_next_present_call_us.exchange(0);
+    std::this_thread::sleep_for(std::chrono::microseconds(once_us > 0 ? once_us : g_present_call_us.load()));
+    return real(queue, info);
+}
 
 namespace nightcap::darwin {
 namespace {
@@ -304,6 +319,26 @@ TEST_F(DarwinMetal, MinimumDurationPresentsNeverComeSoonerThanAsked) {
     const int interval_us = call("_probe_layer_paced");
     std::printf("  1/60 s minimum: %d us between frames\n", interval_us);
     EXPECT_GE(interval_us, 16600);
+}
+
+TEST_F(DarwinMetal, OneSlowPresentCallDoesNotBringTheNextFrameEarly) {
+    LoadWithGpu();
+    if (IsSkipped()) return;
+    ASSERT_EQ(call("_probe_layer_setup"), 1);
+    g_next_present_call_us = 20000;
+    EXPECT_EQ(call("_probe_layer_timed"), 1);
+}
+
+TEST_F(DarwinMetal, ASlowPresentCallDoesNotLowerTheMinimumDurationRate) {
+    LoadWithGpu();
+    if (IsSkipped()) return;
+    ASSERT_EQ(call("_probe_layer_setup"), 1);
+    g_present_call_us = 5000;
+    const int interval_us = call("_probe_layer_paced");
+    g_present_call_us = 0;
+    std::printf("  1/60 s minimum, 5 ms present call: %d us between frames\n", interval_us);
+    EXPECT_GT(interval_us, 0);
+    EXPECT_LE(interval_us, 18000);
 }
 
 #if NIGHTCAP_TEST_TEXTURE_OVERRIDES

@@ -66,8 +66,9 @@ public:
     // What the submit that signals the drawable's `rendered` ends with, and then its outcome: see OverlayCompositor.
     std::span<const VkCommandBuffer> PrepareOverlay(const Drawable& drawable);
     void OverlaySubmitted(const Drawable& drawable, std::optional<graphics::GpuUse> use);
-    // After the submit that signals the drawable's `rendered` semaphore.
-    Result<void> Present(const Drawable& drawable);
+    // After the submit that signals the drawable's `rendered` semaphore. Sets handed_ns, on the pacing clock, when the
+    // driver is handed the frame.
+    Result<void> Present(const Drawable& drawable, std::uint64_t* handed_ns = nullptr);
     static Result<void> QueuePresent(std::shared_ptr<Drawable> drawable);
     static void DrainPresents();
     static void DrainFrames();
