@@ -21,7 +21,6 @@ struct Endpoint {
 
     std::string AddressText() const;
     std::string RedactedAddress() const;
-    std::uint64_t Key() const;
 
     friend bool operator==(const Endpoint&, const Endpoint&) = default;
 };

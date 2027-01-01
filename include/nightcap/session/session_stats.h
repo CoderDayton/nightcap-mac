@@ -35,7 +35,6 @@ public:
 
     static constexpr std::int64_t kNoticeUs = 6'000'000;
     static constexpr std::int64_t kLatePlaceUs = 20'000'000;
-    static constexpr std::int64_t kSilentUs = 10'000'000;
     static constexpr std::int64_t kLogEveryUs = 30'000'000;
 
     explicit SessionStats(Clock clock);
@@ -44,7 +43,6 @@ public:
     bool OnPlace(std::uint64_t generation, const std::string& place);
     void OnFrames(std::uint64_t presented, int interval_ms);
     void OnPing(std::optional<int> ms);
-    void OnPacket();
 
     // From an earlier run, until this one joins a server.
     void SetLastPlace(const std::string& place);
@@ -58,14 +56,11 @@ public:
     std::int64_t now() const { return clock_(); }
 
 private:
-    bool InGame(std::int64_t now) const;
-
     Clock clock_;
     std::uint64_t generation_ = 0;
     std::optional<Endpoint> server_;
     bool in_game_ = false;
     std::int64_t joined_at_ = 0;
-    std::int64_t last_packet_ = 0;
     bool armed_ = false;
     std::string place_;
     std::int64_t popup_until_ = 0;

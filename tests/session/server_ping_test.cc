@@ -96,6 +96,23 @@ TEST(StunPingTest, AnOldReplyGoesStale) {
     EXPECT_EQ(pinger.EstimateMs(MonotonicUs() + StunPinger::kStaleUs + kSecond), std::nullopt);
 }
 
+TEST(StunPingTest, ComesBackAfterALongSilence) {
+    FakeStun stun("127.0.8.70");
+    ASSERT_TRUE(stun.bound()) << "port 3478 is taken on 127.0.8.70";
+    StunPinger pinger;
+    ASSERT_TRUE(pinger.Target(*ParseEndpoint("127.0.8.33", 51031)));
+    ASSERT_TRUE(RunFor(pinger, 3 * kSecond));
+    const std::int64_t later = MonotonicUs() + 600 * kSecond;
+    EXPECT_EQ(pinger.EstimateMs(later), std::nullopt);
+    std::optional<int> ms;
+    for (int i = 0; i < 300 && !ms; ++i) {
+        pinger.Tick(later);
+        ms = pinger.EstimateMs(later);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    EXPECT_TRUE(ms);
+}
+
 TEST(StunPingTest, AnIpv6ServerIsNotPinged) {
     StunPinger pinger;
     EXPECT_FALSE(pinger.Target(*ParseEndpoint("2001:db8::1", 51031)));

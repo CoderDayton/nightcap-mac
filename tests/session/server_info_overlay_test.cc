@@ -3,9 +3,7 @@
 
 #include "nightcap/session/server_info_overlay.h"
 
-#include <arpa/inet.h>
 #include <gtest/gtest.h>
-#include <netinet/in.h>
 
 #include <algorithm>
 #include <chrono>
@@ -27,9 +25,6 @@ namespace {
 constexpr std::size_t kPopup = overlay::LayerOf(overlay::Item::kLocation);
 constexpr std::size_t kStats = overlay::LayerOf(overlay::Item::kStats);
 
-std::atomic<int> g_datagram_installs{0};
-std::atomic<DatagramHook> g_datagram{nullptr};
-
 bool Eventually(const std::function<bool()>& done, std::chrono::milliseconds limit = std::chrono::seconds(3)) {
     const auto until = std::chrono::steady_clock::now() + limit;
     while (std::chrono::steady_clock::now() < until) {
@@ -49,11 +44,7 @@ GameEvent Server() {
 
 class ServerInfoOverlayTest : public ::testing::Test {
 protected:
-    void SetUp() override {
-        g_datagram_installs = 0;
-        g_datagram = nullptr;
-        Write("version: 1\n");
-    }
+    void SetUp() override { Write("version: 1\n"); }
     void TearDown() override { graphics::SetOverlaySource(nullptr); }
 
     std::filesystem::path File() const { return scratch_.path() / "nightcap/config.yaml"; }
@@ -69,10 +60,6 @@ protected:
             fetch ? std::move(fetch) : [](const std::string&, const std::atomic<bool>&) -> Result<std::string> {
             return std::string(R"({"city":"Ashburn","country":"US"})");
         };
-        options.install_datagram_hook = [](DatagramHook hook) {
-            ++g_datagram_installs;
-            g_datagram = hook;
-        };
         return std::make_unique<ServerInfoOverlay>(std::move(options));
     }
 
@@ -85,8 +72,6 @@ TEST_F(ServerInfoOverlayTest, NothingRunsWhileEveryOptionIsOff) {
     overlay->Start();
     overlay->OnGameEvent(Server());
     EXPECT_FALSE(overlay->worker_running());
-    EXPECT_FALSE(overlay->hooks_installed());
-    EXPECT_EQ(g_datagram_installs, 0);
     EXPECT_EQ(graphics::CurrentOverlaySource(), nullptr);
 }
 
@@ -94,62 +79,33 @@ TEST_F(ServerInfoOverlayTest, TurningPingOnInTheConfigStartsItAndOffStopsIt) {
     auto overlay = Make({});
     overlay->Start();
     Write("version: 1\noverlay:\n  ping: true\n");
-    ASSERT_TRUE(Eventually([&] { return overlay->hooks_installed() && overlay->worker_running(); }));
-    EXPECT_NE(g_datagram.load(), nullptr);
+    ASSERT_TRUE(Eventually([&] { return overlay->worker_running(); }));
     EXPECT_NE(graphics::CurrentOverlaySource(), nullptr);
     Write("version: 1\noverlay:\n  ping: false\n");
-    ASSERT_TRUE(Eventually([&] { return !overlay->hooks_installed() && !overlay->worker_running(); }));
-    EXPECT_EQ(g_datagram.load(), nullptr);
+    ASSERT_TRUE(Eventually([&] { return !overlay->worker_running(); }));
     EXPECT_EQ(graphics::CurrentOverlaySource(), nullptr);
 }
 
-TEST_F(ServerInfoOverlayTest, FpsAloneNeedsNoPacketHook) {
-    config::OverlaySettings settings;
-    settings.fps = true;
-    auto overlay = Make(settings);
-    overlay->Start();
-    EXPECT_TRUE(overlay->worker_running());
-    EXPECT_FALSE(overlay->hooks_installed());
-    EXPECT_EQ(g_datagram_installs, 0);
-}
-
-TEST_F(ServerInfoOverlayTest, StopUnregistersTheObservers) {
+TEST_F(ServerInfoOverlayTest, StopTakesItOffTheScreen) {
     config::OverlaySettings settings;
     settings.ping = true;
     auto overlay = Make(settings);
     overlay->Start();
-    ASSERT_TRUE(overlay->hooks_installed());
+    ASSERT_TRUE(overlay->worker_running());
     overlay->OnGameEvent(Server());
-    sockaddr_in peer{};
-    peer.sin_family = AF_INET;
-    peer.sin_port = htons(53358);
-    inet_pton(AF_INET, "128.116.2.33", &peer.sin_addr);
-    std::thread traffic([&] {
-        for (int i = 0; i < 2000; ++i) {
-            ServerInfoOverlay::ObserveDatagram(i % 2 == 0, reinterpret_cast<sockaddr*>(&peer), sizeof peer, 54);
-        }
-    });
     overlay->Stop();
-    traffic.join();
-    EXPECT_FALSE(overlay->hooks_installed());
-    EXPECT_EQ(g_datagram.load(), nullptr);
+    EXPECT_FALSE(overlay->worker_running());
     EXPECT_EQ(graphics::CurrentOverlaySource(), nullptr);
-    ServerInfoOverlay::ObserveDatagram(false, reinterpret_cast<sockaddr*>(&peer), sizeof peer, 54);
 }
 
-// STUN needs only the server's address, from the client's log, not the packet hooks.
-TEST_F(ServerInfoOverlayTest, PingShowsWhileAnotherOverlayOwnsThePacketHooks) {
+TEST_F(ServerInfoOverlayTest, PingShowsOnceTheServerAnswers) {
     if (!hud::MatchFont("sans-serif:bold")) GTEST_SKIP() << "no font";
     test_support::FakeStun stun("127.0.4.70", true, true);
     ASSERT_TRUE(stun.bound()) << "port 3478 is taken on 127.0.4.70";
     config::OverlaySettings settings;
     settings.ping = true;
-    auto owner = Make(settings);
-    owner->Start();
-    ASSERT_TRUE(owner->hooks_installed());
     auto overlay = Make(settings);
     overlay->Start();
-    ASSERT_FALSE(overlay->hooks_installed());
     const std::shared_ptr<graphics::OverlaySource> source = graphics::CurrentOverlaySource();
     ASSERT_NE(source, nullptr);
     source->NoteView(1280, 720, 1.0F);
@@ -365,16 +321,15 @@ TEST_F(ServerInfoOverlayTest, EditModeShowsWhatIsOffAndSwitchingItOnSavesIt) {
         return stack_->Where(kItem) && stack_->Where(overlay::Item::kLocation);
     }));
     EXPECT_EQ(stack_->NameOf(kItem), "Ping/FPS");
-    EXPECT_FALSE(overlay->hooks_installed());
 
     controls.turn(kItem, true);
-    ASSERT_TRUE(Eventually([&] { return overlay->hooks_installed() && saved("overlay.ping").value == "true"; }));
+    ASSERT_TRUE(Eventually([&] { return saved("overlay.ping").value == "true"; }));
     EXPECT_EQ(saved("overlay.fps").value, "true");
     EXPECT_TRUE(stack_->on(kItem));
     Write("version: 1\noverlay:\n  fps: false\n  ping: true\n");
     ASSERT_TRUE(Eventually([&] { return controls.choices(kItem)[1].chosen == 0U; }));
     controls.turn(kItem, false);
-    ASSERT_TRUE(Eventually([&] { return !overlay->hooks_installed() && saved("overlay.ping").value == "false"; }));
+    ASSERT_TRUE(Eventually([&] { return saved("overlay.ping").value == "false"; }));
     controls.turn(kItem, true);
     ASSERT_TRUE(Eventually([&] { return saved("overlay.ping").value == "true"; }));
     EXPECT_EQ(saved("overlay.fps").value, "false") << "only what was on last";

@@ -218,7 +218,6 @@ void GameWatch::State::StartOverlays() {
         return std::move(got->body);
     };
 #endif
-    wanted.install_datagram_hook = options.hooks.observe_datagrams;
     auto editor = std::make_shared<overlay::Editor>(wanted.stack, MakeTextDrawer(options.font_folder), &KeyName);
     // A font of its own: its thread draws while edit mode does.
     keys = std::make_unique<overlay::KeysOverlay>(wanted.stack, MakeTextDrawer(options.font_folder));

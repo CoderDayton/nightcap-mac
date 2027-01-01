@@ -202,14 +202,22 @@ TEST_F(SessionStatsTest, FrameRateAndPingEachFollowTheChosenInterval) {
     EXPECT_EQ(view.ping, 70);
 }
 
-TEST_F(SessionStatsTest, LongSilenceFromTheServerEndsTheGame) {
+TEST_F(SessionStatsTest, ALostConnectionKeepsTheHudUntilTheGameIsLeft) {
     At(100);
     stats_.OnGameEvent(Server());
-    stats_.OnPacket();
-    At(105);
-    EXPECT_TRUE(stats_.View(All()).in_game);
-    At(111);
-    EXPECT_FALSE(stats_.View(All()).in_game);
+    stats_.OnPing(40);
+    EXPECT_EQ(stats_.View(All()).ping, 40);
+    At(160);
+    stats_.OnPing(std::nullopt);
+    EXPECT_TRUE(stats_.View(All()).hud);
+    EXPECT_EQ(stats_.View(All()).ping, -1);
+    At(170);
+    stats_.OnPing(55);
+    EXPECT_EQ(stats_.View(All()).ping, 55);
+    GameEvent left;
+    left.kind = GameEvent::Kind::kLeft;
+    stats_.OnGameEvent(left);
+    EXPECT_FALSE(stats_.View(All()).hud);
 }
 
 TEST_F(SessionStatsTest, LogsTheStatsEveryThirtySecondsInGame) {

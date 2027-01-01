@@ -1033,10 +1033,12 @@ void set_anti_afk(bool on) { g_anti_afk.store(on, std::memory_order_relaxed); }
 
 void read_cursor_theme_with(CursorTheme (*read)()) { window::ReadCursorThemeWith(read); }
 
-bool add_stock_cursor(const std::filesystem::path& guest_png, bool text) {
+bool add_stock_cursor(const std::filesystem::path& guest_png, StockCursor cursor) {
+    using window::CursorShape;
+    static constexpr std::array kShapes{CursorShape::kArrow, CursorShape::kPointer, CursorShape::kText};
     std::string storage;
     return g_stock_cursors.Add(overlay_read_path(guest_png.c_str(), storage),
-                               text ? window::CursorShape::kText : window::CursorShape::kArrow);
+                               kShapes[static_cast<std::size_t>(cursor)]);
 }
 
 std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path& window_state,
@@ -1057,7 +1059,7 @@ std::unique_ptr<Backend> make_sdl_backend(const std::filesystem::path&, const st
 void set_system_cursors(bool) {}
 void set_anti_afk(bool) {}
 void read_cursor_theme_with(CursorTheme (*)()) {}
-bool add_stock_cursor(const std::filesystem::path&, bool) { return false; }
+bool add_stock_cursor(const std::filesystem::path&, StockCursor) { return false; }
 void set_game_session_active(bool) {}
 void set_game_title(std::string) {}
 }  // namespace nightcap::darwin::appkit

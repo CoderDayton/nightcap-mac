@@ -60,7 +60,7 @@ constexpr Row kBloomRows[] = {
 constexpr std::string_view kInputKeys[] = {"input.system_cursor", "input.controller_deadzone", "input.anti_afk"};
 constexpr Row kInputRows[] = {
     {.keys = At(kInputKeys, 1), .hint = "For sticks that drift", .unit = "%", .zero_label = "Off"},
-    {.keys = At(kInputKeys, 0), .hint = "Your desktop's arrow and text cursors"},
+    {.keys = At(kInputKeys, 0), .hint = "Your desktop's arrow, hand and text cursors"},
     {.keys = At(kInputKeys, 2), .hint = "So Roblox doesn't kick you after 20 idle minutes"}};
 
 constexpr std::string_view kTuningKeys[] = {

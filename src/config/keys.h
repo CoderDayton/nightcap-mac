@@ -404,7 +404,7 @@ inline constexpr KeyDoc kKeyDocs[] = {
     {"audio.input_device", "default", false,
      "Microphone, default, id:<n>, a device name, or disabled (default: default)."},
     {"input.system_cursor", "false", false,
-     "Use the desktop's own arrow and text cursors in place of Roblox's (default: false)."},
+     "Use the desktop's own arrow, hand and text cursors in place of Roblox's (default: false)."},
     {"input.controller_deadzone", "0", false,
      "How far a controller stick moves, 0 to 50 percent, before it counts. For\nsticks that drift; Roblox's own "
      "deadzone still applies (default: 0)."},

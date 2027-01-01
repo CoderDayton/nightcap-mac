@@ -148,7 +148,6 @@ private:
 };
 
 SocketSet no_sigpipe;
-SocketSet connected_datagrams;
 
 int send_flags(int fd, int darwin) {
     return generated::msg_to_host(darwin) | (no_sigpipe.contains(fd) ? MSG_NOSIGNAL : 0);
@@ -195,26 +194,6 @@ int darwin_accept(int fd, void* address, socklen_t* length) {
     return client;
 }
 
-std::atomic<DatagramObserver> datagram_observer{nullptr};
-
-void observe(bool outgoing, HostAddress& peer, ssize_t bytes) {
-    if (bytes < 0 || peer.length == 0) return;
-    if (DatagramObserver observer = datagram_observer.load(std::memory_order_acquire)) {
-        observer(outgoing, peer.get(), peer.length, bytes);
-    }
-}
-
-void observe_connected(bool outgoing, int fd, ssize_t bytes) {
-    if (bytes < 0 || datagram_observer.load(std::memory_order_relaxed) == nullptr ||
-        !connected_datagrams.contains(fd)) {
-        return;
-    }
-    HostAddress peer;
-    peer.length = sizeof peer.storage;
-    if (::getpeername(fd, peer.get(), &peer.length) != 0) return;
-    observe(outgoing, peer, bytes);
-}
-
 int host_connect(int fd, const ::sockaddr* address, socklen_t length) {
     if (address->sa_family == AF_INET && length >= sizeof(sockaddr_in)) {
         allow_local_proxy(*reinterpret_cast<const sockaddr_in*>(address));
@@ -223,51 +202,35 @@ int host_connect(int fd, const ::sockaddr* address, socklen_t length) {
 }
 
 int darwin_connect(int fd, const void* address, socklen_t length) {
-    const int result = with_address<host_connect>(fd, address, length);
-    if (result == 0 && datagram_observer.load(std::memory_order_relaxed) != nullptr) {
-        int type = 0;
-        socklen_t size = sizeof type;
-        if (::getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &size) == 0 && type == SOCK_DGRAM) {
-            (void)connected_datagrams.set(fd, true);
-        }
-    }
-    return result;
+    return with_address<host_connect>(fd, address, length);
 }
 
 ssize_t darwin_send(int fd, const void* buffer, std::size_t length, int flags) {
-    const ssize_t result = host_call([&] { return ::send(fd, buffer, length, send_flags(fd, flags)); });
-    observe_connected(true, fd, result);
-    return result;
+    return host_call([&] { return ::send(fd, buffer, length, send_flags(fd, flags)); });
 }
 
 ssize_t darwin_recv(int fd, void* buffer, std::size_t length, int flags) {
-    const ssize_t result = host_call([&] { return ::recv(fd, buffer, length, generated::msg_to_host(flags)); });
-    observe_connected(false, fd, result);
-    return result;
+    return host_call([&] { return ::recv(fd, buffer, length, generated::msg_to_host(flags)); });
 }
 
 ssize_t darwin_sendto(int fd, const void* buffer, std::size_t length, int flags, const void* address,
                       socklen_t address_length) {
     HostAddress host;
     if (address != nullptr && !to_host(address, address_length, host)) return -1;
-    const ssize_t result = host_call([&] {
+    return host_call([&] {
         return ::sendto(fd, buffer, length, send_flags(fd, flags), address ? host.get() : nullptr, host.length);
     });
-    observe(true, host, result);
-    return result;
 }
 
 ssize_t darwin_recvfrom(int fd, void* buffer, std::size_t length, int flags, void* address, socklen_t* address_length) {
     HostAddress host;
     host.length = sizeof host.storage;
     const bool wanted = address != nullptr && address_length != nullptr;
-    const bool observed = datagram_observer.load(std::memory_order_relaxed) != nullptr;
     const ssize_t result = host_call([&] {
-        return ::recvfrom(fd, buffer, length, generated::msg_to_host(flags), wanted || observed ? host.get() : nullptr,
-                          wanted || observed ? &host.length : nullptr);
+        return ::recvfrom(fd, buffer, length, generated::msg_to_host(flags), wanted ? host.get() : nullptr,
+                          wanted ? &host.length : nullptr);
     });
     if (result >= 0 && wanted) to_darwin(host.get(), host.length, address, address_length);
-    if (observed) observe(false, host, result);
     return result;
 }
 
@@ -415,13 +378,7 @@ ssize_t darwin_sendmsg(int fd, const abi::msghdr* message, int flags) {
     }
     ControlBuffer control;
     if (!iov_to_host(*message, host) || !control_to_host(*message, control, host)) return -1;
-    const ssize_t result = host_call([&] { return ::sendmsg(fd, &host, send_flags(fd, flags)); });
-    if (message->msg_name != nullptr) {
-        observe(true, name, result);
-    } else {
-        observe_connected(true, fd, result);
-    }
-    return result;
+    return host_call([&] { return ::sendmsg(fd, &host, send_flags(fd, flags)); });
 }
 
 ssize_t darwin_recvmsg(int fd, abi::msghdr* message, int flags) {
@@ -443,10 +400,6 @@ ssize_t darwin_recvmsg(int fd, abi::msghdr* message, int flags) {
     if (result < 0) return result;
     if (message->msg_name != nullptr) {
         to_darwin(name.get(), host.msg_namelen, message->msg_name, &message->msg_namelen);
-        name.length = host.msg_namelen;
-        observe(false, name, result);
-    } else {
-        observe_connected(false, fd, result);
     }
     int out_flags = generated::msg_to_darwin(host.msg_flags);
     if (message->msg_control != nullptr) out_flags |= control_to_darwin(host, *message);
@@ -723,8 +676,6 @@ int darwin_getifaddrs(abi::ifaddrs** result) {
 void sockaddr_to_darwin(const ::sockaddr* host, socklen_t length, void* out, socklen_t* out_length) {
     to_darwin(host, length, out, out_length);
 }
-
-void set_datagram_observer(DatagramObserver observer) { datagram_observer.store(observer, std::memory_order_release); }
 
 namespace {
 std::atomic<bool> denied_network{false};

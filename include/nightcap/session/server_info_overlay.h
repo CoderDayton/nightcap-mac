@@ -4,9 +4,6 @@
 
 #pragma once
 
-#include <sys/socket.h>
-#include <sys/types.h>
-
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -21,8 +18,6 @@
 
 namespace nightcap::session {
 
-using DatagramHook = void (*)(bool outgoing, const sockaddr* peer, socklen_t peer_length, ssize_t bytes);
-
 struct OverlayOptions {
     std::shared_ptr<overlay::Stack> stack;  // required
     config::OverlaySettings settings;
@@ -33,7 +28,6 @@ struct OverlayOptions {
     GeoFetch fetch;
     // The settings now in use, at the start and after each change.
     std::function<void(const config::OverlaySettings&)> on_settings;
-    std::function<void(DatagramHook)> install_datagram_hook;
     // The current server's location once found, off the lookup's thread.
     std::function<void(const std::string& place)> on_place;
 };
@@ -53,9 +47,6 @@ public:
     void OnGameEvent(const GameEvent& event);
 
     bool worker_running() const;
-    bool hooks_installed() const;
-
-    static void ObserveDatagram(bool outgoing, const sockaddr* peer, socklen_t peer_length, ssize_t bytes);
 
 private:
     struct State;

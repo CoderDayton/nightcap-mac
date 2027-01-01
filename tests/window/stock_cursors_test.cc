@@ -56,6 +56,13 @@ TEST_F(StockCursorsTest, KnowsThePictureAFileHolds) {
     EXPECT_EQ(stock_.Match(cleared), CursorShape::kText) << "a clear pixel has no colour to compare";
 }
 
+TEST_F(StockCursorsTest, OnePictureForTwoCursorsIsTheFirst) {
+    const std::string file = Save(Picture(), "picked.png");
+    ASSERT_TRUE(stock_.Add(file.c_str(), CursorShape::kArrow));
+    ASSERT_TRUE(stock_.Add(file.c_str(), CursorShape::kPointer));
+    EXPECT_EQ(stock_.Match(Picture()), CursorShape::kArrow);
+}
+
 TEST_F(StockCursorsTest, LeavesAnotherPictureAlone) {
     ASSERT_TRUE(stock_.Add(Save(Picture(), "arrow.png").c_str(), CursorShape::kArrow));
     CursorImage tinted = Picture();
