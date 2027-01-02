@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdlib>
 #include <filesystem>
 
 #include "fixtures.h"
@@ -29,6 +30,27 @@ TEST(InstallTest, IdentityIsTheExecutableOutsideAnAppImage) {
     const ScopedVariable appimage("APPIMAGE", std::nullopt);
     const ScopedVariable appdir("APPDIR", std::nullopt);
     EXPECT_EQ(install_identity(), this_executable());
+}
+
+// Runs a copy of this program, which replaces its own file as an update does and reports what it finds.
+TEST(InstallTest, FindsItselfAfterAnUpdateReplacedIt) {
+    if (const char* out = std::getenv("NIGHTCAP_INSTALL_TEST_OUT")) {
+        const fs::path self = fs::read_symlink("/proc/self/exe");
+        fs::copy_file(self, self.string() + ".new");
+        fs::rename(self.string() + ".new", self);
+        testing::put(out, running_program().string() + "\n" + install_identity().string());
+        return;
+    }
+    TempDir temp;
+    const fs::path program = fs::canonical(temp.path()) / "nightcap";
+    const fs::path out = temp.path() / "out.txt";
+    fs::copy_file(this_executable(), program);
+    const ScopedVariable report("NIGHTCAP_INSTALL_TEST_OUT", out.string());
+    const ScopedVariable appimage("APPIMAGE", std::nullopt);
+    const std::string command =
+        "'" + program.string() + "' --gtest_filter=InstallTest.FindsItselfAfterAnUpdateReplacedIt >/dev/null";
+    ASSERT_EQ(std::system(command.c_str()), 0);
+    EXPECT_EQ(testing::wait_for_file(out), program.string() + "\n" + program.string());
 }
 
 TEST(InstallTest, IdentityIsTheAppImageWhenTheExecutableIsInsideAppDir) {

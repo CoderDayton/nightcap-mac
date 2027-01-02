@@ -18,6 +18,7 @@
 #include <utility>
 
 #include "nightcap/darwin/appkit.h"
+#include "nightcap/instance/install.h"
 #include "nightcap/instance/launch_link.h"
 #include "nightcap/perf/launch_performance.h"
 #include "nightcap/runtime/helper_program.h"
@@ -143,7 +144,7 @@ std::string self_program() {
     const char* self = std::getenv("NIGHTCAP_RUN_BIN");
     return self != nullptr && self[0] == '/' && access(self, X_OK) == 0
                ? std::string(self)
-               : std::filesystem::read_symlink("/proc/self/exe").string();
+               : nightcap::instance::running_program().string();
 }
 
 bool launch_wrapped() { return g_launch_wrapped; }
