@@ -429,6 +429,11 @@ void Channel::serve(int peer, std::vector<char>& buffer) {
         reply(peer, options_.on_raise(std::string(payload)) ? ChannelStatus::kAccepted : ChannelStatus::kFailed);
         return;
     }
+    if (verb == "location" && payload.empty() && options_.on_show_location) {
+        reply(peer, ChannelStatus::kAccepted);
+        options_.on_show_location();
+        return;
+    }
     if (verb == "restart" && payload.empty() && options_.on_restart) {
         const Result<void> restarting = options_.on_restart();
         if (restarting) {
@@ -489,6 +494,12 @@ Result<void> request_raise(const InstanceDir& dir, std::string_view activation_t
     if (activation_token.size() > kLongestActivationToken) activation_token = {};
     NIGHTCAP_TRY(answer, ask_once(dir, "raise", timeout, activation_token));
     if (answer.status != ChannelStatus::kAccepted) return status_error(answer, "raise request");
+    return {};
+}
+
+Result<void> request_show_location(const InstanceDir& dir, std::chrono::milliseconds timeout) {
+    NIGHTCAP_TRY(answer, ask_once(dir, "location", timeout));
+    if (answer.status != ChannelStatus::kAccepted) return status_error(answer, "location request");
     return {};
 }
 

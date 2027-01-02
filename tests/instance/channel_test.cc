@@ -245,6 +245,19 @@ TEST_F(ChannelTest, RaiseSaysWhetherAWindowCameToTheFront) {
     EXPECT_FALSE(request_raise(*dir_));
 }
 
+TEST_F(ChannelTest, ShowLocationCallsOnShowLocation) {
+    auto called = std::make_shared<std::atomic<int>>(0);
+    ChannelOptions options;
+    options.on_show_location = [called] { called->fetch_add(1); };
+    const auto channel = start(std::move(options));
+    ASSERT_TRUE(channel);
+    const Result<void> shown = request_show_location(*dir_);
+    ASSERT_TRUE(shown) << shown.error().message;
+    EXPECT_TRUE(request_show_location(*dir_));
+    EXPECT_GE(called->load(), 1);
+    EXPECT_EQ(raw_request(*dir_, "NIGHTCAP-INSTANCE/1\nlocation\nextra"), 1);
+}
+
 TEST_F(ChannelTest, RestartCallsOnRestart) {
     auto called = std::make_shared<std::atomic<int>>(0);
     ChannelOptions options;

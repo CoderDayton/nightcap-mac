@@ -194,7 +194,8 @@ struct GameWatch::State {
 namespace {
 
 std::atomic<GameWatch*> g_watch{nullptr};
-
+// Held while another thread uses the watch, and while it is taken away.
+std::mutex g_watch_use;
 }
 
 #ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
@@ -270,7 +271,10 @@ void GameWatch::State::ShowOnDiscord(const GameEvent& event) {
 GameWatch::GameWatch(std::unique_ptr<State> state) : state_(std::move(state)) {}
 
 GameWatch::~GameWatch() {
-    g_watch = nullptr;
+    {
+        const std::lock_guard guard(g_watch_use);
+        g_watch = nullptr;
+    }
     state_->tail.Stop();
 #ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
     // Its lookup thread writes to the record, so it goes first.
@@ -283,6 +287,14 @@ GameWatch::~GameWatch() {
 
 void GameWatch::SavePlayTime() {
     if (GameWatch* const watch = g_watch.load(); watch != nullptr) watch->state_->record.StopClock();
+}
+
+void GameWatch::ShowServerLocation() {
+#ifdef NIGHTCAP_HAS_SERVER_INFO_OVERLAY
+    const std::lock_guard guard(g_watch_use);
+    GameWatch* const watch = g_watch.load();
+    if (watch != nullptr && watch->state_->server_info != nullptr) watch->state_->server_info->ShowPlace();
+#endif
 }
 
 void GameWatch::Apply(const config::Settings& before, const config::Settings& after) {

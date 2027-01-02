@@ -50,6 +50,8 @@ public:
     Q_INVOKABLE void restart();
     // Asks the running game to quit, as closing its window would.
     Q_INVOKABLE void stop();
+    // Has the running game show where its server is.
+    void showLocation();
     Q_INVOKABLE void dismissError();
 
 signals:

@@ -1,7 +1,11 @@
 // Copyright 2026 CoderDayton
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <QAction>
+#include <QCoreApplication>
+#include <QQuickWindow>
 #include <QSignalSpy>
+#include <QTimer>
 
 #include <filesystem>
 #include <fstream>
@@ -9,6 +13,8 @@
 #include <sstream>
 #include <string>
 
+#include "app/settings_app.h"
+#include "app/tray.h"
 #include "nightcap/instance/channel.h"
 #include "nightcap/instance/instance_lock.h"
 #include "ui/bridge_fixture.h"
@@ -89,6 +95,112 @@ protected:
 
     std::optional<instance::InstanceDir> dir_;
 };
+
+// "-" for a divider; a label in brackets is greyed out.
+std::string Menu(Tray& tray) {
+    std::string text;
+    for (const QAction* action : tray.menu().actions()) {
+        const std::string label = action->isSeparator() ? "-" : action->text().toStdString();
+        text += action->isEnabled() || action->isSeparator() ? label : "(" + label + ")";
+        text += '|';
+    }
+    return text;
+}
+
+TEST_F(AfterPlayTest, TheTrayMenuFollowsTheGame) {
+    Backend& backend = StartWith("  after_play: keep\noverlay:\n  location: true\n");
+    SettingsApp app(&backend);
+    Tray tray(&backend, &app);
+    EXPECT_EQ(Menu(tray),
+              "&Open Launcher|-|(&Show Server Location)|(&Copy Server Link)|(&Rejoin Last Server)|-|(Close &Game)|"
+              "Close &Launcher|");
+    FakeGame game;
+    StartGame(game);
+    backend.restart()->probe();
+    EXPECT_TRUE(WaitFor([&] {
+        return Menu(tray) ==
+               "&Open Launcher|-|&Show Server Location|(&Copy Server Link)|(&Rejoin Last Server)|-|Close &Game|"
+               "Close &Launcher|";
+    })) << Menu(tray);
+}
+
+TEST_F(AfterPlayTest, ShowServerLocationAsksTheGameAndNeedsTheOverlayOn) {
+    Backend& backend = StartWith("  after_play: keep\noverlay:\n  location: false\n");
+    auto lock = instance::InstanceLock::acquire(dir_->lock_path());
+    ASSERT_TRUE(lock && lock->owned());
+    std::atomic<int> asked{0};
+    instance::ChannelOptions options;
+    options.on_show_location = [&asked] { ++asked; };
+    auto channel = instance::Channel::start(*dir_, std::move(options));
+    ASSERT_TRUE(channel) << channel.error().message;
+    SettingsApp app(&backend);
+    Tray tray(&backend, &app);
+    backend.restart()->probe();
+    ASSERT_TRUE(WaitFor([&] { return backend.restart()->running(); }));
+    EXPECT_NE(Menu(tray).find("(&Show Server Location)"), std::string::npos) << "the overlay is off";
+    backend.restart()->showLocation();
+    EXPECT_TRUE(WaitFor([&] { return asked == 1; }, 5000));
+    (*channel)->stop();
+}
+
+TEST_F(AfterPlayTest, CloseLauncherQuitsWithTheWindowHidden) {
+    Backend& backend = StartWith("  after_play: minimize\n");
+    SettingsApp app(&backend);
+    ASSERT_TRUE(app.Load(QStringLiteral("home")));
+    Tray tray(&backend, &app);
+    app.window()->hide();
+    constexpr int kStillRunning = 7;
+    QTimer watchdog;
+    watchdog.setSingleShot(true);
+    QObject::connect(&watchdog, &QTimer::timeout, [] { QCoreApplication::exit(kStillRunning); });
+    watchdog.start(2000);
+    QTimer::singleShot(0, [&tray] { tray.menu().actions().constLast()->trigger(); });
+    EXPECT_EQ(QCoreApplication::exec(), 0) << "the launcher would stay behind with no window";
+}
+
+TEST_F(AfterPlayTest, ClosingDuringAGameWithMinimizeKeepsTheLauncherInTheTray) {
+    Backend& backend = StartWith("  after_play: minimize\n");
+    SettingsApp app(&backend);
+    ASSERT_TRUE(app.Load(QStringLiteral("home")));
+    Tray tray(&backend, &app);
+    tray.set_available([] { return true; });
+    QQuickWindow* window = app.window();
+    FakeGame game;
+    StartGame(game);
+    backend.restart()->probe();
+    ASSERT_TRUE(WaitFor([&] { return backend.restart()->running(); }));
+
+    window->show();
+    EXPECT_FALSE(window->close()) << "it would quit";
+    EXPECT_FALSE(window->isVisible());
+
+    window->show();
+    window->setProperty("quitting", true);
+    EXPECT_TRUE(window->close()) << "a real quit was kept back";
+    EXPECT_FALSE(window->property("quitting").toBool()) << "the next close would quit too";
+
+    game.Quit();
+    backend.restart()->probe();
+    ASSERT_TRUE(WaitFor([&] { return !backend.restart()->running(); }));
+    window->show();
+    EXPECT_TRUE(window->close()) << "with no game, closing quits";
+}
+
+TEST_F(AfterPlayTest, ClosingDuringAGameQuitsWithoutATrayOrWithStayOpen) {
+    FakeGame game;
+    StartGame(game);
+    for (const auto& [setting, tray_there] : {std::pair{"minimize", false}, std::pair{"keep", true}}) {
+        Backend& backend = StartWith("  after_play: " + std::string(setting) + "\n");
+        SettingsApp app(&backend);
+        ASSERT_TRUE(app.Load(QStringLiteral("home")));
+        Tray tray(&backend, &app);
+        tray.set_available([there = tray_there] { return there; });
+        backend.restart()->probe();
+        ASSERT_TRUE(WaitFor([&] { return backend.restart()->running(); }));
+        app.window()->show();
+        EXPECT_TRUE(app.window()->close()) << setting;
+    }
+}
 
 TEST_F(AfterPlayTest, CloseWithReopenLeavesALauncherWaitingForTheGame) {
     Backend& backend = StartWith("  after_play: close\n  reopen_after_game: true\n");

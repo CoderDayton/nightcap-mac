@@ -61,6 +61,12 @@ bool SessionStats::OnPlace(std::uint64_t generation, const std::string& place) {
     return true;
 }
 
+bool SessionStats::ShowPlace() {
+    if (!in_game_ || !server_ || place_.empty()) return false;
+    popup_until_ = clock_() + kNoticeUs;
+    return true;
+}
+
 void SessionStats::OnFrames(std::uint64_t presented, int interval_ms) {
     const std::int64_t now = clock_();
     if (!frames_started_ || presented < frames_base_) {

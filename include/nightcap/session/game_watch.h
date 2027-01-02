@@ -49,6 +49,8 @@ public:
 
     // Saves the time played when the client ends the process itself, which runs no destructor.
     static void SavePlayTime();
+    // The running game's location popup again; from any thread.
+    static void ShowServerLocation();
 
 private:
     struct State;

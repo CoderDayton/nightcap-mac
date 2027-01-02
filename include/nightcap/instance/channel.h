@@ -44,6 +44,8 @@ struct ChannelOptions {
     std::function<Result<void>()> on_restart;
     // Brings its window to the front; false when it has none to show, or is quitting.
     std::function<bool(const std::string& activation_token)> on_raise;
+    // Shows where the game's server is.
+    std::function<void()> on_show_location;
     // What it takes to open: the Player's links, or Studio's place files.
     bool (*opens)(std::string_view) = is_roblox_launch_link;
     // Set to listen for the answer to this one sign-in (see studio_sign_in_key) and nothing else.
@@ -105,6 +107,7 @@ Result<RunningDescription> describe(const InstanceDir& dir,
 Result<void> request_quit(const InstanceDir& dir, std::chrono::milliseconds timeout = std::chrono::seconds(2));
 Result<void> request_raise(const InstanceDir& dir, std::string_view activation_token = {},
                            std::chrono::milliseconds timeout = std::chrono::seconds(2));
+Result<void> request_show_location(const InstanceDir& dir, std::chrono::milliseconds timeout = std::chrono::seconds(2));
 Result<void> request_restart(const InstanceDir& dir, std::chrono::milliseconds timeout = std::chrono::seconds(2));
 
 }

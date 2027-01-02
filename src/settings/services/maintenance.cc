@@ -70,6 +70,11 @@ Result<void> RunningNightcap::Stop(std::chrono::milliseconds timeout, std::stop_
     return instance::stop_game(*dir_, timeout);
 }
 
+Result<void> RunningNightcap::ShowLocation() const {
+    if (!dir_) return fail("Nightcap is not running");
+    return instance::request_show_location(*dir_);
+}
+
 LogFiles SessionLogs(const std::filesystem::path& logs_root) {
     LogFiles files{logs_root, std::nullopt};
     std::error_code error;

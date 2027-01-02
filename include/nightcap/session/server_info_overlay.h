@@ -45,6 +45,8 @@ public:
     // For edit mode: what is switched there is applied here and saved to the config file.
     overlay::Controls Controls();
     void OnGameEvent(const GameEvent& event);
+    // The location popup again, once this server's place is known; from any thread.
+    void ShowPlace();
 
     bool worker_running() const;
 

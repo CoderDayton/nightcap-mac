@@ -249,4 +249,28 @@ TEST_F(SessionStatsTest, ShowsOnlyWhatTheSettingsAskFor) {
 }
 
 }
+TEST(SessionStatsPlace, ShowsAgainOnlyWhileInThatServer) {
+    std::int64_t now = 0;
+    SessionStats stats{[&now] { return now; }};
+    config::OverlaySettings settings;
+    settings.location = true;
+    EXPECT_FALSE(stats.ShowPlace()) << "no server yet";
+    GameEvent joined;
+    joined.kind = GameEvent::Kind::kServer;
+    joined.address = "128.116.1.1";
+    joined.port = 53640;
+    const std::optional<Join> join = stats.OnGameEvent(joined);
+    ASSERT_TRUE(join);
+    EXPECT_FALSE(stats.ShowPlace()) << "its place is not known";
+    ASSERT_TRUE(stats.OnPlace(join->generation, "Manila, PH"));
+    now += SessionStats::kNoticeUs;
+    EXPECT_FALSE(stats.View(settings).popup);
+    EXPECT_TRUE(stats.ShowPlace());
+    EXPECT_TRUE(stats.View(settings).popup);
+    EXPECT_EQ(stats.View(settings).place, "Manila, PH");
+    GameEvent left;
+    left.kind = GameEvent::Kind::kLeft;
+    stats.OnGameEvent(left);
+    EXPECT_FALSE(stats.ShowPlace()) << "the server was left";
+}
 }
