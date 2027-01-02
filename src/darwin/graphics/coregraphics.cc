@@ -168,6 +168,9 @@ void display_mode_dealloc(Id self, objc::Sel) {
     objc::instance_dispose(self);
 }
 
+// CGEventField.
+constexpr std::uint32_t kClickState = 1, kButtonNumber = 3, kKeyCode = 9;
+
 EventState& event_of(Id self) { return *fnd::state<EventState>(self); }
 
 Id event_new(std::uint32_t type) {
@@ -195,13 +198,13 @@ Id event_create(void*) {
 }
 Id event_create_keyboard(void*, std::uint16_t key, bool down) {
     Id event = event_new(down ? 10 : 11);
-    event_of(event).integers[9] = key;
+    event_of(event).integers[kKeyCode] = key;
     return event;
 }
 Id event_create_mouse(void*, std::uint32_t type, Point position, std::uint32_t button) {
     Id event = event_new(type);
     event_of(event).location = position;
-    event_of(event).integers[3] = button;
+    event_of(event).integers[kButtonNumber] = button;
     return event;
 }
 Id event_create_scroll(void*, std::uint32_t, std::uint32_t, std::int32_t first, ...) {
@@ -262,13 +265,21 @@ int cgs_window_tags(int, int, const int*, int) { return 0; }
 
 }  // namespace
 
+Id cg::new_event(const MouseEvent& event, std::int64_t key) {
+    Id made = event_new(event.type);
+    EventState& state = event_of(made);
+    state.flags = event.flags;
+    state.location = {event.location.x, event.location.y};
+    state.integers = {{kClickState, event.clicks}, {kButtonNumber, event.button}, {kKeyCode, key}};
+    return made;
+}
+
 cg::MouseEvent cg::mouse_event(Id event) {
     const EventState& state = event_of(event);
     const auto field = [&](std::uint32_t key) {
         const auto it = state.integers.find(key);
         return it != state.integers.end() ? it->second : 0;
     };
-    constexpr std::uint32_t kClickState = 1, kButtonNumber = 3;
     return {
         .type = state.type,
         .flags = state.flags,

@@ -263,7 +263,7 @@ std::optional<Packet> unpack(const Datagram& datagram, bool with_body) {
     if (bytes.size() < sizeof head) return std::nullopt;
     std::memcpy(&head, bytes.data(), sizeof head);
     if (head.kind < static_cast<std::uint32_t>(Kind::kMessage) ||
-        head.kind > static_cast<std::uint32_t>(Kind::kTraced)) {
+        head.kind > static_cast<std::uint32_t>(Kind::kHello)) {
         return std::nullopt;
     }
     std::size_t at = sizeof head;

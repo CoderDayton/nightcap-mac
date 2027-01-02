@@ -19,7 +19,9 @@ namespace nightcap::darwin::ipc::wire {
 
 // kRelease and kRetain change a home's count for id by code; kDead tells a holder id died;
 // kWatchDestroyed tells the hub id's PORT_DESTROYED request goes to other (0: none); kTrace asks process id
-// to let other trace it (link::ask_to_trace), and kTraced is its answer.
+// to let other trace it (link::ask_to_trace), and kTraced is its answer. kHello tells a hub that replaced a dead one
+// what its sender has: receive rights (moved) with their remote_refs (kept), ports it holds send rights to (sent),
+// PORT_DESTROYED pairs (watch), or a bootstrap name and its id.
 enum class Kind : std::uint32_t {
     kMessage = 1,
     kCheckIn,
@@ -30,7 +32,8 @@ enum class Kind : std::uint32_t {
     kDead,
     kWatchDestroyed,
     kTrace,
-    kTraced
+    kTraced,
+    kHello
 };
 
 // kNone carries a plain name in id: 0 or MACH_PORT_DEAD.

@@ -1209,12 +1209,16 @@ int probe_tool_panel_keys(void) { return g_panel_keys; }
 
 @interface NSEvent (FromCG)
 + (id)eventWithCGEvent:(void*)event;
+- (void*)CGEvent;
+- (unsigned long)modifierFlags;
 @end
 @interface NSWindow (Drag)
 - (void)makeKeyWindow;
 - (void)performWindowDragWithEvent:(id)event;
 @end
 extern void* CGEventCreateMouseEvent(void* source, unsigned type, NSPoint location, unsigned button);
+extern long long CGEventGetIntegerValueField(void* event, unsigned field);
+extern NSPoint CGEventGetLocation(void* event);
 extern void CFRelease(const void* object);
 
 // As Qtitan floats a dock panel: a titled Qt::Tool window that draws its own title bar, made key before it shows.
@@ -1236,6 +1240,24 @@ int probe_drag_floating_panel(void) {
     [g_panel performWindowDragWithEvent:event];
     CFRelease(press);
     return [event type] == 1 && [event window] == nil && at.x == 100 && at.y == 1080 - 800;
+}
+// Studio asks each press which process made it: none, for real hardware.
+int probe_event_to_cg(void) {
+    id event = [NSEvent mouseEventWithType:1
+                                  location:(NSPoint){10, 20}
+                             modifierFlags:1 << 17
+                                 timestamp:0
+                              windowNumber:[g_panel windowNumber]
+                                   context:nil
+                               eventNumber:0
+                                clickCount:2
+                                  pressure:1];
+    void* press = [event CGEvent];
+    const NSRect frame = [g_panel frame];
+    const NSPoint at = CGEventGetLocation(press);
+    return press != 0 && CGEventGetIntegerValueField(press, 41) == 0 && CGEventGetIntegerValueField(press, 1) == 2 &&
+           at.x == frame.origin.x + 10 && at.y == 1080 - (frame.origin.y + 20) &&
+           [[NSEvent eventWithCGEvent:press] type] == 1 && [[NSEvent eventWithCGEvent:press] modifierFlags] == 1 << 17;
 }
 int probe_open_menu(void) {
     g_popup_moves = g_popup_closes = 0;

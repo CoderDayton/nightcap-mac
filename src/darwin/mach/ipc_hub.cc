@@ -4,7 +4,9 @@
 // The hub, in the top process: bootstrap names, where each moved receive right
 // lives, and one non-blocking connection per helper, served by one epoll thread.
 
+#include <poll.h>
 #include <pthread.h>
+#include <signal.h>
 #include <sys/epoll.h>
 #include <sys/eventfd.h>
 #include <sys/socket.h>
@@ -12,7 +14,9 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <deque>
@@ -34,8 +38,30 @@ struct Peer {
     bool watching_out = false;
 };
 
+using Clock = std::chrono::steady_clock;
+
+// The processes of a hub that died come back one by one. Until all have, every other frame waits, in order.
+struct Gathering {
+    static constexpr std::chrono::milliseconds kQuiet{300}, kLongest{3000}, kCheck{50};
+    struct Waiting {
+        wire::Datagram datagram;
+        int fd;
+        pid_t pid;
+        bool closed;
+    };
+    bool on = false;
+    Clock::time_point started, last;
+    std::unordered_map<std::uint64_t, std::uint32_t> homed;  // receive rights, with their home's count of holders
+    std::vector<std::pair<std::uint64_t, pid_t>> held;
+    std::vector<std::uint64_t> named;
+    std::deque<Waiting> waiting;
+};
+
 struct Hub {
     std::mutex mutex;
+    Gathering gathering;
+    std::unordered_set<std::uint64_t> settled;
+    std::atomic<unsigned> asked{0}, answered{0};
     bool running = false;
     int listener = -1, epoll = -1, wake = -1;
     std::map<std::string, std::uint64_t> names;
@@ -56,6 +82,11 @@ Hub& state() {
 }
 
 using Lock = std::unique_lock<std::mutex>;
+
+bool is_hello(const wire::Datagram& datagram) {
+    const std::optional<wire::Packet> packet = wire::unpack(datagram, false);
+    return packet && packet->kind == wire::Kind::kHello;
+}
 
 pid_t home_of(std::uint64_t id) {
     const auto it = state().home.find(id);
@@ -199,6 +230,7 @@ void kill_port(std::uint64_t id) {
         hub.holders.erase(it);
     }
     hub.destroyed.erase(id);
+    hub.settled.erase(id);
     std::erase_if(hub.names, [&](const auto& entry) { return entry.second == id; });
 }
 
@@ -248,6 +280,7 @@ void bury(pid_t dead) {
     }
     std::erase_if(hub.names, [&](const auto& entry) { return home_of(entry.second) == dead; });
     std::erase_if(hub.destroyed, [&](const auto& entry) { return home_of(entry.second) == dead; });
+    std::erase_if(hub.settled, [&](std::uint64_t id) { return home_of(id) == dead; });
     hub.tasks_held.erase(dead);
     for (auto& [holder, pids] : hub.tasks_held) pids.erase(dead);
     // Another fallback home would bounce frames for the dead port back here without end.
@@ -274,7 +307,9 @@ void accept_peers() {
     for (;;) {
         const int fd = ::accept4(state().listener, nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC);
         if (fd < 0) {
-            if (errno == EINTR) continue;
+            if (errno == EINTR || errno == ECONNABORTED) continue;
+            // Out of descriptors, it would be told of the same connection without end.
+            if (errno != EAGAIN && errno != EWOULDBLOCK) ::poll(nullptr, 0, 50);
             return;
         }
         ucred peer{};
@@ -289,6 +324,8 @@ void accept_peers() {
             ::epoll_ctl(state().epoll, EPOLL_CTL_DEL, old->second.fd, nullptr);
             ::close(old->second.fd);
             state().by_fd.erase(old->second.fd);
+            std::erase_if(state().gathering.waiting,
+                          [&](const auto& waiting) { return waiting.closed && waiting.fd == old->second.fd; });
             state().peers.erase(old);
             bury(peer.pid);
         }
@@ -305,16 +342,100 @@ void accept_peers() {
 }
 
 void read_peer(int fd, pid_t pid) {
-    for (;;) {
+    constexpr int kTurn = 64;
+    for (int taken = 0; taken < kTurn; ++taken) {
         std::optional<wire::Datagram> datagram = wire::receive(fd, false);
         if (datagram) {
-            route(std::move(*datagram), pid);
+            if (state().gathering.on && !is_hello(*datagram)) {
+                state().gathering.waiting.push_back({std::move(*datagram), fd, pid, false});
+            } else {
+                route(std::move(*datagram), pid);
+            }
             continue;
         }
         if (errno == EAGAIN || errno == EWOULDBLOCK) return;
         if (errno == EMSGSIZE) continue;
-        drop_peer(fd);
+        if (state().gathering.on) {
+            // After what it sent.
+            ::epoll_ctl(state().epoll, EPOLL_CTL_DEL, fd, nullptr);
+            state().gathering.waiting.push_back({{}, fd, pid, true});
+        } else {
+            drop_peer(fd);
+        }
         return;
+    }
+}
+
+// Needs the hub's mutex.
+void meet(const wire::Packet& hello, pid_t from) {
+    Hub& hub = state();
+    Gathering& now = hub.gathering;
+    if (!now.on) now.started = Clock::now();
+    now.on = true;
+    now.last = Clock::now();
+    if (!hello.name.empty()) {
+        hub.names.try_emplace(hello.name, hello.id);
+        now.named.push_back(hello.id);
+        return;
+    }
+    for (std::size_t i = 0; i < std::min(hello.moved.size(), hello.kept.size()); ++i) {
+        const std::uint64_t id = hello.moved[i];
+        if (static_cast<pid_t>(id >> 32) != from) hub.home[id] = from;
+        now.homed[id] = static_cast<std::uint32_t>(hello.kept[i]);
+        hub.settled.insert(id);
+    }
+    for (const std::uint64_t id : hello.sent) {
+        hub.holders[id][from] = 1;
+        now.held.emplace_back(id, from);
+    }
+    for (std::size_t i = 0; i + 1 < hello.watch.size(); i += 2) hub.destroyed[hello.watch[i]] = hello.watch[i + 1];
+}
+
+// Needs the hub's mutex. A connected maker isn't enough: its port may have moved to a process that isn't.
+bool all_met() {
+    const Gathering& now = state().gathering;
+    const auto at = Clock::now();
+    if (at - now.last < Gathering::kQuiet) return false;
+    if (at - now.started >= Gathering::kLongest) return true;
+    return std::ranges::none_of(now.held, [](const auto& held) {
+        const auto maker = static_cast<pid_t>(held.first >> 32);
+        return !state().settled.contains(held.first) && ::kill(maker, 0) == 0;
+    });
+}
+
+// What was on its way through the dead hub is lost: a right in it ends here, as with a message that is destroyed.
+void settle() {
+    std::deque<Gathering::Waiting> waiting;
+    {
+        Lock lock(state().mutex);
+        Hub& hub = state();
+        Gathering now = std::exchange(hub.gathering, {});
+        waiting = std::move(now.waiting);
+        for (const auto& [id, pid] : now.held) {
+            if (!hub.settled.contains(id)) {
+                kill_port(id);
+            } else if (!now.homed.contains(id)) {
+                post_to(home_of(id), wire::Kind::kRetain, id, 1);  // settled without this late one
+            }
+        }
+        for (const std::uint64_t id : now.named) {
+            if (!hub.settled.contains(id)) kill_port(id);
+        }
+        for (const auto& [id, counted] : now.homed) {
+            std::uint32_t held = 0;
+            if (const auto it = hub.holders.find(id); it != hub.holders.end()) {
+                for (const auto& [pid, count] : it->second) held += count;
+            }
+            if (counted > held) post_to(home_of(id), wire::Kind::kRelease, id, counted - held);
+            if (counted < held) post_to(home_of(id), wire::Kind::kRetain, id, held - counted);
+        }
+    }
+    for (Gathering::Waiting& next : waiting) {
+        if (next.closed) {
+            drop_peer(next.fd);
+        } else {
+            route(std::move(next.datagram), next.pid);
+        }
     }
 }
 
@@ -322,7 +443,9 @@ void run() {
     pthread_setname_np(pthread_self(), mach::kHubThread);
     epoll_event events[16];
     for (;;) {
-        const int count = ::epoll_wait(state().epoll, events, 16, -1);
+        const bool gathering = state().gathering.on;
+        const int count =
+            ::epoll_wait(state().epoll, events, 16, gathering ? static_cast<int>(Gathering::kCheck.count()) : -1);
         if (count < 0) {
             if (errno == EINTR) continue;
             return;
@@ -342,6 +465,7 @@ void run() {
                     inbox.swap(state().inbox);
                 }
                 for (const wire::Datagram& datagram : inbox) deliver_here(datagram);
+                state().answered = state().asked.load();
                 continue;
             }
             pid_t pid;
@@ -354,12 +478,18 @@ void run() {
             }
             if ((events[i].events & (EPOLLIN | EPOLLHUP | EPOLLRDHUP | EPOLLERR)) != 0) read_peer(fd, pid);
         }
+        bool met;
+        {
+            Lock lock(state().mutex);
+            met = state().gathering.on && all_met();
+        }
+        if (met) settle();
     }
 }
 
 }  // namespace
 
-bool start(const std::string& socket_path) {
+bool start(const std::string& socket_path, bool restored) {
     Lock lock(state().mutex);
     if (state().running) return true;
     sockaddr_un address{};
@@ -395,8 +525,18 @@ bool start(const std::string& socket_path) {
     state().epoll = epoll;
     state().wake = wake;
     state().running = true;
+    state().gathering.on = restored;
+    state().gathering.started = state().gathering.last = Clock::now();
     std::thread(run).detach();
     return true;
+}
+
+bool serving() {
+    constexpr unsigned kMissed = 10;
+    const unsigned asked = ++state().asked;
+    const std::uint64_t one = 1;
+    [[maybe_unused]] const ssize_t written = ::write(state().wake, &one, sizeof one);
+    return asked - state().answered <= kMissed;
 }
 
 void route(wire::Datagram datagram, pid_t from) {
@@ -533,6 +673,11 @@ void route(wire::Datagram datagram, pid_t from) {
         reply_to(static_cast<pid_t>(packet->other), packet->request, packet->code);
         return;
     }
+    case wire::Kind::kHello: {
+        Lock lock(state().mutex);
+        meet(*packet, from);
+        return;
+    }
     case wire::Kind::kReply: return;
     }
 }
@@ -540,7 +685,7 @@ void route(wire::Datagram datagram, pid_t from) {
 link::Reply check_in(const std::string& name, std::uint64_t id) {
     Lock lock(state().mutex);
     const auto it = state().names.find(name);
-    if (it != state().names.end() && live(it->second)) return {kBootstrapServiceActive, 0};
+    if (it != state().names.end() && it->second != id && live(it->second)) return {kBootstrapServiceActive, 0};
     state().names[name] = id;
     return {0, id};
 }

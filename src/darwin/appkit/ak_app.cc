@@ -822,6 +822,21 @@ Id event_with_cg_event(Class, Sel, Id source) {
     set_number_prop(event, "clickCount", static_cast<double>(from.clicks));
     return objc::autorelease(event);
 }
+Id event_cg_event(Id self, Sel) {
+    Point at{slot(self, "locationInWindow").v[0], slot(self, "locationInWindow").v[1]};
+    if (Id window = object_prop(self, "window"); window != nullptr) {
+        at.x += S(window).frame.origin.x;
+        at.y += S(window).frame.origin.y;
+    }
+    const auto number = [&](const char* key) { return static_cast<std::int64_t>(number_prop(self, key)); };
+    const cg::MouseEvent event{
+        .type = static_cast<std::uint32_t>(number("type")),
+        .flags = static_cast<std::uint64_t>(number("modifierFlags")),
+        .location = {at.x, screen_height() - at.y},
+        .button = number("buttonNumber"),
+        .clicks = number("clickCount")};
+    return objc::autorelease(cg::new_event(event, number("keyCode")));
+}
 Id event_other_with_type(Class, Sel, std::uint64_t type, Point location, std::uint64_t flags, double timestamp,
                          std::int64_t window_number, Id, std::int16_t subtype, std::int64_t data1, std::int64_t data2) {
     Id event =
@@ -1490,6 +1505,7 @@ void define_app() {
         .method(
             "copyWithZone:", +[](Id self, Sel, void*) { return objc::retain(self); })
         .method("pressure", event_pressure)
+        .method("CGEvent", event_cg_event)
         .cmethod("mouseLocation", mouse_location_class)
         .cmethod(
             "mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:",

@@ -117,8 +117,7 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
             lock = nightcap::instance::InstanceLock::acquire_within(dir->lock_path(), std::chrono::milliseconds(250));
         }
         if (lock && !lock->owned() && nightcap::instance::describe(*dir)) {
-            std::fputs("nightcap: Studio is already open, but busy\n", stderr);
-            *forwarded = true;
+            say("Studio is already open, but it isn't responding. Wait for it, or close it and open Studio again.");
             return std::nullopt;
         }
     }

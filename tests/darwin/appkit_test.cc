@@ -1238,6 +1238,7 @@ TEST_F(DarwinAppKitPopups, AFloatingDockPanelFollowsThePointerUntilTheButtonIsRe
     // The press was on the docked panel, so its window gets the whole drag.
     backend()->move_mouse(100, 800);
     send(window_, appkit::EventKind::kMouseDown);
+    EXPECT_EQ(call("_probe_event_to_cg"), 1);
     EXPECT_EQ(call("_probe_drag_floating_panel"), 1);
     const int moves = call("_probe_popup_moves");
     backend()->move_mouse(130, 790);

@@ -92,8 +92,16 @@ void set_spawn_runner(std::vector<std::string> command);
 void set_spawn_descriptor(std::string program, std::string variable, int descriptor);
 // Joins this process to the session's Mach messaging: the top process hosts it, a child links to it.
 void set_mach_session(const std::filesystem::path& instance_dir, bool child);
-// Hosts it in this process from now, for one that runs no client. False if it cannot listen.
-bool host_mach_session(const std::filesystem::path& instance_dir);
+// Hosts it in this process from now, for one that runs no client. False if it cannot listen. `restored` takes over
+// from a host that died: children tell it what they hold before it answers anyone.
+bool host_mach_session(const std::filesystem::path& instance_dir, bool restored);
+// Whether that host still gets through what it's sent. Asked at intervals; false once it has missed several.
+bool mach_session_serving();
+// Whether a child would find a host. True when that can't be told.
+bool mach_session_answers();
+// Lets a child outlive its session's host: called with no lock held, it starts another, or returns false to give up.
+using MachSessionRestorer = bool (*)();
+void set_mach_session_restorer(MachSessionRestorer restorer);
 
 struct SpawnRequest {
     std::string program;
