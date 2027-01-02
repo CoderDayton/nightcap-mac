@@ -272,7 +272,7 @@ TEST_F(ServicesBridgeTest, APickedCursorShowsUpAndResetGoesBackToRoblox) {
     const auto arrow = [&] { return replacements->cursors().front().toMap(); };
     replacements->load();
     ASSERT_TRUE(WaitFor([&] { return !replacements->busy(); }));
-    EXPECT_EQ(replacements->cursors().size(), 3);
+    EXPECT_EQ(replacements->cursors().size(), 4);
     EXPECT_EQ(replacements->sounds().size(), 8);
     EXPECT_FALSE(arrow()["custom"].toBool());
 

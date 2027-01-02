@@ -21,6 +21,7 @@ namespace fs = std::filesystem;
 constexpr std::string_view kArrow[] = {"ArrowFarCursor.png"};
 constexpr std::string_view kPointer[] = {"ArrowCursor.png"};
 constexpr std::string_view kText[] = {"IBeamCursor.png"};
+constexpr std::string_view kShiftLock[] = {"MouseLockedCursor.png"};
 // Older clients die with uuhhh.mp3, newer ones with ouch.ogg or oof.ogg.
 constexpr std::string_view kDeath[] = {"uuhhh.mp3", "ouch.ogg", "oof.ogg"};
 constexpr std::string_view kJump[] = {"action_jump.mp3"};
@@ -35,6 +36,7 @@ constexpr ReplacementSlot kSlots[] = {
     {"arrow", "Arrow", ReplacementKind::kCursor, kArrow},
     {"pointer", "Pointer", ReplacementKind::kCursor, kPointer},
     {"text", "Text", ReplacementKind::kCursor, kText},
+    {"shift_lock", "Shift lock", ReplacementKind::kCursor, kShiftLock},
     {"death", "Death", ReplacementKind::kSound, kDeath},
     {"jump", "Jump", ReplacementKind::kSound, kJump},
     {"landing", "Landing", ReplacementKind::kSound, kLanding},
