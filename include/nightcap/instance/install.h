@@ -8,6 +8,8 @@
 
 namespace nightcap::instance {
 
+// The file this process runs, or the one an update put in its place. Empty if it can't be read.
+std::filesystem::path running_program();
 std::filesystem::path install_identity();
 std::string install_key();
 // A short name for a path, the same every time.

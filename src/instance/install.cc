@@ -57,10 +57,21 @@ std::uint64_t fnv1a(std::string_view bytes) {
 
 }
 
-fs::path install_identity() {
+fs::path running_program() {
+    // What Linux adds to the name once an update has replaced the file.
+    constexpr std::string_view kReplaced = " (deleted)";
     std::error_code error;
-    const fs::path link = fs::read_symlink("/proc/self/exe", error);
-    if (error || link.empty()) return "nightcap";
+    fs::path link = fs::read_symlink("/proc/self/exe", error);
+    if (error) return {};
+    const std::string& text = link.native();
+    if (!text.ends_with(kReplaced) || fs::exists(link, error)) return link;
+    fs::path updated = text.substr(0, text.size() - kReplaced.size());
+    return fs::exists(updated, error) ? updated : link;
+}
+
+fs::path install_identity() {
+    const fs::path link = running_program();
+    if (link.empty()) return "nightcap";
     const fs::path exe = resolved(link);
     const std::optional<fs::path> appimage = absolute_variable("APPIMAGE");
     const std::optional<fs::path> appdir = absolute_variable("APPDIR");
