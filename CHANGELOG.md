@@ -25,6 +25,11 @@ This file lists Nightcap Mac's releases.
 - **Roblox's frame rate limit:** you get the rate you pick on PCs that take longer to put a frame on screen. A limit of
   144 could run at 135, and 240 at 210.
 
+### Sign-in
+
+- **Locked keyring:** the Player keeps your saved sign-in when your keyring is locked as it starts, and you're signed in
+  again next time it's unlocked. It used to be deleted. Roblox Studio keeps its saved Roblox cookie the same way.
+
 ## 0.3.4 - 2026-12-31
 
 ### Overlay

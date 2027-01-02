@@ -126,6 +126,7 @@ public:
     void post(std::vector<HttpCookie> cookies) {
         {
             const std::lock_guard lock(mutex_);
+            if (!credential_in(cookies).empty()) unread_.clear();
             pending_ = std::move(cookies);
             if (!started_) {
                 started_ = true;
@@ -150,10 +151,12 @@ public:
         written_credential_.reset();
         shared_ = shared;
         wipe_values(before_);
+        unread_.clear();
     }
 
-    void loaded(const std::vector<HttpCookie>& cookies) {
+    void loaded(const std::vector<HttpCookie>& cookies, std::vector<HttpCookie> unread) {
         const std::lock_guard lock(mutex_);
+        unread_ = std::move(unread);
         if (shared_) before_ = cookies;
     }
 
@@ -171,11 +174,12 @@ private:
             const bool shared = shared_;
             std::vector<HttpCookie> before = std::move(before_);
             before_.clear();
+            const std::vector<HttpCookie> unread = unread_;
             lock.unlock();
             if (shared) {
                 write_cookie_changes(jar_file, credential_file, before, cookies);
             } else {
-                write_cookies(jar_file, credential_file, cookies, &written_credential_);
+                write_cookies(jar_file, credential_file, cookies, &written_credential_, unread);
             }
             wipe_values(before);
             if (!shared) wipe_values(cookies);
@@ -193,6 +197,7 @@ private:
     bool started_ = false;
     bool shared_ = false;
     std::vector<HttpCookie> before_;  // shared files only: this process's cookies as it last loaded or saved them
+    std::vector<HttpCookie> unread_;  // a saved sign-in that couldn't be read at start, kept until there is a new one
     std::optional<std::string> written_credential_;
 };
 
@@ -211,10 +216,11 @@ SignInChange track_sign_in(const std::vector<HttpCookie>& cookies) {
 }
 
 std::vector<HttpCookie> load_installed() {
-    std::vector<HttpCookie> cookies = load_cookies(writer().jar_file, writer().credential_file);
+    std::vector<HttpCookie> unread;
+    std::vector<HttpCookie> cookies = load_cookies(writer().jar_file, writer().credential_file, &unread);
     if (!credential_in(cookies).empty()) std::fprintf(stderr, "[auth] restored the saved sign-in\n");
     (void)track_sign_in(cookies);
-    writer().loaded(cookies);
+    writer().loaded(cookies, std::move(unread));
     return cookies;
 }
 
@@ -225,9 +231,9 @@ void save_installed(const std::vector<HttpCookie>& cookies) {
     if (change != SignInChange::kNone && observer != nullptr) observer(change);
 }
 
-// `complete` turns false when something saved could not be read.
+// `complete` turns false when the saved cookies could not be read, and `unread` gets a sign-in that couldn't be.
 std::vector<HttpCookie> read_saved(const std::filesystem::path& jar_file, const std::filesystem::path& credential_file,
-                                   bool& complete) {
+                                   bool& complete, std::vector<HttpCookie>& unread) {
     Result<auth::PrivateRead> stored_jar = auth::read_private_file(jar_file);
     std::string text;
     if (!stored_jar) {
@@ -242,6 +248,7 @@ std::vector<HttpCookie> read_saved(const std::filesystem::path& jar_file, const 
     std::vector<HttpCookie> cookies;
     std::optional<std::string> sign_in;
     bool sign_in_loaded = false;
+    bool sign_in_unread = false;
     for (const auth::Cookie& saved : jar.cookies()) {
         HttpCookie cookie{saved.name, saved.value,  saved.domain,
                           saved.path, saved.secure, static_cast<double>(saved.expires)};
@@ -251,12 +258,15 @@ std::vector<HttpCookie> read_saved(const std::filesystem::path& jar_file, const 
                 Result<std::optional<std::string>> credential = credential_store(credential_file).load();
                 if (!credential) {
                     std::fprintf(stderr, "[auth] saved sign-in not loaded: %s\n", credential.error().message.c_str());
-                    complete = false;
+                    sign_in_unread = true;
                 } else if (credential->has_value()) {
                     sign_in = std::move(**credential);
                 }
             }
-            if (!sign_in) continue;
+            if (!sign_in) {
+                if (sign_in_unread) unread.push_back(std::move(cookie));
+                continue;
+            }
             cookie.value = *sign_in;
         }
         cookies.push_back(std::move(cookie));
@@ -268,13 +278,15 @@ std::vector<HttpCookie> read_saved(const std::filesystem::path& jar_file, const 
 }
 
 std::vector<HttpCookie> load_cookies(const std::filesystem::path& jar_file,
-                                     const std::filesystem::path& credential_file) {
+                                     const std::filesystem::path& credential_file, std::vector<HttpCookie>* unread) {
     bool complete = true;
-    return read_saved(jar_file, credential_file, complete);
+    std::vector<HttpCookie> ignored;
+    return read_saved(jar_file, credential_file, complete, unread != nullptr ? *unread : ignored);
 }
 
 void write_cookies(const std::filesystem::path& jar_file, const std::filesystem::path& credential_file,
-                   const std::vector<HttpCookie>& cookies, std::optional<std::string>* written_credential) {
+                   const std::vector<HttpCookie>& cookies, std::optional<std::string>* written_credential,
+                   const std::vector<HttpCookie>& unread) {
     const std::int64_t now = static_cast<std::int64_t>(std::time(nullptr));
     std::vector<auth::Cookie> entries;
     const HttpCookie* credential = nullptr;
@@ -285,7 +297,8 @@ void write_cookies(const std::filesystem::path& jar_file, const std::filesystem:
              static_cast<std::int64_t>(cookie.expires)});
     }
     std::string value = credential != nullptr ? credential->value : std::string();
-    if (written_credential == nullptr || *written_credential != value) {
+    const bool keeps_unread = value.empty() && !unread.empty();
+    if (!keeps_unread && (written_credential == nullptr || *written_credential != value)) {
         bool stored = true;
         if (value.empty()) {
             clear_credential(credential_file);
@@ -299,6 +312,11 @@ void write_cookies(const std::filesystem::path& jar_file, const std::filesystem:
         }
     }
     wipe(value);
+    if (keeps_unread) {
+        for (const HttpCookie& c : unread) {
+            entries.push_back({c.name, {}, c.domain, c.path, false, c.secure, static_cast<std::int64_t>(c.expires)});
+        }
+    }
     auth::CookieJar jar;
     jar.replace(std::move(entries), now);
     std::string json = jar.serialize();
@@ -312,16 +330,19 @@ void write_cookie_changes(const std::filesystem::path& jar_file, const std::file
                           const std::vector<HttpCookie>& before, const std::vector<HttpCookie>& now) {
     const JarLock lock(jar_file);
     bool complete = true;
-    std::vector<HttpCookie> saved = read_saved(jar_file, credential_file, complete);
-    // With part of it unreadable, this process's own list is the best there is.
-    std::optional<std::string> written(complete ? credential_in(saved) : credential_in(before));
+    std::vector<HttpCookie> unread;
+    std::vector<HttpCookie> saved = read_saved(jar_file, credential_file, complete, unread);
+    // What can't be read is taken to be what this process has.
+    std::optional<std::string> written(complete && unread.empty() ? credential_in(saved) : credential_in(before));
+    const bool signed_out = !credential_in(before).empty() && credential_in(now).empty();
+    if (signed_out) unread.clear();
     if (complete) {
         apply_changes(before, now, saved);
     } else {
         wipe_values(saved);
         saved = now;
     }
-    write_cookies(jar_file, credential_file, saved, &written);
+    write_cookies(jar_file, credential_file, saved, &written, unread);
     if (written) wipe(*written);
     wipe_values(saved);
 }

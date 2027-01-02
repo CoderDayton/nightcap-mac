@@ -164,8 +164,24 @@ protected:
     void saved_before(const std::vector<HttpCookie>& cookies) const {
         write_cookies(paths_->cookie_jar_file(), paths_->cookie_file(), cookies);
     }
-    darwin::CookieStore install() {
-        const darwin::CookieStore store = install_cookie_storage(environment_, *paths_);
+    std::string saved_sign_in() const {
+        for (const HttpCookie& cookie : load_cookies(paths_->cookie_jar_file(), paths_->cookie_file())) {
+            if (cookie.name == auth::kSignInCookie) return cookie.value;
+        }
+        return {};
+    }
+    // A link is never followed, so the sign-in is there and can't be read, as in a locked keyring.
+    void lock_sign_in() const {
+        std::filesystem::rename(paths_->cookie_file(), root_ / "aside");
+        std::filesystem::create_symlink(root_ / "aside", paths_->cookie_file());
+    }
+    void unlock_sign_in() const {
+        ASSERT_TRUE(std::filesystem::is_symlink(paths_->cookie_file()));
+        std::filesystem::rename(root_ / "aside", paths_->cookie_file());
+    }
+    darwin::CookieStore install(bool shared = false) {
+        const darwin::CookieStore store =
+            install_cookie_storage(environment_, paths_->cookie_jar_file(), paths_->cookie_file(), shared);
         set_sign_in_observer([](SignInChange change) { seen_changes().push_back(change); });
         return store;
     }
@@ -192,6 +208,49 @@ TEST_F(InstalledCookieStorageTest, TellsOfTheFirstSignInOfASignedOutStart) {
     store.save({sign_in("_|second")});
     EXPECT_EQ(seen_changes(), (std::vector<SignInChange>{SignInChange::kFirstSignIn, SignInChange::kSignedIn}));
 }
+
+// Studio's files are shared, the Player's aren't.
+class LockedSignInTest : public InstalledCookieStorageTest, public ::testing::WithParamInterface<bool> {};
+
+TEST_P(LockedSignInTest, IsKeptForNextTime) {
+    saved_before({sign_in("_|first")});
+    lock_sign_in();
+    const darwin::CookieStore store = install(GetParam());
+    ASSERT_TRUE(store.load().empty());
+    store.save({{"RBXEventTrackerV2", "browserid=1", ".roblox.com", "/", false, kLater}});
+    flush_cookie_storage();
+    ASSERT_NO_FATAL_FAILURE(unlock_sign_in());
+    EXPECT_EQ(saved_sign_in(), "_|first");
+}
+
+TEST_P(LockedSignInTest, IsReplacedByANewOne) {
+    saved_before({sign_in("_|first")});
+    lock_sign_in();
+    const darwin::CookieStore store = install(GetParam());
+    ASSERT_TRUE(store.load().empty());
+    unlock_sign_in();
+    store.save({sign_in("_|second")});
+    flush_cookie_storage();
+    EXPECT_EQ(saved_sign_in(), "_|second");
+    store.save({});
+    flush_cookie_storage();
+    EXPECT_EQ(saved_sign_in(), "") << "signing out doesn't bring the old one back";
+    EXPECT_FALSE(std::filesystem::exists(paths_->cookie_file()));
+}
+
+TEST_P(LockedSignInTest, IsRemovedBySigningOutOfIt) {
+    saved_before({sign_in("_|first")});
+    const darwin::CookieStore store = install(GetParam());
+    ASSERT_EQ(store.load().size(), 1U);
+    lock_sign_in();
+    store.save({});
+    flush_cookie_storage();
+    EXPECT_FALSE(std::filesystem::is_symlink(paths_->cookie_file()));
+    EXPECT_EQ(saved_sign_in(), "");
+}
+
+INSTANTIATE_TEST_SUITE_P(Apps, LockedSignInTest, ::testing::Bool(),
+                         [](const auto& app) { return std::string(app.param ? "Studio" : "Player"); });
 
 // The sign-in still reaches the disk, so a restart starts as the new account.
 TEST_F(InstalledCookieStorageTest, SavesTheNewSignInBeforeARestartReadsIt) {
