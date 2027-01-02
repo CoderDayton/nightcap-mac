@@ -34,10 +34,10 @@ first launch.
 
 ## Two editions
 
-| Edition | Runs | Repo |
-|---|---|---|
-| Nightcap Android | Roblox's Android app | [CoderDayton/nightcap](https://github.com/CoderDayton/nightcap) |
-| Nightcap Mac | Roblox's macOS desktop client | this repo |
+| Edition          | Runs                          | Repo                                                            |
+| ---------------- | ----------------------------- | --------------------------------------------------------------- |
+| Nightcap Android | Roblox's Android app          | [CoderDayton/nightcap](https://github.com/CoderDayton/nightcap) |
+| Nightcap Mac     | Roblox's macOS desktop client | this repo                                                       |
 
 ## Highlights
 
@@ -254,4 +254,6 @@ LTC: `LdABR2ELRYrUESWZWrEk1uNx38gHHMuHUU`
 
 ## License
 
-[GPL-3.0-or-later](LICENSE).
+Copyright (C) 2026-2027 CoderDayton
+
+This project is licensed under the GNU General Public License v3.0 or later. See the [LICENSE](LICENSE) file for details.
