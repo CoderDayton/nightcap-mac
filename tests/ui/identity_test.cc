@@ -3,8 +3,12 @@
 
 #include <gtest/gtest.h>
 
+#include <memory>
+
 #include <QGuiApplication>
 #include <QPalette>
+#include <QQmlComponent>
+#include <QQmlEngine>
 #include <QQuickStyle>
 #include <QStyleHints>
 #include <QWindow>
@@ -131,10 +135,21 @@ TEST(OwnColors, ADesktopThemeChangeChoosesTheColorsAgain) {
 
 // Plasma names org.kde.breeze, whose Kirigami plugin reads KDE's color scheme and never Nightcap's palette.
 TEST(ControlsStyle, TheLauncherKeepsItsOwnStyleOverTheDesktops) {
-    if (qEnvironmentVariableIsSet("QT_QUICK_CONTROLS_STYLE")) GTEST_SKIP() << "QT_QUICK_CONTROLS_STYLE is set";
     QQuickStyle::setStyle(QStringLiteral("org.kde.breeze"));
     ChooseControlsStyle();
     EXPECT_EQ(QQuickStyle::name(), QStringLiteral("Fusion"));
+}
+
+// A desktop can export a style the AppImage doesn't carry, and then no window loads.
+TEST(ControlsStyle, AStyleNamedByTheEnvironmentDoesNotStopControlsLoading) {
+    qputenv("QT_QUICK_CONTROLS_STYLE", "org.example.missing");
+    ChooseControlsStyle();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData("import QtQuick.Controls\nButton {}", QUrl());
+    const std::unique_ptr<QObject> button(component.create());
+    EXPECT_NE(button, nullptr) << component.errorString().toStdString();
+    qunsetenv("QT_QUICK_CONTROLS_STYLE");
 }
 
 TEST(ColorScheme, ThePortalThemeIsUsedOutsidePlasmaUnlessOneIsChosen) {
