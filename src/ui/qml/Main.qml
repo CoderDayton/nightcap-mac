@@ -27,6 +27,8 @@ QQC2.ApplicationWindow {
     readonly property bool unsaved: window.backend.fflags.dirty
     // Set once the user agreed to stop an update by closing.
     property bool closeWhileUpdating: false
+    // Set by a real quit, so the tray doesn't keep the launcher instead.
+    property bool quitting: false
 
     // Ours over the page area, with resize edges, unless launcher.system_title_bar asks for the desktop's.
     readonly property bool ownTitleBar: {
@@ -242,6 +244,7 @@ QQC2.ApplicationWindow {
     }
     onClosing: close => {
         window.backend.config.flush()
+        window.quitting = false
         // Unsaved flags ask first, so stopping an update never discards them unasked.
         if (window.unsaved) {
             close.accepted = false
@@ -297,7 +300,10 @@ QQC2.ApplicationWindow {
     }
     Shortcut {
         sequences: [StandardKey.Quit]
-        onActivated: window.close()
+        onActivated: {
+            window.quitting = true
+            window.close()
+        }
     }
     Shortcut {
         sequence: "Ctrl+1"
@@ -365,6 +371,7 @@ QQC2.ApplicationWindow {
         destructive: true
         onAccepted: {
             window.closeWhileUpdating = true
+            window.quitting = true
             window.close()
         }
     }
@@ -390,6 +397,7 @@ QQC2.ApplicationWindow {
                 if (guard.targetSide !== "")
                     window.backend.side = guard.targetSide
             } else {
+                window.quitting = true
                 window.close()
             }
         }

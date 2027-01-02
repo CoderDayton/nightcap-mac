@@ -4,6 +4,14 @@ This file lists Nightcap Mac's releases.
 
 ## 0.3.5 - unreleased
 
+### Launcher
+
+- **Tray icon:** it's there whenever the launcher is running, with its window open or hidden. It used to show only
+  after Minimize to tray.
+- **Minimize to tray:** closing the launcher during a game keeps it in the tray. It used to quit.
+- **Tray menu:** Open Launcher, Show Server Location, Copy Server Link, Rejoin Last Server, Close Game and Close
+  Launcher.
+
 ### Overlay
 
 - **Controller overlay triggers:** they fill as far as you pull them, and ease back when you let go. They used to light

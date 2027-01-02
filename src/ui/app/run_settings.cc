@@ -18,6 +18,7 @@
 #include "app/run.h"
 #include "app/settings_app.h"
 #include "app/single_instance.h"
+#include "app/tray.h"
 #include "bridge/backend.h"
 #include "nightcap/config/load.h"
 #include "nightcap/instance/instance_dir.h"
@@ -66,7 +67,9 @@ int Open(const Arguments& arguments, int& argc, char** argv, const QElapsedTimer
     });
     QObject::connect(
         &backend, &Backend::reopenRequested, &application, [] { QCoreApplication::exit(0); }, Qt::QueuedConnection);
-    AfterPlay after_play(&backend, &settings);
+    Tray tray(&backend, &settings);
+    tray.Show();
+    AfterPlay after_play(&backend, &settings, &tray);
     instance.Watch();
     ReportFirstFrame(settings.window(), started);
     const int code = QCoreApplication::exec();

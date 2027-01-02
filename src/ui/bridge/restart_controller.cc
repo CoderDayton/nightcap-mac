@@ -3,6 +3,8 @@
 
 #include "bridge/restart_controller.h"
 
+#include <cstdio>
+
 #include "bridge/value_convert.h"
 
 namespace nightcap::ui {
@@ -82,6 +84,15 @@ void RestartController::stop() {
             if (!result) error_ = ToQString(result.error().message);
             emit changed();
             probe();
+        });
+}
+
+void RestartController::showLocation() {
+    worker_->Run(
+        this, [running = running_](std::stop_token) { return running.ShowLocation(); },
+        [](Result<void> result) {
+            if (result) return;
+            std::fprintf(stderr, "[launcher] can't show the server location: %s\n", result.error().message.c_str());
         });
 }
 

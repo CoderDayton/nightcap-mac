@@ -43,6 +43,8 @@ public:
     bool OnPlace(std::uint64_t generation, const std::string& place);
     void OnFrames(std::uint64_t presented, int interval_ms);
     void OnPing(std::optional<int> ms);
+    // The popup again, as long as when the place was found. False while this server's place isn't known.
+    bool ShowPlace();
 
     // From an earlier run, until this one joins a server.
     void SetLastPlace(const std::string& place);

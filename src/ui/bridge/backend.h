@@ -187,6 +187,8 @@ public:
     UpdatesController* updates() const { return updates_; }
     NightcapUpdatesController* nightcapUpdates() const { return nightcap_updates_; }
     RestartController* restart() const { return restart_; }
+    bool showsServerLocation() const { return StoredBool("overlay.location"); }
+    QString afterPlay() const { return Stored("launcher.after_play"); }
     LaunchController* launch() const { return launch_; }
     StudioController* studio() const { return studio_; }
     QString side() const { return side_; }

@@ -24,6 +24,7 @@
 #ifdef NIGHTCAP_HAS_NETWORK_GIO
 #include "nightcap/network/system_proxy.h"
 #endif
+#include "nightcap/session/game_watch.h"
 #include "nightcap/session/live_config.h"
 #include "studio/client_files.h"
 #include "studio/instances.h"
@@ -194,6 +195,7 @@ std::optional<Session> start_session(const nightcap::runtime::Environment& envir
         if (studio) channel_options = studio_channel_options();
         channel_options.on_quit = quit_app;
         channel_options.on_restart = restart_self;
+        if (!studio) channel_options.on_show_location = nightcap::session::GameWatch::ShowServerLocation;
         auto started = nightcap::instance::Channel::start(*dir, std::move(channel_options),
                                                           opens_link ? std::optional<std::string>(link) : std::nullopt);
         if (started) {

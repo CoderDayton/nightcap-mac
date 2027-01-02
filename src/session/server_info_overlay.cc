@@ -494,6 +494,15 @@ void ServerInfoOverlay::OnGameEvent(const GameEvent& event) {
     state_->signal->changed.notify_all();
 }
 
+void ServerInfoOverlay::ShowPlace() {
+    {
+        const std::lock_guard guard(state_->lock);
+        if (!state_->stats.ShowPlace()) return;
+        state_->signal->woken = true;
+    }
+    state_->signal->changed.notify_all();
+}
+
 bool ServerInfoOverlay::worker_running() const { return state_->running; }
 
 }

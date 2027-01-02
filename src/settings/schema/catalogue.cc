@@ -518,7 +518,8 @@ std::vector<Setting> Rows() {
                "The app menu entry starts Roblox without the launcher. Open Launcher in the entry's menu still opens "
                "it, and Roblox links always go straight to the game."),
         Pick("launcher.after_play", "After Play",
-             "What the launcher does once the game window shows. Without a tray, Minimize to tray minimizes.",
+             "What the launcher does once the game window shows. With Minimize to tray, closing it during a game "
+             "puts it back there. Without a tray, it minimizes.",
              kAfterPlay),
         {.key = "launcher.reopen_after_game",
          .control = Control::kToggle,
