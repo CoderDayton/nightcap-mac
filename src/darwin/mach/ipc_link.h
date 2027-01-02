@@ -55,7 +55,9 @@ inline constexpr std::uint32_t kForwarded = 1;
 
 namespace hub {
 
-bool start(const std::string& socket_path);
+// `restored`: waits for the last hub's processes to say what they hold (kHello) before it answers.
+bool start(const std::string& socket_path, bool restored = false);
+bool serving();
 void route(wire::Datagram datagram, pid_t from);
 link::Reply check_in(const std::string& name, std::uint64_t id);
 link::Reply look_up(const std::string& name, pid_t from);

@@ -31,10 +31,10 @@ namespace {
 
 // Nightcap starts itself for some jobs beside the client. The exit status when this process is one of them.
 std::optional<int> run_as_helper() {
-    if (const char* ready = std::getenv(kStudioHubVariable); ready != nullptr) {
-        const int pipe = std::atoi(ready);
+    if (const char* set = std::getenv(kStudioHubVariable); set != nullptr) {
+        const std::string variable = set;
         unsetenv(kStudioHubVariable);
-        return run_studio_hub(pipe);
+        return run_studio_hub(variable);
     }
     const std::string watch_variable(diagnostics::kSupportWatchVariable);
     if (std::getenv(watch_variable.c_str()) != nullptr) {

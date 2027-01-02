@@ -486,7 +486,30 @@ if(NIGHTCAP_MACHO_FIXTURES_FOUND)
       TIMEOUT 60
       ENVIRONMENT "COPY_FIRST_CLOSES=${close};NIGHTCAP_KEYRING=0;HOME=${copy_run};XDG_CONFIG_HOME=${copy_run}/config;XDG_STATE_HOME=${copy_run}/state;XDG_DATA_HOME=${copy_run}/data;XDG_CACHE_HOME=${copy_run}/cache;NIGHTCAP_CONFIG_ROOT=${copy_run}/config/nightcap;NIGHTCAP_STATE_ROOT=${copy_run}/state/nightcap;NIGHTCAP_CACHE_ROOT=${copy_run}/cache/nightcap")
   endforeach()
+  # The messaging's own process can be killed too. What's asked of it afterwards is still answered.
+  set(copy_run "${CMAKE_CURRENT_BINARY_DIR}/run_studio_copy_hub")
+  set(copy_program "${copy_run}/RobloxStudio.app/Contents/MacOS/RobloxStudio")
+  set(copy_hubs "for p in $(pgrep -f '[-]-studio-hub'); do grep -qzx 'XDG_STATE_HOME=${copy_run}/state' /proc/$p/environ 2>/dev/null")
+  add_test(NAME nightcap_studio_copies_restart_lost_messaging COMMAND sh -c
+    "rm -rf -- '${copy_run}' && mkdir -p '${copy_run}/RobloxStudio.app/Contents/MacOS' && cp '${fixture_dir}/studio_copy_outlives' '${copy_program}' && { '$<TARGET_FILE:nightcap>' --headless '${copy_program}' > '${copy_run}/out' 2>&1 & i=0; until grep -q 'second: menus' '${copy_run}/out' || [ $i -ge 200 ]; do sleep 0.1; i=$((i+1)); done; ${copy_hubs} && kill -9 $p && echo 'killed the messaging'; done; until grep -q 'third: finds' '${copy_run}/out' || [ $i -ge 400 ]; do sleep 0.1; i=$((i+1)); done; sleep 2; cat '${copy_run}/out'; ${copy_hubs} && echo 'messaging left running'; done; true; }")
+  set_tests_properties(nightcap_studio_copies_restart_lost_messaging PROPERTIES
+    PASS_REGULAR_EXPRESSION "killed the messaging.*second: finds first=1102\\..*second: checks in=0\\..*third: finds second=0\\."
+    FAIL_REGULAR_EXPRESSION "messaging left running"
+    TIMEOUT 60
+    ENVIRONMENT "COPY_FIRST_CLOSES=kill;NIGHTCAP_KEYRING=0;HOME=${copy_run};XDG_CONFIG_HOME=${copy_run}/config;XDG_STATE_HOME=${copy_run}/state;XDG_DATA_HOME=${copy_run}/data;XDG_CACHE_HOME=${copy_run}/cache;NIGHTCAP_CONFIG_ROOT=${copy_run}/config/nightcap;NIGHTCAP_STATE_ROOT=${copy_run}/state/nightcap;NIGHTCAP_CACHE_ROOT=${copy_run}/cache/nightcap")
   add_dependencies(darwin_test darwin_fixture_studio_copy_outlives)
+  nightcap_macho_fixture(darwin_fixture_studio_hub_lost
+    SOURCES darwin/fixtures/studio_hub_lost.c
+    LINK "${libsystem_tbd}"
+    OUTPUT "${fixture_dir}/studio_hub_lost")
+  set(copy_run "${CMAKE_CURRENT_BINARY_DIR}/run_studio_hub_lost")
+  add_test(NAME nightcap_studio_copies_keep_their_links COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/run/studio_hub_lost.sh"
+    "$<TARGET_FILE:nightcap>" "${fixture_dir}/studio_hub_lost" "${copy_run}")
+  set_tests_properties(nightcap_studio_copies_keep_their_links PROPERTIES
+    PASS_REGULAR_EXPRESSION "killed\nrunning: 1\nkilled\nrunning: 1\nkilled\nrunning: 1\ndeleted the socket\nrunning: 1\nended: 0\n.*first: last=120\\..*first: most came=1\\..*second: failed=0\\..*second: finds first=0\\..*first: told=0 of no senders=1\\..*first: finds second=0\\..*left running: 0"
+    TIMEOUT 90
+    ENVIRONMENT "NIGHTCAP_KEYRING=0;HOME=${copy_run};XDG_CONFIG_HOME=${copy_run}/config;XDG_STATE_HOME=${copy_run}/state;XDG_DATA_HOME=${copy_run}/data;XDG_CACHE_HOME=${copy_run}/cache;NIGHTCAP_CONFIG_ROOT=${copy_run}/config/nightcap;NIGHTCAP_STATE_ROOT=${copy_run}/state/nightcap;NIGHTCAP_CACHE_ROOT=${copy_run}/cache/nightcap")
+  add_dependencies(darwin_test darwin_fixture_studio_hub_lost)
   nightcap_macho_fixture(darwin_fixture_studio_helper_path
     SOURCES darwin/fixtures/studio_helper_path.c
     LINK "${libsystem_tbd}"

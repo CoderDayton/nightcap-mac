@@ -82,6 +82,9 @@ void set_up_children(const Start& start) {
     if (const auto dir = instance::InstanceDir::from_environment()) {
         const bool hosted_elsewhere = start.studio && !start.command.child && start_studio_hub(self_program());
         darwin::set_mach_session(dir->sockets(), start.command.child || hosted_elsewhere);
+        // Studio's helpers, its crash handler among them, are in its instance folder too.
+        const bool studio_family = start.studio || dir->path() == start.paths.state_root() / "studio";
+        if (studio_family && (start.command.child || hosted_elsewhere)) keep_studio_hub(self_program(), *dir);
     }
 }
 
