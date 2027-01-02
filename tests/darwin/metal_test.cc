@@ -333,12 +333,13 @@ TEST_F(DarwinMetal, ASlowPresentCallDoesNotLowerTheMinimumDurationRate) {
     LoadWithGpu();
     if (IsSkipped()) return;
     ASSERT_EQ(call("_probe_layer_setup"), 1);
-    g_present_call_us = 5000;
+    g_present_call_us = 8000;
     const int interval_us = call("_probe_layer_paced");
     g_present_call_us = 0;
-    std::printf("  1/60 s minimum, 5 ms present call: %d us between frames\n", interval_us);
+    std::printf("  1/60 s minimum, 8 ms present call: %d us between frames\n", interval_us);
     EXPECT_GT(interval_us, 0);
-    EXPECT_LE(interval_us, 18000);
+    // Counting the call would make it about 23700. A busy machine on software Vulkan paces up to 2 ms late by itself.
+    EXPECT_LE(interval_us, 20000);
 }
 
 #if NIGHTCAP_TEST_TEXTURE_OVERRIDES
