@@ -39,6 +39,7 @@ This file lists Nightcap Mac's releases.
 - **More windows:** New and Open from Roblox could show Studio's splash for a moment and then open nothing, until every
   Studio was closed. If the process that connects Studio's windows is closed or crashes, it starts again at once and the
   open windows carry on.
+- **Studio not responding:** opening Studio while the open one is frozen now says so. It used to do nothing.
 
 ## 0.3.4 - 2026-12-31
 
