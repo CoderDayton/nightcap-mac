@@ -174,9 +174,9 @@ bool ChooseRenderer(bool gpu) {
 }
 
 void ChooseControlsStyle() {
-    // Also over the desktop's pick: Kirigami follows the style's own colors (KDE's scheme under org.kde.breeze)
-    // in place of the palette that carries the launcher theme's colors.
-    if (qEnvironmentVariableIsSet("QT_QUICK_CONTROLS_STYLE")) return;
+    // Over the desktop's pick and QT_QUICK_CONTROLS_STYLE: Kirigami follows the style's own colors (KDE's scheme
+    // under org.kde.breeze) in place of the palette with the launcher theme's colors, and a style the AppImage
+    // lacks stops every window from loading.
     QQuickStyle::setStyle(QStringLiteral("Fusion"));
 }
 

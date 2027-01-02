@@ -6,6 +6,8 @@ This file lists Nightcap Mac's releases.
 
 ### Launcher
 
+- **Launcher won't open:** on desktops that set `QT_QUICK_CONTROLS_STYLE`, it could fail with `No module named
+  "Nightcap"`. It now always uses its own style.
 - **Tray icon:** it's there whenever the launcher is running, with its window open or hidden. It used to show only
   after Minimize to tray.
 - **Minimize to tray:** closing the launcher during a game keeps it in the tray. It used to quit.
