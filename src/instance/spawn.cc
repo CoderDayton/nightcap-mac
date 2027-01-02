@@ -4,7 +4,9 @@
 #include "nightcap/instance/spawn.h"
 
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -120,20 +122,31 @@ void exec_with_defaults(const Prepared& prepared) {
     ::_exit(127);
 }
 
-[[noreturn]] void run_after_exit(const Prepared& prepared, int read_end, std::string_view failure) {
-    constexpr int kWaitDescriptor = 3;
+// Closes everything past stderr but these two.
+void close_all_but(int first, int second) {
+    unsigned next = STDERR_FILENO + 1;
+    for (const int kept : {std::min(first, second), std::max(first, second)}) {
+        const auto at = static_cast<unsigned>(kept);
+        if (at > next) ::close_range(next, at - 1, 0);
+        next = std::max(next, at + 1);
+    }
+    ::close_range(next, ~0U, 0);
+}
+
+[[noreturn]] void run_after_exit(const Prepared& prepared, int read_end, int parent, std::string_view failure) {
     reset_signals();
-    if (read_end != kWaitDescriptor && ::dup2(read_end, kWaitDescriptor) < 0) ::_exit(127);
-    ::fcntl(kWaitDescriptor, F_SETFD, FD_CLOEXEC);
-    ::close_range(kWaitDescriptor + 1, ~0U, 0);
+    close_all_but(read_end, parent >= 0 ? parent : read_end);
     ::setsid();
     char byte;
     for (;;) {
-        const ssize_t n = ::read(kWaitDescriptor, &byte, 1);
+        const ssize_t n = ::read(read_end, &byte, 1);
         if (n == 0) break;
         if (n < 0 && errno != EINTR) break;
     }
-    ::close(kWaitDescriptor);
+    // The kernel can close the pipe before it frees the parent's instance lock. Once the parent is gone, both are.
+    struct pollfd gone{parent, POLLIN, 0};
+    while (parent >= 0 && ::poll(&gone, 1, -1) < 0 && errno == EINTR) {
+    }
     exec_with_defaults(prepared);
     (void)!::write(STDERR_FILENO, failure.data(), failure.size());
     ::_exit(127);
@@ -209,6 +222,8 @@ Result<void> spawn_after_exit(const LaunchCommand& command) {
     const std::string failure = "nightcap: cannot start " + prepared.program + "\n";
     int ends[2];
     if (::pipe2(ends, O_CLOEXEC) != 0) return cannot_start(prepared.program, errno);
+    // Close-on-exec by itself. Without it, as on a kernel that has none, the pipe alone decides.
+    const UniqueFd self(static_cast<int>(::syscall(SYS_pidfd_open, ::getpid(), 0)));
     const pid_t child = ::_Fork();
     if (child < 0) {
         const int error = errno;
@@ -216,7 +231,7 @@ Result<void> spawn_after_exit(const LaunchCommand& command) {
         ::close(ends[1]);
         return cannot_start(prepared.program, error);
     }
-    if (child == 0) run_after_exit(prepared, ends[0], failure);
+    if (child == 0) run_after_exit(prepared, ends[0], self.get(), failure);
     ::close(ends[0]);
     return {};
 }

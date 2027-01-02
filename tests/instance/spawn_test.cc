@@ -169,6 +169,33 @@ TEST(SpawnTest, SpawnAfterExitStartsOnlyOnceTheParentHasExited) {
     EXPECT_NE(report.find("marker=present\n"), std::string::npos) << report;
 }
 
+// As the kernel does when the pipe goes before the instance lock.
+TEST(SpawnTest, SpawnAfterExitOutwaitsAParentThatClosedEverything) {
+    TempDir temp;
+    const fs::path script = testing::write_report_script(temp.path());
+    const fs::path out = temp.path() / "out.txt";
+    const fs::path marker = temp.path() / "gone.txt";
+    const pid_t parent = ::fork();
+    ASSERT_GE(parent, 0);
+    if (parent == 0) {
+        const Result<void> started = spawn_after_exit(
+            {script,
+             {script.string()},
+             {"OUT=" + out.string(), "MARKER=" + marker.string(), "PATH=/usr/bin:/bin"},
+             temp.path()});
+        ::close_range(3, ~0U, 0);
+        ::usleep(300 * 1000);
+        testing::put(marker, "gone");
+        ::_exit(started ? 0 : 2);
+    }
+    int status = 0;
+    ASSERT_EQ(::waitpid(parent, &status, 0), parent);
+    ASSERT_TRUE(WIFEXITED(status));
+    EXPECT_EQ(WEXITSTATUS(status), 0);
+    const std::string report = testing::wait_for_file(out);
+    EXPECT_NE(report.find("marker=present\n"), std::string::npos) << report;
+}
+
 void exit_in_forked_child() { ::_exit(86); }
 
 void expect_spawn_skips_fork_handlers(Result<void> (*spawn)(const LaunchCommand&), std::string_view mark) {
