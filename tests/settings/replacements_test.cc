@@ -65,7 +65,7 @@ struct ReplacementsTest : ::testing::Test {
     }
 };
 
-TEST(ReplacementSlotsTest, CoverThreeCursorsAndEightSoundsWithUniqueIds) {
+TEST(ReplacementSlotsTest, CoverFourCursorsAndEightSoundsWithUniqueIds) {
     std::set<std::string_view> ids;
     int cursors = 0;
     int sounds = 0;
@@ -74,7 +74,7 @@ TEST(ReplacementSlotsTest, CoverThreeCursorsAndEightSoundsWithUniqueIds) {
         EXPECT_FALSE(slot.stock_names.empty()) << slot.id;
         (slot.kind == ReplacementKind::kCursor ? cursors : sounds)++;
     }
-    EXPECT_EQ(cursors, 3);
+    EXPECT_EQ(cursors, 4);
     EXPECT_EQ(sounds, 8);
     EXPECT_EQ(Slot("arrow").stock_names.front(), "ArrowFarCursor.png");
     EXPECT_EQ(Slot("pointer").stock_names.front(), "ArrowCursor.png");
@@ -173,6 +173,15 @@ TEST_F(ReplacementsTest, PlanMapsEveryStockName) {
     EXPECT_FALSE(std::ranges::any_of(plan, [](const ReplacementOverlay& o) {
         return o.guest.filename() == "ArrowCursor.png" || o.guest.filename() == "action_jump.mp3";
     }));
+}
+
+TEST_F(ReplacementsTest, AShiftLockPickStandsInForTheClientsCrosshair) {
+    const ReplacementSlot* slot = FindReplacementSlot("shift_lock");
+    ASSERT_NE(slot, nullptr);
+    ASSERT_TRUE(InstallReplacement(store, *slot, Write("dot.png", Png(32, 32))));
+    const std::vector<ReplacementOverlay> plan = PlanReplacementOverlays(store, scratch.path());
+    const fs::path stock = scratch.path() / "content/textures/MouseLockedCursor.png";
+    EXPECT_TRUE(std::ranges::any_of(plan, [&](const ReplacementOverlay& at) { return at.guest == stock; }));
 }
 
 // Settings can change a pick while the game runs; the game loads sounds late, so it must keep its own.

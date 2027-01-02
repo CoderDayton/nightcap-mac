@@ -23,6 +23,7 @@ This file lists Nightcap Mac's releases.
 
 ### Game
 
+- **Shift lock cursor:** pick your own under Mods › Cursors.
 - **System cursor:** shows your desktop's hand over things you can click. It used to stay an arrow.
 - **Roblox's frame rate limit:** you get the rate you pick on PCs that take longer to put a frame on screen. A limit of
   144 could run at 135, and 240 at 210.

@@ -28,7 +28,7 @@ SettingsCard {
     lead: [
         MessageLine {
             visible: card.overridden
-            text: qsTr("System cursor is on in Game › Input, so the game uses your desktop's cursors instead.")
+            text: qsTr("System cursor is on in Game › Input, so the game uses your desktop's arrow, hand and text cursors instead.")
             tone: "warn"
         },
         MessageLine {
@@ -43,8 +43,6 @@ SettingsCard {
             Layout.topMargin: Style.unit * 2
             Layout.bottomMargin: Style.unit * 2
             spacing: Style.unit * 3
-            enabled: !card.overridden
-            opacity: card.overridden ? Style.dim : 1
 
             Repeater {
                 model: card.replacements.cursors
@@ -53,7 +51,11 @@ SettingsCard {
                     id: tile
 
                     required property var modelData
+                    // The desktop has no shift lock cursor, so System cursor leaves this one alone.
+                    readonly property bool overridden: card.overridden && tile.modelData.id !== "shift_lock"
 
+                    enabled: !tile.overridden
+                    opacity: tile.overridden ? Style.dim : 1
                     width: Style.pickerTile
                     spacing: Style.unit * 1.5
 
