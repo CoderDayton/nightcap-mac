@@ -63,6 +63,8 @@ struct MouseEvent {
     std::int64_t button, clicks;
 };
 MouseEvent mouse_event(Id event);
+// A +1 CGEvent. It names no source process, as one from the mouse or keyboard.
+Id new_event(const MouseEvent& event, std::int64_t key);
 
 Id new_path(PathData data);
 

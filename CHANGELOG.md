@@ -33,6 +33,10 @@ This file lists Nightcap Mac's releases.
 - **Locked keyring:** the Player keeps your saved sign-in when your keyring is locked as it starts, and you're signed in
   again next time it's unlocked. It used to be deleted. Roblox Studio keeps its saved Roblox cookie the same way.
 
+### Roblox Studio
+
+- **Importing models:** clicking or typing in the Import Preview window could crash Studio.
+
 ## 0.3.4 - 2026-12-31
 
 ### Overlay
